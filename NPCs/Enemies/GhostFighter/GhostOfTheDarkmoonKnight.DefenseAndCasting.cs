@@ -88,6 +88,44 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 }
             }
 
+            // Barrage build-up: from the moment the hand orb appears (t10 of 42), shadow motes gather on the hand,
+            // ramping 1 -> 3 per tick toward the lock, plus a white glint every 2nd tick.
+            int telegraphElapsed = MagicTelegraphTicks - PhaseTimer;
+            if (!Main.dedServ && _cast == Cast.Barrage && telegraphElapsed >= 10)
+            {
+                float buildProgress = MathHelper.Clamp((telegraphElapsed - 10) / 20f, 0f, 1f);
+                int gatherCount = 1 + (int)(buildProgress * 2.99f);
+
+                for (int i = 0; i < gatherCount; i++)
+                {
+                    Vector2 gatherOffset = Main.rand.NextVector2CircularEdge(22f, 22f);
+                    Dust gather = Dust.NewDustPerfect(PuppetHandPosition + gatherOffset, DustID.ShadowbeamStaff, -gatherOffset * 0.12f,
+                        50, default, Main.rand.NextFloat(0.9f, 1.3f));
+                    gather.noGravity = true;
+                }
+
+                if (telegraphElapsed % 2 == 0)
+                {
+                    DarkmoonVisuals.Sparks(PuppetHandPosition, 1, 6f, 1.2f);
+                }
+            }
+
+            // Vigil: while the two moons grow in (t24-54 of 72), moonlight gathers on each, 2 motes/tick per moon.
+            if (!Main.dedServ && _cast == Cast.Vigil && telegraphElapsed >= 24 && telegraphElapsed < 60)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector2 moonCenter = _vigilAnchor + new Vector2(side * 80f, -88f);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        Vector2 gatherOffset = Main.rand.NextVector2CircularEdge(60f, 60f);
+                        Dust gather = Dust.NewDustPerfect(moonCenter + gatherOffset, DustID.AncientLight, -gatherOffset * 0.09f,
+                            40, Color.LightBlue, Main.rand.NextFloat(0.9f, 1.3f));
+                        gather.noGravity = true;
+                    }
+                }
+            }
+
             // Fire a short (~2-tile) directional dust burst when aim locks 12 ticks before release.
             if (!Main.dedServ && _cast == Cast.Barrage && PhaseTimer == MagicTelegraphFlashLeadTicks)
             {
@@ -98,7 +136,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 {
                     Vector2 spawnPosition = PuppetHandPosition + aimDirection * Main.rand.NextFloat(0f, 10f) + perpendicular * Main.rand.NextFloat(-3f, 3f);
                     Vector2 velocity = aimDirection * Main.rand.NextFloat(2.0f, 3.8f) + perpendicular * Main.rand.NextFloat(-0.35f, 0.35f);
-                    Dust bodyDust = Dust.NewDustPerfect(spawnPosition, DustID.ShadowbeamStaff, velocity, 90, default, Main.rand.NextFloat(0.75f, 1.2f));
+                    Dust bodyDust = Dust.NewDustPerfect(spawnPosition, DustID.ShadowbeamStaff, velocity, 50, default, Main.rand.NextFloat(0.85f, 1.25f));
                     bodyDust.noGravity = true;
                 }
 
@@ -106,7 +144,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 {
                     Vector2 spawnPosition = PuppetHandPosition + aimDirection * Main.rand.NextFloat(2f, 12f) + perpendicular * Main.rand.NextFloat(-2f, 2f);
                     Vector2 velocity = aimDirection * Main.rand.NextFloat(3.0f, 4.6f) + perpendicular * Main.rand.NextFloat(-0.2f, 0.2f);
-                    Dust sparkDust = Dust.NewDustPerfect(spawnPosition, DustID.AncientLight, velocity, 80, Accent, Main.rand.NextFloat(0.45f, 0.75f));
+                    Dust sparkDust = Dust.NewDustPerfect(spawnPosition, DustID.AncientLight, velocity, 15, Accent, Main.rand.NextFloat(0.5f, 0.85f));
                     sparkDust.noGravity = true;
                 }
             }

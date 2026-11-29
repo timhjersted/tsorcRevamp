@@ -266,7 +266,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     Main.rand.NextVector2Circular(13.5f, 13.5f),
                     10,
                     tint,
-                    Main.rand.NextFloat(1.15f, 2.0f));
+                    Main.rand.NextFloat(1.1f, 1.65f));
                 nova.noGravity = true;
             }
 
@@ -283,7 +283,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     ringDir * Main.rand.NextFloat(10.5f, 13.5f),
                     0,
                     ringTint,
-                    Main.rand.NextFloat(1.25f, 1.85f));
+                    Main.rand.NextFloat(1.2f, 1.6f));
                 ringSpark.noGravity = true;
             }
 
@@ -313,7 +313,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     wingVelocity,
                     15,
                     plumeTint,
-                    Main.rand.NextFloat(1.1f, 2.0f));
+                    Main.rand.NextFloat(1.05f, 1.65f));
                 plume.noGravity = i % 5 == 0;
             }
 

@@ -104,24 +104,32 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
 
             Vector2 floor = Projectile.Bottom;
 
-            // Inward motes gather on the bud over its final 20t before eruption.
-            if (Age > -20f && Age < 0f && (int)Age % 3 == 0)
+            // Bud tell over its final 20t: 2 inward motes/tick gather on the mark (was 2 per 3t), plus a sap glint
+            // every 2nd tick, so the eruption spot is readable.
+            if (Age > -20f && Age < 0f)
             {
                 DarkrootWoodVFX.Motes(floor + new Vector2(0f, -6f), 2, 14f, true);
+                if ((int)Age % 2 == 0)
+                {
+                    DarkrootWoodVFX.Sparks(floor + new Vector2(0f, -6f), 1, 8f, 1.2f);
+                }
             }
 
-            // Eruption: outward dirt and leaf fragments (about 16), a low crack.
+            // Eruption: 28 dirt/leaf body fragments up the root, 14 sap sparks, 10 settling earth haze, a low crack.
             if (Age == 1f)
             {
-                DarkrootWoodVFX.Motes(floor, 10, 10f, false, DustID.Dirt);
-                DarkrootWoodVFX.Motes(floor + new Vector2(0f, -20f), 6, 10f, false, DustID.GrassBlades);
+                DarkrootWoodVFX.Motes(floor, 16, 10f, false, DustID.Dirt);
+                DarkrootWoodVFX.Motes(floor + new Vector2(0f, -20f), 12, 10f, false, DustID.GrassBlades);
+                DarkrootWoodVFX.Sparks(floor + new Vector2(0f, -30f), 14, 10f, 5f);
+                DarkrootWoodVFX.Haze(floor + new Vector2(0f, -8f), 10, 14f);
                 SoundEngine.PlaySound(SoundID.Item70 with { Volume = 0.55f, Pitch = 0.2f }, floor);
             }
 
-            // Sinking sheds about 12 bark fragments.
+            // Sinking sheds 16 bark fragments and a little earth haze at the base.
             if (Age == LiveEnd + 1)
             {
-                DarkrootWoodVFX.Motes(floor + new Vector2(0f, -RootHeight * 0.5f), 12, 14f, false, DustID.WoodFurniture);
+                DarkrootWoodVFX.Motes(floor + new Vector2(0f, -RootHeight * 0.5f), 16, 14f, false, DustID.WoodFurniture);
+                DarkrootWoodVFX.Haze(floor + new Vector2(0f, -8f), 6, 12f);
             }
         }
 

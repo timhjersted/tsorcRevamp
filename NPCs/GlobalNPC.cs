@@ -553,6 +553,10 @@ namespace tsorcRevamp.NPCs
         public int QuickStepMaxForwardTicks = 30;   // longer than the ordinary backstep so a configured flank can start farther away
         // True while a behavior should draw the ghost afterimage trail (quick step, or the running-dash burst).
         public bool EvasiveAfterimagesActive => QuickStepTimer > 0 || (InSustainedEvasion && CurrentEvasion == EvasiveBehavior.RunningDash && !EvasiveTelegraphing);
+        // Visual-only, never synced: counts down from EvasiveAfterimageFadeOutTicks once the evasive trail ends,
+        // so the trail fades out instead of vanishing the tick the dash or step finishes. Held at the max while active.
+        public int EvasiveAfterimageFadeTicks;
+        public const int EvasiveAfterimageFadeOutTicks = 24;
         /// <summary>True during any multi-tick evasive action — a parallel to <see cref="InAttack"/> for deference.</summary>
         public bool InEvasion => InSustainedEvasion || QuickStepTimer > 0 || QuickStepRecoveryTimer > 0
             || DodgeTimer > 0 || DodgeRecoveryTimer > 0;
@@ -2395,7 +2399,23 @@ namespace tsorcRevamp.NPCs
                 UpdateInvisibility(npc);
             }
 
-            if (CanGoInvisible || HasGhostAfterimages || EvasiveAfterimagesActive)
+            // Evasive trail lifetime: held full while the dash/step runs, then counts down to fade it out.
+            // A fresh start re-seeds the trail on the NPC, or the first frames would draw copies left over
+            // at wherever the previous dash ended.
+            if (EvasiveAfterimagesActive)
+            {
+                if (EvasiveAfterimageFadeTicks == 0 && !CanGoInvisible && !HasGhostAfterimages)
+                {
+                    InvisibilityTrailInitialized = false;
+                }
+                EvasiveAfterimageFadeTicks = EvasiveAfterimageFadeOutTicks;
+            }
+            else if (EvasiveAfterimageFadeTicks > 0)
+            {
+                EvasiveAfterimageFadeTicks--;
+            }
+
+            if (CanGoInvisible || HasGhostAfterimages || EvasiveAfterimageFadeTicks > 0)
             {
                 UpdateInvisibilityTrail(npc);
             }
@@ -4460,9 +4480,18 @@ namespace tsorcRevamp.NPCs
             // Stalker cloaks are near-total: no shimmer afterimages, or the trail would be far easier to see than the body.
             bool drawInvisibleAfterimages = CanGoInvisible && IsInvisible && !LocalPlayerRevealsInvisibleNPCs()
                 && InvisibilityStyle != InvisibilityStyle.Stalker;
-            if (!drawInvisibleAfterimages && !HasGhostAfterimages && !EvasiveAfterimagesActive)
+            if (!drawInvisibleAfterimages && !HasGhostAfterimages && EvasiveAfterimageFadeTicks <= 0)
             {
                 return;
+            }
+
+            // Only the evasive trail fades: 1 while the dash/step runs, easing to 0 over the fade-out.
+            // Invisibility and permanent ghost trails keep their own opacity rules.
+            float evasiveFade = 1f;
+            if (!drawInvisibleAfterimages && !HasGhostAfterimages)
+            {
+                float fadeFraction = EvasiveAfterimageFadeTicks / (float)EvasiveAfterimageFadeOutTicks;
+                evasiveFade = fadeFraction * fadeFraction;
             }
 
             Texture2D texture = TextureAssets.Npc[npc.type].Value;
@@ -4476,6 +4505,8 @@ namespace tsorcRevamp.NPCs
             float endOpacity = drawInvisibleAfterimages
                 ? MathHelper.Clamp((255 - Math.Min(InvisibleAlpha + 20, 250)) / 255f, 0.02f, baseOpacity)
                 : 0.03f;
+            baseOpacity *= evasiveFade;
+            endOpacity *= evasiveFade;
 
             int trailCount = InvisibilityTrailPositions.Length;
             for (int k = trailCount - 1; k >= 0; k--)

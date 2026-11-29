@@ -66,10 +66,24 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 return;
             }
 
-            if (!Main.dedServ && !fading && (int)Age % 3 == 0)
+            if (!Main.dedServ && !fading)
             {
-                Dust leaf = Dust.NewDustPerfect(Projectile.Center - Projectile.velocity * 0.5f, DustID.GrassBlades, -Projectile.velocity * 0.05f, 100, default, 0.7f);
-                leaf.noGravity = true;
+                // Body: 3 motes/tick (2 leaf, 1 living-wood splinter) spread back along the 14 px/t step, ~5px gaps.
+                // Was 1 faint leaf every 3rd tick (42px gaps).
+                const int bodyMotesPerTick = 3;
+                for (int i = 0; i < bodyMotesPerTick; i++)
+                {
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    int dustType = i == 0 ? DustID.t_LivingWood : DustID.GrassBlades;
+                    Dust leaf = Dust.NewDustPerfect(Projectile.Center - Projectile.velocity * stepFraction + Main.rand.NextVector2Circular(1.5f, 1.5f),
+                        dustType, -Projectile.velocity * 0.05f + Main.rand.NextVector2Circular(0.5f, 0.5f), 45, default, Main.rand.NextFloat(0.85f, 1.15f));
+                    leaf.noGravity = true;
+                }
+
+                // Foreground: one pale sap glint per tick at the point.
+                Dust glint = Dust.NewDustPerfect(Projectile.Center + Projectile.velocity.SafeNormalize(Vector2.UnitX) * 10f, DustID.TintableDustLighted,
+                    -Projectile.velocity * 0.04f, 15, DarkrootWoodVFX.Sap, Main.rand.NextFloat(0.5f, 0.8f));
+                glint.noGravity = true;
             }
         }
 
@@ -99,10 +113,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 return;
             }
 
-            // Restrained 24-mote bark/sap burst and a quiet crack, at the point.
+            // Splinter burst at the point: 22 wood/leaf body, 12 fast sap glints, 8 settling earth haze.
             Vector2 point = Projectile.Center + Projectile.velocity.SafeNormalize(Vector2.UnitX) * 12f;
-            DarkrootWoodVFX.Motes(point, 16, 6f, false, DustID.t_LivingWood);
+            DarkrootWoodVFX.Motes(point, 14, 6f, false, DustID.t_LivingWood);
             DarkrootWoodVFX.Motes(point, 8, 4f, false, DustID.GrassBlades);
+            DarkrootWoodVFX.Sparks(point, 12, 4f, 5.5f);
+            DarkrootWoodVFX.Haze(point, 8, 8f);
             SoundEngine.PlaySound(SoundID.Dig with { Volume = 0.6f, Pitch = 0.3f }, point);
         }
 

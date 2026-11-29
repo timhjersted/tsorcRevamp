@@ -83,13 +83,34 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                     return;
                 }
             }
-            if (!Main.dedServ && age % 3 == 0)
+            if (!Main.dedServ)
             {
-                Vector2 offset = Main.rand.NextVector2CircularEdge(14f, 14f);
-                Dust mote = Dust.NewDustPerfect(Projectile.Center + offset, DustID.Torch,
-                    Returning || age <= OutTicks ? -Projectile.velocity * 0.08f : -offset * 0.12f,
-                    80, Color.Orange, 1.1f);
-                mote.noGravity = true;
+                // Travel: 3 ember motes per tick spread back along the step (<= 15 px/t, so ~5px gaps); while hovering
+                // between out and return, 2 rim motes per tick pull inward. Was 1 mote every 3rd tick at alpha 80.
+                bool moving = Projectile.velocity.LengthSquared() > 1f;
+                const int motesPerTick = 3;
+                for (int i = 0; i < motesPerTick; i++)
+                {
+                    int dustType = i == 0 ? DustID.OrangeTorch : DustID.Torch;
+                    if (moving)
+                    {
+                        float stepFraction = (i + Main.rand.NextFloat()) / motesPerTick;
+                        Vector2 position = Projectile.Center - Projectile.velocity * stepFraction + Main.rand.NextVector2Circular(6f, 6f);
+                        Dust mote = Dust.NewDustPerfect(position, dustType, -Projectile.velocity * 0.08f, 40, Color.Orange, Main.rand.NextFloat(0.95f, 1.35f));
+                        mote.noGravity = true;
+                    }
+                    else if (i < 2)
+                    {
+                        Vector2 offset = Main.rand.NextVector2CircularEdge(14f, 14f);
+                        Dust mote = Dust.NewDustPerfect(Projectile.Center + offset, dustType, -offset * 0.12f, 40, Color.Orange, Main.rand.NextFloat(0.95f, 1.3f));
+                        mote.noGravity = true;
+                    }
+                }
+
+                // Foreground: one white-hot glint per tick on the axe head.
+                Dust glint = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(8f, 8f), DustID.AncientLight,
+                    -Projectile.velocity * 0.05f, 0, new Color(255, 220, 170), Main.rand.NextFloat(0.5f, 0.85f));
+                glint.noGravity = true;
             }
         }
         public override bool? CanDamage() => _fading || ((int)Projectile.ai[1] > OutTicks && !Returning) ? false : null;
@@ -114,11 +135,39 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             if (owner != null && owner.OwnsRecallAxe(Projectile)) owner.FinishRecall();
             if (Main.dedServ) return;
             SoundEngine.PlaySound(caught ? SoundID.Dig : SoundID.Item8, Projectile.Center);
-            for (int i = 0; i < (caught ? 20 : 40); i++)
+            // Three layers. Caught in hand: a smaller 20 body / 8 spark / 6 haze flare. Dissolved: 36 / 16 / 12.
+            int bodyCount = 36;
+            int sparkCount = 16;
+            int hazeCount = 12;
+            if (caught)
             {
-                Dust mote = Dust.NewDustPerfect(Projectile.Center, DustID.Torch,
-                    Main.rand.NextVector2Circular(4f, 4f), 80, Color.Orange, 1.2f);
+                bodyCount = 20;
+                sparkCount = 8;
+                hazeCount = 6;
+            }
+
+            for (int i = 0; i < bodyCount; i++)
+            {
+                int dustType = i % 3 == 0 ? DustID.OrangeTorch : DustID.Torch;
+                Dust mote = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(8f, 8f), dustType,
+                    Main.rand.NextVector2Circular(4f, 4f), 40, Color.Orange, Main.rand.NextFloat(0.95f, 1.5f));
                 mote.noGravity = true;
+            }
+
+            for (int i = 0; i < sparkCount; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(Projectile.Center, DustID.AncientLight,
+                    Main.rand.NextVector2Circular(7.5f, 7.5f), 0, new Color(255, 220, 170), Main.rand.NextFloat(0.5f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < hazeCount; i++)
+            {
+                Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(10f, 10f), DustID.Smoke,
+                    Main.rand.NextVector2Circular(1.5f, 1.5f), 150, new Color(150, 110, 80), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
             }
         }
         public override bool PreDraw(ref Color lightColor)

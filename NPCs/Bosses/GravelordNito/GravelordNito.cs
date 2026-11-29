@@ -535,6 +535,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         public override void AI()
         {
             NPC.damage = 0;
+            if (!ArrivalBurstPlayed)
+            {
+                ArrivalBurstPlayed = true;
+                PlayArrivalBurst();
+            }
             // Once dying, the death sequence owns him: the despawn handler would otherwise delete him
             // mid-explosion if the player died in the same moment.
             if (Main.netMode != NetmodeID.MultiplayerClient && State != AttackState.Dying)
@@ -2362,11 +2367,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
 
             // Body explosion: a 90-tick charge after the overhead lands. The charge is not committed,
-            // so a stagger during it cancels the blast. Dust is drawn in toward him and a dust ring
-            // marks the blast's 210px reach, so the player can see both the timing and the size.
+            // so a stagger during it cancels the blast. A shrinking dust ring collapses from the 420px
+            // boundary ring to his centre so the player can read both the timing and the doubled reach.
             const int NovaChargeStart = 60;
             const int NovaChargeTicks = 90;
-            const float QuietusNovaRadius = 210f;
+            const float QuietusNovaRadius = 420f;
             int novaTick = NovaChargeStart + NovaChargeTicks;
             if (AttackTimer == NovaChargeStart + 1)
             {
@@ -2389,7 +2394,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     UsefulFunctions.ScreenShake(NPC.Center, 7f, 16);
                 }
             }
-            if (AttackTimer >= novaTick + 38)
+            if (AttackTimer >= novaTick + 48)
             {
                 EndAttack(72);
             }
@@ -2833,8 +2838,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             FacePlayer(player);
 
             float horizontal = Math.Abs(player.Center.X - NPC.Center.X);
+            // Compare foot height (not Center.Y, which differs by 66px on flat ground due to Ossric's
+            // 174px height) and yield whenever A* is actively steering a route or he is pressing a step.
             bool directGroundLane = NPC.velocity.Y == 0f
-                && Math.Abs(player.Center.Y - NPC.Center.Y) < 96f
+                && !NPC.collideX
+                && !SmartFighter4AI.HasActiveMovementPlan(NPC)
+                && Math.Abs(player.Bottom.Y - NPC.Bottom.Y) <= 24f
                 && Collision.CanHitLine(NPC.Center, 1, 1, player.Center, 1, 1);
             if (!directGroundLane)
             {
@@ -2890,9 +2899,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         }
 
         ///<summary>Nito is a heavy, grounded fighter. If FighterAI starts a navigation hop while the
-        ///player's FEET are not meaningfully above his, kill the upward impulse. Using foot height is
-        ///important because Nito's much taller hitbox makes center-to-center comparisons misleading.
-        ///AutoStepUp still carries him over 1–2 tile ledges without a jump.</summary>
+        ///player's FEET are on the same floor and he isn't blocked by a step, kill the upward impulse.
+        ///Using foot height (1.5-tile tolerance) lets him jump up stairs/ledges whenever the player
+        ///climbs above him or a 2+ tile step blocks his stride.</summary>
         void StayGroundedRelativeTo(Player player)
         {
             // Don't suppress a lava/liquid escape hop — only genuine climbing toward higher ground.
@@ -2900,8 +2909,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             {
                 return;
             }
-            bool playerAbove = player.Bottom.Y < NPC.Bottom.Y - PlatformHeightTolerance;
-            if (!playerAbove && NPC.velocity.Y < -1f)
+
+            bool playerAbove = player.Bottom.Y < NPC.Bottom.Y - 24f;
+            if (!playerAbove && !NPC.collideX && NPC.velocity.Y < -1f)
             {
                 NPC.velocity.Y = 0f;
             }
@@ -3598,6 +3608,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             {
                 auraOpacity = 0.52f;
             }
+            else if (State == AttackState.Dying)
+            {
+                // The aura goes with the body: full through the charge, gone by the kill.
+                float auraDeathFade = MathHelper.Clamp((AttackTimer - DeathChargeTicks) / (float)DeathStreamTicks, 0f, 1f);
+                auraOpacity *= 1f - auraDeathFade;
+            }
             float auraPulse = State == AttackState.None
                 ? 0f
                 : 0.5f + 0.5f * (float)Math.Sin(Main.GlobalTimeWrappedHourly * 4.5f);
@@ -3702,6 +3718,16 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             // settles back to ~1x at idle and during every other (near-constant-reach) swing kind.
             float lengthScale = 1f + MathHelper.Clamp((reach - SwordIdleReach) / 100f, -0.15f, 0.45f);
 
+            // Death fade: from the burst until the kill, he swells, warps and fades out. 0 = whole, 1 = gone.
+            // Derived from the synced Dying timer, so every client draws the same fade.
+            float deathFadeProgress = 0f;
+            if (State == AttackState.Dying)
+            {
+                deathFadeProgress = MathHelper.Clamp((AttackTimer - DeathChargeTicks) / (float)DeathStreamTicks, 0f, 1f);
+            }
+            float deathFadeOpacity = (float)Math.Pow(1f - deathFadeProgress, 1.5f);
+            drawColor *= deathFadeOpacity;
+
             // Sword drawn BEFORE the body so it sits BEHIND Nito's silhouette. Phase two adds a
             // restrained crimson cached glow around the same anchored sword sprite; it cannot drift
             // away from the grip or imply a larger damage shape because every copy shares the pose.
@@ -3710,7 +3736,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             if (PhaseTwo)
             {
                 float glowPulse = 0.4f + 0.08f * (float)Math.Sin(Main.GlobalTimeWrappedHourly * 8f);
-                Color swordGlow = new Color(190, 20, 34, 0) * glowPulse;
+                Color swordGlow = new Color(190, 20, 34, 0) * (glowPulse * deathFadeOpacity);
                 for (int i = 0; i < 4; i++)
                 {
                     Vector2 glowOffset = (MathHelper.PiOver2 * i).ToRotationVector2() * 3f;
@@ -3758,37 +3784,156 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
 
             float bodyOriginX = faceRight ? BodyWidth - BodyDrawCenterX : BodyDrawCenterX;
-            spriteBatch.Draw(body, drawBottom - screenPos, frame, drawColor, NPC.rotation, new Vector2(bodyOriginX, FrameHeight), NPC.scale, effects, 0f);
+            if (deathFadeProgress <= 0f)
+            {
+                spriteBatch.Draw(body, drawBottom - screenPos, frame, drawColor, NPC.rotation, new Vector2(bodyOriginX, FrameHeight), NPC.scale, effects, 0f);
+            }
+            else
+            {
+                // Distorted death fade: the body is drawn as 6px horizontal strips, each pushed sideways by a
+                // travelling sine wave, all scaled up about his body centre (30px above NPC.Center).
+                // A strip's origin is the pivot's position measured from that strip's own top edge
+                // (origins may sit outside the source rect), so with no wave the strips line up exactly.
+                const int StripHeight = 6;
+                float expandScale = NPC.scale * (1f + 0.45f * (float)Math.Sqrt(deathFadeProgress));
+                float waveAmplitude = 22f * deathFadeProgress;
+                Vector2 pivot = NPC.Center + new Vector2(0f, -30f + NPC.gfxOffY + GroundSinkPixels);
+                float pivotHeightAboveBottom = (drawBottom.Y - pivot.Y) / NPC.scale;
+                float pivotSourceY = FrameHeight - pivotHeightAboveBottom;
+                for (int stripTop = 0; stripTop < FrameHeight; stripTop += StripHeight)
+                {
+                    Rectangle stripSource = new Rectangle(frame.X, frame.Y + stripTop, frame.Width, StripHeight);
+                    float wavePhase = stripTop * 0.07f + AttackTimer * 0.45f;
+                    float stripShift = (float)Math.Sin(wavePhase) * waveAmplitude;
+                    Vector2 stripOrigin = new Vector2(bodyOriginX, pivotSourceY - stripTop);
+                    Vector2 stripPosition = pivot - screenPos + new Vector2(stripShift, 0f);
+                    spriteBatch.Draw(body, stripPosition, stripSource, drawColor, NPC.rotation, stripOrigin, expandScale, effects, 0f);
+                }
+            }
+
+            // Death telegraph: black splash splotches bloom all over his body during the 90-tick charge,
+            // then vanish as the body bursts. Hash-seeded per splotch (birth tick, spot, size, spin), so
+            // nothing is stored and every client draws the same set.
+            if (State == AttackState.Dying && AttackTimer < DeathChargeTicks)
+            {
+                const int SplotchCount = 28;
+                const float SplotchGrowTicks = 26f;
+                Texture2D splash = TextureAssets.Gore[ModContent.GoreType<Gores.NitoDeathSmoke>()].Value;
+                Vector2 splashOrigin = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+                for (int i = 0; i < SplotchCount; i++)
+                {
+                    int seedIndex = 7700 + i * 13;
+                    // Births spread over the first 70 ticks so the body keeps filling in up to the burst.
+                    float birthTick = HashToUnit(seedIndex) * 70f;
+                    float splotchAge = AttackTimer - birthTick;
+                    if (splotchAge <= 0f)
+                    {
+                        continue;
+                    }
+
+                    // Spots across the hitbox-sized body: +-60px wide, from his feet up to 170px.
+                    float offsetX = (HashToUnit(seedIndex + 1) * 2f - 1f) * 60f;
+                    float offsetY = -10f - HashToUnit(seedIndex + 2) * 160f;
+                    Vector2 splotchCenter = NPC.Bottom + new Vector2(offsetX, offsetY + NPC.gfxOffY + GroundSinkPixels);
+
+                    // Grows in quickly (ease-out over SplotchGrowTicks) then keeps swelling slowly until the burst.
+                    float growProgress = MathHelper.Clamp(splotchAge / SplotchGrowTicks, 0f, 1f);
+                    float easedGrow = 1f - (1f - growProgress) * (1f - growProgress);
+                    float maxScale = 0.16f + 0.12f * HashToUnit(seedIndex + 3); // 32-55px across at full grow
+                    float splotchScale = maxScale * (easedGrow + splotchAge * 0.004f);
+
+                    float spinDirection = 1f;
+                    if (HashToUnit(seedIndex + 4) < 0.5f)
+                    {
+                        spinDirection = -1f;
+                    }
+                    float splotchRotation = HashToUnit(seedIndex + 5) * MathHelper.TwoPi + spinDirection * splotchAge * 0.03f;
+
+                    // Frames 0-3 are the full splash shapes; 4-6 are the broken-up tail of the animation.
+                    int splotchFrame = (int)(HashToUnit(seedIndex + 6) * 4f);
+                    if (splotchFrame > 3)
+                    {
+                        splotchFrame = 3;
+                    }
+                    Rectangle splotchSource = new Rectangle(0, splotchFrame * Gores.NitoDeathSmoke.FrameHeight,
+                        Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight);
+                    // Full brightness: the sprite's own pixels are black/dark violet and must read in a dark arena.
+                    Color splotchColor = Color.White * easedGrow;
+                    spriteBatch.Draw(splash, splotchCenter - screenPos, splotchSource, splotchColor, splotchRotation,
+                        splashOrigin, splotchScale, SpriteEffects.None, 0f);
+                }
+            }
             return false;
         }
 
-        ///<summary>Shared 90-tick blast tell for Quietus and the death sequence: red/shadowflame dust pulled
-        ///in toward his centre from a shrinking radius, plus a dust ring at the blast's reach that thickens
-        ///in the last third. ticksIntoCharge runs 1..chargeTicks-1.</summary>
+        ///<summary>Shared 90-tick blast tell for Quietus and the death sequence: a static outer dust ring
+        ///marks the blast's full reach while a second contracting ring of red/shadowflame motes and bright
+        ///glints collapses from reachRadius to centre so the detonation timing reads clearly.
+        ///ticksIntoCharge runs 1..chargeTicks-1.</summary>
         void NovaChargeDust(int ticksIntoCharge, int chargeTicks, float reachRadius)
         {
             if (Main.dedServ)
             {
                 return;
             }
-            float chargeProgress = ticksIntoCharge / (float)chargeTicks;
-            float suctionRadius = MathHelper.Lerp(200f, 40f, chargeProgress);
-            int suctionCount = 2 + (int)(chargeProgress * 4f);
-            for (int i = 0; i < suctionCount; i++)
+
+            const float ShrinkingEndRadius = 24f;
+            float chargeProgress = MathHelper.Clamp(ticksIntoCharge / (float)chargeTicks, 0f, 1f);
+            float shrinkingRadius = MathHelper.Lerp(reachRadius, ShrinkingEndRadius, chargeProgress);
+            float shrinkSpeed = (reachRadius - ShrinkingEndRadius) / Math.Max(1f, chargeTicks);
+
+            // Contracting timing ring: evenly spaced around shrinkingRadius with inward velocity matching
+            // the collapse rate so successive ticks ride inward together as one readable countdown circle.
+            int shrinkingRingCount = Math.Clamp((int)(shrinkingRadius * 0.035f), 6, 16);
+            float shrinkingAngleStep = MathHelper.TwoPi / shrinkingRingCount;
+            float shrinkingBaseAngle = ticksIntoCharge * 0.37f;
+            for (int i = 0; i < shrinkingRingCount; i++)
             {
-                Vector2 suctionPos = NPC.Center + Main.rand.NextFloat(MathHelper.TwoPi).ToRotationVector2() * suctionRadius;
-                int suctionType = i % 2 == 0 ? DustID.RedTorch : DustID.Shadowflame;
-                Vector2 suctionVelocity = UsefulFunctions.Aim(suctionPos, NPC.Center, 3f + chargeProgress * 4f);
-                Dust suction = Dust.NewDustPerfect(suctionPos, suctionType, suctionVelocity,
-                    Main.rand.Next(35, 60), default, Main.rand.NextFloat(0.95f, 1.4f));
+                float angle = shrinkingBaseAngle + i * shrinkingAngleStep + Main.rand.NextFloat(-0.08f, 0.08f);
+                Vector2 radial = angle.ToRotationVector2();
+                Vector2 ringPos = NPC.Center + radial * shrinkingRadius;
+                int dustType = i % 2 == 0 ? DustID.RedTorch : DustID.Shadowflame;
+                Vector2 inwardVelocity = -radial * (shrinkSpeed * Main.rand.NextFloat(0.95f, 1.25f));
+                Dust suction = Dust.NewDustPerfect(ringPos, dustType, inwardVelocity,
+                    Main.rand.Next(35, 56), default, Main.rand.NextFloat(0.95f, 1.35f));
                 suction.noGravity = true;
             }
 
-            int ringCount = chargeProgress > 0.66f ? 6 : 3;
-            for (int i = 0; i < ringCount; i++)
+            // Foreground leading-edge glints on the contracting ring give the timing wave crisp contrast.
+            int glintCount = Math.Clamp((int)(shrinkingRadius * 0.012f), 2, 5);
+            for (int i = 0; i < glintCount; i++)
+            {
+                Vector2 radial = Main.rand.NextFloat(MathHelper.TwoPi).ToRotationVector2();
+                Vector2 glintPos = NPC.Center + radial * shrinkingRadius;
+                Vector2 glintVelocity = -radial * (shrinkSpeed * Main.rand.NextFloat(1.1f, 1.45f));
+                Dust glint = Dust.NewDustPerfect(glintPos, DustID.AncientLight, glintVelocity,
+                    Main.rand.Next(0, 26), new Color(255, 165, 175), Main.rand.NextFloat(0.55f, 0.85f));
+                glint.noGravity = true;
+            }
+
+            // Background billowing dark smoke trails behind the contracting ring so it doesn't cut flat.
+            if (ticksIntoCharge % 2 == 0)
+            {
+                Vector2 radial = Main.rand.NextFloat(MathHelper.TwoPi).ToRotationVector2();
+                Vector2 smokePos = NPC.Center + radial * shrinkingRadius;
+                Vector2 smokeVelocity = -radial * (shrinkSpeed * 0.45f);
+                Dust smoke = Dust.NewDustPerfect(smokePos, DustID.Smoke, smokeVelocity,
+                    155, new Color(38, 14, 24), Main.rand.NextFloat(0.55f, 0.78f));
+                smoke.noGravity = true;
+                smoke.noLight = true;
+                smoke.fadeIn = Main.rand.NextFloat(1.35f, 1.65f);
+            }
+
+            // Outer boundary ring at reachRadius: scales density with radius so a 420px blast stays
+            // clearly outlined, and thickens in the final third right before detonation.
+            int baseOuterCount = Math.Clamp((int)(reachRadius * 0.024f), 4, 12);
+            int outerRingCount = chargeProgress > 0.66f ? (int)(baseOuterCount * 1.5f) : baseOuterCount;
+            for (int i = 0; i < outerRingCount; i++)
             {
                 Vector2 ringPos = NPC.Center + Main.rand.NextFloat(MathHelper.TwoPi).ToRotationVector2() * reachRadius;
-                Dust ring = Dust.NewDustPerfect(ringPos, DustID.RedTorch, Vector2.Zero, 60, default, 1.15f);
+                int outerType = i % 4 == 0 ? DustID.Shadowflame : DustID.RedTorch;
+                Dust ring = Dust.NewDustPerfect(ringPos, outerType, Vector2.Zero,
+                    Main.rand.Next(40, 60), default, Main.rand.NextFloat(1.0f, 1.35f));
                 ring.noGravity = true;
             }
         }
@@ -3797,14 +3942,17 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         const int DeathStreamTicks = 60; // smoke keeps pouring out this long after the blast
         const float DeathBlastRadius = 260f;
 
-        // One dark smoke cloud thrown out along angle, starting just off his body. -(33, 31) is half the
-        // 66x62 sprite so the cloud's centre starts on the body.
+        // One black splash cloud thrown out along angle, starting just off his body. Gores are positioned by
+        // their top-left corner, so subtracting half the splash frame (unscaled) puts the cloud's centre there.
+        // Scale 0.4-0.6 keeps the 198px splash frame at roughly 80-120px across.
         void SpawnDeathSmoke(Vector2 bodyCenter, float angle, int smokeType)
         {
             Vector2 direction = angle.ToRotationVector2();
-            Vector2 spawnPosition = bodyCenter + direction * Main.rand.NextFloat(10f, 60f) - new Vector2(33f, 31f);
+            Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+            Vector2 spawnPosition = bodyCenter + direction * Main.rand.NextFloat(10f, 60f) - halfFrame;
             Vector2 smokeVelocity = direction * Gores.NitoDeathSmoke.SpeedFor20Tiles * Main.rand.NextFloat(0.8f, 1f);
-            Gore.NewGorePerfect(NPC.GetSource_Death(), spawnPosition, smokeVelocity, smokeType, Main.rand.NextFloat(0.9f, 1.3f));
+            Gore smoke = Gore.NewGorePerfect(NPC.GetSource_Death(), spawnPosition, smokeVelocity, smokeType, Main.rand.NextFloat(0.4f, 0.6f));
+            smoke.rotation = Main.rand.NextFloat(MathHelper.TwoPi);
         }
 
         // One black mote from somewhere across his whole body, flung outward. Scale 2.2-3.4.
@@ -3816,6 +3964,111 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 110, new Color(10, 2, 14), Main.rand.NextFloat(2.2f, 3.4f));
             black.noGravity = true;
             black.noLight = true;
+        }
+
+        // Visual-only and per machine on purpose: each client plays the arrival burst on the first tick it sees him.
+        bool ArrivalBurstPlayed;
+
+        // His idle art is about 214x250px, centred 22px above NPC.Center (measured off the sheet). The arrival
+        // burst packs that silhouette with dark dust, then blows it out to twice that size.
+        const float ArrivalHalfWidth = 107f;
+        const float ArrivalHalfHeight = 125f;
+        const float ArrivalReachMultiplier = 2f;
+
+        ///<summary>Arrival spectacle, on top of the scripted event's generic materialization burst (which is sized
+        ///to his small hitbox). Dark smoke, black motes, red and shadowflame dust fill his body, then everything
+        ///blasts out to about twice his sprite size. Dust reach: noGravity dust keeps ~0.92 of its speed per tick,
+        ///so it travels about 12.5x its starting speed; each mote's speed is picked to land on its target distance.</summary>
+        void PlayArrivalBurst()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 spriteCenter = NPC.Center + new Vector2(0f, -22f);
+            float reachHalfWidth = ArrivalHalfWidth * ArrivalReachMultiplier;
+            float reachHalfHeight = ArrivalHalfHeight * ArrivalReachMultiplier;
+
+            SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = -0.6f }, spriteCenter);
+            SoundEngine.PlaySound(SoundID.NPCDeath6 with { Volume = 0.6f, Pitch = -0.7f }, spriteCenter);
+            UsefulFunctions.ScreenShake(spriteCenter, 6f, 20);
+            Lighting.AddLight(spriteCenter, 0.9f, 0.25f, 0.6f);
+
+            // Body fill: 180 dark and ember motes scattered through his silhouette, drifting slowly outward,
+            // so he reads as condensing out of a thick black cloud.
+            for (int i = 0; i < 180; i++)
+            {
+                Vector2 fillOffset = new Vector2(Main.rand.NextFloat(-ArrivalHalfWidth, ArrivalHalfWidth),
+                    Main.rand.NextFloat(-ArrivalHalfHeight, ArrivalHalfHeight));
+                Vector2 fillVelocity = fillOffset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(0.5f, 2.2f);
+                int fillType = DustID.Wraith;
+                Color fillColor = new Color(10, 2, 14);
+                if (i % 3 == 1)
+                {
+                    fillType = DustID.Shadowflame;
+                    fillColor = default;
+                }
+                else if (i % 3 == 2)
+                {
+                    fillType = DustID.RedTorch;
+                    fillColor = default;
+                }
+                Dust fill = Dust.NewDustPerfect(spriteCenter + fillOffset, fillType, fillVelocity, 90, fillColor,
+                    Main.rand.NextFloat(1.6f, 2.6f));
+                fill.noGravity = true;
+            }
+
+            // Main blast: 260 motes thrown from inside the body to land between 1.6x and 2.1x his half-size,
+            // elliptical like his silhouette (taller than wide).
+            for (int i = 0; i < 260; i++)
+            {
+                Vector2 direction = Main.rand.NextVector2Unit();
+                Vector2 ellipse = new Vector2(direction.X * ArrivalHalfWidth, direction.Y * ArrivalHalfHeight);
+                Vector2 startOffset = ellipse * Main.rand.NextFloat(0.2f, 0.9f);
+                Vector2 targetOffset = ellipse * Main.rand.NextFloat(1.6f, 2.1f);
+                Vector2 blastVelocity = (targetOffset - startOffset) / 12.5f;
+                int blastType = DustID.Wraith;
+                Color blastColor = new Color(10, 2, 14);
+                float blastScale = Main.rand.NextFloat(2.0f, 3.0f);
+                if (i % 2 == 1)
+                {
+                    blastType = DustID.Shadowflame;
+                    blastColor = default;
+                    blastScale = Main.rand.NextFloat(1.4f, 2.1f);
+                }
+                Dust blast = Dust.NewDustPerfect(spriteCenter + startOffset, blastType, blastVelocity, 60, blastColor, blastScale);
+                blast.noGravity = true;
+                blast.noLight = blastType == DustID.Wraith;
+            }
+
+            // Shockwave ring: 72 red embers evenly spaced, racing out to exactly the 2x outline.
+            for (int i = 0; i < 72; i++)
+            {
+                float ringAngle = MathHelper.TwoPi * i / 72f;
+                Vector2 ringDirection = ringAngle.ToRotationVector2();
+                Vector2 ringStart = new Vector2(ringDirection.X * ArrivalHalfWidth, ringDirection.Y * ArrivalHalfHeight) * 0.5f;
+                Vector2 ringTarget = new Vector2(ringDirection.X * reachHalfWidth, ringDirection.Y * reachHalfHeight);
+                Vector2 ringVelocity = (ringTarget - ringStart) / 12.5f;
+                Dust ring = Dust.NewDustPerfect(spriteCenter + ringStart, DustID.RedTorch, ringVelocity, 0, default, 1.9f);
+                ring.noGravity = true;
+            }
+
+            // Smoke: 18 black splash clouds (the death-smoke gore) pushed out to about the 2x outline.
+            // That gore keeps 0.96 of its speed per tick, so it travels about 24.4x its starting speed.
+            int smokeType = ModContent.GoreType<Gores.NitoDeathSmoke>();
+            Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+            for (int i = 0; i < 18; i++)
+            {
+                float smokeAngle = MathHelper.TwoPi * i / 18f + Main.rand.NextFloat(-0.15f, 0.15f);
+                Vector2 smokeDirection = smokeAngle.ToRotationVector2();
+                Vector2 smokeStart = new Vector2(smokeDirection.X * ArrivalHalfWidth, smokeDirection.Y * ArrivalHalfHeight) * 0.4f;
+                Vector2 smokeTarget = new Vector2(smokeDirection.X * reachHalfWidth, smokeDirection.Y * reachHalfHeight) * 0.85f;
+                Vector2 smokeVelocity = (smokeTarget - smokeStart) / 24.4f;
+                Gore smoke = Gore.NewGorePerfect(NPC.GetSource_FromThis(), spriteCenter + smokeStart - halfFrame, smokeVelocity,
+                    smokeType, Main.rand.NextFloat(0.45f, 0.65f));
+                smoke.rotation = Main.rand.NextFloat(MathHelper.TwoPi);
+            }
         }
 
         ///<summary>The killing blow does not kill him outright: CheckDead parks him at 1 HP in the Dying

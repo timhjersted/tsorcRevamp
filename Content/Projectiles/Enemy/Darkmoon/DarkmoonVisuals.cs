@@ -13,14 +13,62 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
     {
         static Asset<Effect> moon, explosion;
         static Asset<Texture2D> swirl, fractures, orb;
+        // Body layer for every Darkmoon effect. Alpha 50 and scale 0.65-1.1 (max ~1.3 with jitter): the old alpha 100 /
+        // 0.45-0.85 motes vanished under combat lighting (vfx-dust-tips §3b).
         public static void Motes(Vector2 position, Color color, int count, float radius)
         {
             if (Main.dedServ) return;
             for (int i = 0; i < count; i++)
             {
                 Vector2 offset = Main.rand.NextVector2Circular(radius, radius);
-                Dust d = Dust.NewDustPerfect(position + offset, DustID.AncientLight, offset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(0.5f, 3f), 100, color, Main.rand.NextFloat(0.45f, 0.85f));
+                Dust d = Dust.NewDustPerfect(position + offset, DustID.AncientLight, offset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(0.5f, 3f), 50, color, Main.rand.NextFloat(0.65f, 1.1f));
                 d.noGravity = true;
+            }
+        }
+
+        // Foreground layer: small fast white glints (alpha 0), for the sharp edge of a burst or a tell.
+        public static void Sparks(Vector2 position, int count, float radius, float speed)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(
+                    position + Main.rand.NextVector2Circular(radius, radius),
+                    DustID.AncientLight,
+                    Main.rand.NextVector2Circular(speed, speed),
+                    0,
+                    Color.White,
+                    Main.rand.NextFloat(0.5f, 0.9f));
+                spark.noGravity = true;
+            }
+        }
+
+        // Background layer: slow moonlit-blue smoke spawned small with fadeIn above spawn scale, so it swells for ~25t
+        // and outlives the body. noLight so the dark haze doesn't brighten the scene.
+        public static void Haze(Vector2 position, int count, float radius)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                Dust haze = Dust.NewDustPerfect(
+                    position + Main.rand.NextVector2Circular(radius, radius),
+                    DustID.Smoke,
+                    Main.rand.NextVector2Circular(1.6f, 1.6f),
+                    150,
+                    new Color(70, 100, 170),
+                    Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
             }
         }
         public static void Line(Vector2 from, Vector2 to, Color color, float width)

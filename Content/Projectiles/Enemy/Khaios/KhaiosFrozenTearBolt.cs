@@ -175,6 +175,37 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                             Main.rand.NextFloat(0.65f, 0.95f));
                         glintDust.noGravity = true;
                     }
+
+                    // Frost crust packed on the orb sprite: 8 Frost motes/t inside a 7px disc, drifting only 0.3 px/t
+                    // so they cling to the sprite instead of streaming off into the trail.
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Vector2 crustPos = Projectile.Center + Main.rand.NextVector2Circular(7f, 7f);
+                        Vector2 crustVelocity = Projectile.velocity * 0.6f + Main.rand.NextVector2Circular(0.3f, 0.3f);
+                        int crustType = i % 4 == 0 ? DustID.IceTorch : DustID.Frost;
+                        Dust crust = Dust.NewDustPerfect(crustPos, crustType, crustVelocity, 10, Color.LightSkyBlue, Main.rand.NextFloat(0.9f, 1.4f));
+                        crust.noGravity = true;
+                    }
+
+                    // Frost along the damaging front half of the ribbon so the live part reads: 3 motes/t at random
+                    // points within the newest half of the trail.
+                    if (trailPositions != null && trailPositions.Count > 4)
+                    {
+                        int frontStart = trailPositions.Count / 2;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            int pointIndex = Main.rand.Next(frontStart, trailPositions.Count);
+                            Vector2 ribbonPoint = trailPositions[pointIndex];
+                            if (ScreenSpace)
+                            {
+                                ribbonPoint += Main.screenPosition;
+                            }
+
+                            Dust ribbonFrost = Dust.NewDustPerfect(ribbonPoint + Main.rand.NextVector2Circular(9f, 9f), DustID.Frost,
+                                Main.rand.NextVector2Circular(0.8f, 0.8f), 25, Color.LightSkyBlue, Main.rand.NextFloat(0.8f, 1.2f));
+                            ribbonFrost.noGravity = true;
+                        }
+                    }
                 }
             }
         }
@@ -260,19 +291,60 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 return false;
             }
 
-            // Primary hitbox: the live WaterTrail shader ribbon itself (matching player FreezeBolt3).
-            if (base.Colliding(projHitbox, targetHitbox) == true)
-            {
-                return true;
-            }
-
-            // Leading icy orb check so contact at the very tip never misses before the trail catches up.
+            // Leading icy orb (the sprite): 12px radius around the centre.
             Vector2 closest = Vector2.Clamp(
                 Projectile.Center,
                 new Vector2(targetHitbox.Left, targetHitbox.Top),
                 new Vector2(targetHitbox.Right, targetHitbox.Bottom));
             float distSq = Vector2.DistanceSquared(Projectile.Center, closest);
-            return distSq <= MaxCollisionHalfSize * MaxCollisionHalfSize;
+            if (distSq <= MaxCollisionHalfSize * MaxCollisionHalfSize)
+            {
+                return true;
+            }
+
+            // Front half of the WaterTrail ribbon. trailPositions is oldest-first (head = last entry); the base
+            // DynamicTrail check skipped the newest 1/8 of points, leaving a dead gap right behind the orb. Walk back
+            // from the projectile centre through the newest points until half the trail's length is covered.
+            if (trailPositions == null || trailPositions.Count < 2)
+            {
+                return false;
+            }
+
+            float totalLength = 0f;
+            for (int i = trailPositions.Count - 1; i > 0; i--)
+            {
+                totalLength += Vector2.Distance(trailPositions[i], trailPositions[i - 1]);
+            }
+
+            float halfLength = totalLength * 0.5f;
+            float ribbonWidth = 2f * CollisionWidthFunction(0f);
+            Vector2 hitboxTopLeft = targetHitbox.TopLeft();
+            if (ScreenSpace)
+            {
+                hitboxTopLeft -= Main.screenPosition;
+            }
+
+            float discard = 0f;
+            float coveredLength = 0f;
+            Vector2 segmentStart = trailPositions[trailPositions.Count - 1];
+            for (int i = trailPositions.Count - 2; i >= 0 && coveredLength < halfLength; i--)
+            {
+                Vector2 segmentEnd = trailPositions[i];
+                if (segmentEnd == Vector2.Zero)
+                {
+                    break;
+                }
+
+                if (Collision.CheckAABBvLineCollision(hitboxTopLeft, targetHitbox.Size(), segmentStart, segmentEnd, ribbonWidth, ref discard))
+                {
+                    return true;
+                }
+
+                coveredLength += Vector2.Distance(segmentStart, segmentEnd);
+                segmentStart = segmentEnd;
+            }
+
+            return false;
         }
 
         public override void SetEffectParameters(Effect effect)
@@ -353,7 +425,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     burstVelocity,
                     50,
                     Color.DeepSkyBlue,
-                    Main.rand.NextFloat(1.0f, 1.85f));
+                    Main.rand.NextFloat(1.0f, 1.6f));
                 shard.noGravity = i % 3 != 0;
             }
         }

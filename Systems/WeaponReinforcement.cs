@@ -424,6 +424,11 @@ namespace tsorcRevamp.Systems
                     DamageByLevel = new[] { 32, 36, 46, 62, 95, 145, 168, 196, 228, 266, 310 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
+                        [SerpentsFangItem.PerkTier2Level] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.SerpentsFangItem.ReinforcementPerk2",
+                            FormatArgs = new object[] { SerpentsFangItem.Tier2RushIFrameTicks / 60f }
+                        },
                         [SerpentsFangItem.PerkTier3Level] = new ReinforcementPerk
                         {
                             LocalizationKey = "Items.SerpentsFangItem.ReinforcementPerk3",

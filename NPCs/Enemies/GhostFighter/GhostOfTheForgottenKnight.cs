@@ -245,11 +245,27 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 _leapAim = MathHelper.Clamp((float)Math.Atan2(gap.Y, Math.Abs(gap.X)), -0.6f, 0.6f);
                 if (elapsed >= total - 1) { NPC.netUpdate = true; RequestNetworkSnapshot(); }
             }
-            if (!Main.dedServ && elapsed >= total - 30 && elapsed % 2 == 0)
+            // Leap tell over its last 30t: frost motes gather on the spear tip, ramping 1 -> 3 per tick toward the jump,
+            // plus a white glint every 2nd tick. Was 1 mote every 2nd tick at alpha 80.
+            if (!Main.dedServ && elapsed >= total - 30)
             {
-                var dust = Dust.NewDustPerfect(PuppetSpearTipPosition, KnightGlintDust,
-                    Main.rand.NextVector2Circular(0.6f, 0.6f), 80, Color.LightBlue, 1.2f);
-                dust.noGravity = true;
+                float tellProgress = (elapsed - (total - 30)) / 30f;
+                int moteCount = 1 + (int)(tellProgress * 2.99f);
+                Vector2 tip = PuppetSpearTipPosition;
+
+                for (int i = 0; i < moteCount; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(12f, 12f);
+                    int dustType = i % 2 == 0 ? KnightGlintDust : DustID.Frost;
+                    Dust mote = Dust.NewDustPerfect(tip + offset, dustType, -offset * 0.12f, 40, Color.LightBlue, Main.rand.NextFloat(0.95f, 1.35f));
+                    mote.noGravity = true;
+                }
+
+                if (elapsed % 2 == 0)
+                {
+                    Dust glint = Dust.NewDustPerfect(tip, DustID.AncientLight, Main.rand.NextVector2Circular(1.2f, 1.2f), 0, Color.White, Main.rand.NextFloat(0.5f, 0.85f));
+                    glint.noGravity = true;
+                }
             }
             if (elapsed == total - 1 && Main.netMode != NetmodeID.MultiplayerClient)
                 tsorcRevampAIs.SpawnTelegraphFlash(NPC, Color.LightBlue);
@@ -260,16 +276,52 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
 
         protected override void OnLeapSlamLanded(MeleeComboStep step)
         {
-            if (Main.dedServ) return;
-            for (int i = 0; i < 20; i++)
-                Dust.NewDustPerfect(NPC.Bottom, DustID.Smoke, new Vector2(Main.rand.NextFloat(-3f, 3f), -Main.rand.NextFloat(2f)),
-                    100, new Color(55, 55, 65), 0.8f);
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // Spear-slam landing, three layers: 28 body motes thrown low and outward, 14 white sparks skating
+            // along the floor, 12 billowing ghost-haze motes. The old 55,55,65 smoke barely showed on dark floors.
+            Vector2 floor = NPC.Bottom;
+            for (int i = 0; i < 28; i++)
+            {
+                int dustType = i % 3 == 0 ? DustID.Frost : KnightGlintDust;
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-4f, 4f), -Main.rand.NextFloat(0.5f, 3f));
+                Dust body = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-14f, 14f), -4f), dustType, velocity, 40, Color.LightBlue, Main.rand.NextFloat(0.95f, 1.45f));
+                body.noGravity = true;
+            }
+
+            for (int i = 0; i < 14; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                Vector2 velocity = new Vector2(side * Main.rand.NextFloat(4f, 8f), -Main.rand.NextFloat(0.2f, 1.2f));
+                Dust spark = Dust.NewDustPerfect(floor + new Vector2(0f, -2f), DustID.AncientLight, velocity, 0, Color.White, Main.rand.NextFloat(0.5f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 12; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-2f, 2f), -Main.rand.NextFloat(0.3f, 1.2f));
+                Dust haze = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-20f, 20f), -6f), DustID.Smoke, velocity, 150, new Color(120, 140, 175), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
+            }
         }
         public override void AI()
         {
             base.AI();
+            // Spectral wisp haze: a background layer, so the 1-in-3 throttle is fine. Pale ghost-blue tint, alpha 150,
+            // spawned small and billowing via fadeIn; untinted Smoke read as flat grey exhaust.
             if (!Main.dedServ && Main.rand.NextBool(3))
-                Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Smoke, NPC.velocity.X, NPC.velocity.Y);
+            {
+                Dust wisp = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.Smoke, NPC.velocity.X * 0.3f, NPC.velocity.Y * 0.3f,
+                    150, new Color(120, 140, 175), Main.rand.NextFloat(0.55f, 0.8f));
+                wisp.noGravity = true;
+                wisp.noLight = true;
+                wisp.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+            }
         }
         public override void PostDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {

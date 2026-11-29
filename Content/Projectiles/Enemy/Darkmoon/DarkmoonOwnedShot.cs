@@ -34,10 +34,40 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
             if (Projectile.localAI[0] >= LiveTicks && Projectile.ai[2] == 0) BeginFade();
             if (Projectile.ai[2] > 0) Projectile.velocity *= 0.85f;
             Projectile.rotation = Projectile.velocity.ToRotation();
-            if (!Main.dedServ && Projectile.localAI[0] % 3 == 0) DarkmoonVisuals.Motes(Projectile.Center, MoteColor, 1, 4);
+
+            if (!Main.dedServ)
+            {
+                // Release snap on the first tick, at the muzzle: runs on every machine, unlike the server-only spawn.
+                if (Projectile.localAI[0] == 1)
+                {
+                    DarkmoonVisuals.Motes(Projectile.Center, MoteColor, 14, 6f);
+                    DarkmoonVisuals.Sparks(Projectile.Center, 8, 4f, 5f);
+                }
+
+                // Body: 3 motes/tick spread back along this tick's step (12-14 px/t -> ~4-5px gaps; was 1 per 3t,
+                // ~40px gaps), plus a white glint every tick while live.
+                const int bodyMotesPerTick = 3;
+                for (int i = 0; i < bodyMotesPerTick; i++)
+                {
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    DarkmoonVisuals.Motes(Projectile.Center - Projectile.velocity * stepFraction, MoteColor, 1, 3f);
+                }
+
+                if (IsLive)
+                {
+                    DarkmoonVisuals.Sparks(Projectile.Center, 1, 3f, 1.2f);
+                }
+            }
         }
         protected float Opacity => Projectile.ai[2] > 0 ? MathHelper.Clamp(Projectile.timeLeft / 12f, 0, 1) : 1;
-        public override void OnKill(int timeLeft) => DarkmoonVisuals.Motes(Projectile.Center, MoteColor, 40, 10);
+
+        // Body 34 + 16 fast white sparks + 10 billowing moonlit haze.
+        public override void OnKill(int timeLeft)
+        {
+            DarkmoonVisuals.Motes(Projectile.Center, MoteColor, 34, 10);
+            DarkmoonVisuals.Sparks(Projectile.Center, 16, 6f, 7f);
+            DarkmoonVisuals.Haze(Projectile.Center, 10, 10f);
+        }
         protected bool SweptCircle(Rectangle box, float radius)
         {
             float point = 0;

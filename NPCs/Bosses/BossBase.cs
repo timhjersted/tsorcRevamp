@@ -6,6 +6,7 @@ using System.IO;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.Bosses
 {
@@ -36,7 +37,7 @@ namespace tsorcRevamp.NPCs.Bosses
             //These will always be the same for every boss
             //At the top of your SetDefaults, make sure to call base.SetDefaults()
             //That will take care of all of these for you
-            HealthScale = Main.masterMode ? 1.5f : 1f;
+            HealthScale = Main.masterMode ? EnemyBalance.MasterBossLifeScale : 1f;
             NPC.aiStyle = -1;
             NPC.friendly = false;
             NPC.noGravity = true;

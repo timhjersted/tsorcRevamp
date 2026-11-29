@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -17,6 +18,59 @@ using tsorcRevamp.NPCs.Invaders;
 
 namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 {
+    /// <summary>
+    /// The two shared outer layers of every Khaios burst (vfx-dust-tips §3b/§4). Each call site supplies its
+    /// own coloured body layer; these add the fast white foreground and the slow billowing background.
+    /// Client-only: both return on a dedicated server.
+    /// </summary>
+    public static class KhaiosDust
+    {
+        // Foreground: small fast white glints, speed 1.5-2x a typical body burst, alpha 0.
+        public static void SpawnWhiteSparks(Vector2 center, int count, float spread, float speed)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(
+                    center + Main.rand.NextVector2Circular(spread, spread),
+                    i % 3 == 0 ? DustID.AncientLight : DustID.WhiteTorch,
+                    Main.rand.NextVector2Circular(speed, speed),
+                    0,
+                    Color.White,
+                    Main.rand.NextFloat(0.5f, 0.95f));
+                spark.noGravity = true;
+            }
+        }
+
+        // Background: slow gold motes spawned small with fadeIn above spawn scale, so they swell for ~25t and
+        // outlive the body - the burst fades instead of ending on a hard cut.
+        public static void SpawnGoldHaze(Vector2 center, int count, float spread)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                Dust haze = Dust.NewDustPerfect(
+                    center + Main.rand.NextVector2Circular(spread, spread),
+                    DustID.GoldFlame,
+                    Main.rand.NextVector2Circular(1.8f, 1.8f),
+                    150,
+                    Color.White,
+                    Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
+            }
+        }
+    }
+
     /// <summary>
     /// Hostile lightning arrow fired by Spirit of Khaios's Forgotten Thunder Bow.
     /// Uses the same ballistic profile as Owl Father's arrows (15t straight flight, then +0.1 px/t^2
@@ -58,15 +112,31 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             {
                 Lighting.AddLight(Projectile.Center, 0.35f, 0.72f, 1.0f);
 
-                int dustType = flightTicks % 3 == 0 ? DustID.GoldFlame : DustID.Electric;
-                Dust spark = Dust.NewDustPerfect(
-                    Projectile.Center + Main.rand.NextVector2Circular(4f, 4f),
-                    dustType,
-                    -Projectile.velocity * 0.15f + Main.rand.NextVector2Circular(0.8f, 0.8f),
-                    40,
-                    Color.Cyan,
-                    Main.rand.NextFloat(0.9f, 1.3f));
-                spark.noGravity = true;
+                // Body: 3 motes/tick spread back along this tick's ~14.5px step (~5px gaps), 1 in 3 gold.
+                const int bodyMotesPerTick = 3;
+                for (int i = 0; i < bodyMotesPerTick; i++)
+                {
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    int dustType = i == 0 ? DustID.GoldFlame : DustID.Electric;
+                    Dust spark = Dust.NewDustPerfect(
+                        Projectile.Center - Projectile.velocity * stepFraction + Main.rand.NextVector2Circular(2f, 2f),
+                        dustType,
+                        -Projectile.velocity * 0.15f + Main.rand.NextVector2Circular(0.8f, 0.8f),
+                        40,
+                        Color.Cyan,
+                        Main.rand.NextFloat(0.95f, 1.3f));
+                    spark.noGravity = true;
+                }
+
+                // Foreground: one white glint per tick at the arrowhead.
+                Dust tipGlint = Dust.NewDustPerfect(
+                    Projectile.Center + Projectile.velocity.SafeNormalize(Vector2.Zero) * 6f,
+                    DustID.WhiteTorch,
+                    -Projectile.velocity * 0.05f,
+                    0,
+                    Color.White,
+                    Main.rand.NextFloat(0.55f, 0.85f));
+                tipGlint.noGravity = true;
             }
         }
 
@@ -83,18 +153,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             }
 
             SoundEngine.PlaySound(SoundID.Item94 with { Volume = 0.30f, Pitch = 0.35f, PitchVariance = 0.1f }, Projectile.Center);
-            for (int i = 0; i < 48; i++)
+
+            // Body 32 cyan/gold, then 14 fast white sparks and 8 billowing gold haze.
+            for (int i = 0; i < 32; i++)
             {
                 int dustType = i % 3 == 0 ? DustID.GoldFlame : DustID.Electric;
                 Dust burst = Dust.NewDustPerfect(
                     Projectile.Center,
                     dustType,
-                    Main.rand.NextVector2Circular(6.2f, 6.2f),
+                    Main.rand.NextVector2Circular(5.2f, 5.2f),
                     40,
                     Color.Cyan,
-                    Main.rand.NextFloat(0.95f, 1.65f));
+                    Main.rand.NextFloat(0.95f, 1.5f));
                 burst.noGravity = true;
             }
+
+            KhaiosDust.SpawnWhiteSparks(Projectile.Center, 14, 4f, 9f);
+            KhaiosDust.SpawnGoldHaze(Projectile.Center, 8, 8f);
         }
 
         public override bool PreDraw(ref Color lightColor)
@@ -153,17 +228,40 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             {
                 Lighting.AddLight(Projectile.Center, 0.55f, 0.85f, 1.1f);
 
-                for (int i = 0; i < 2; i++)
+                // Body: 4 motes/tick spread back along this tick's step (gap = 19.5 px/t / 4 = ~5px),
+                // jittered 6px across the bolt so it reads as a thick lance, not a thread.
+                const int bodyMotesPerTick = 4;
+                for (int i = 0; i < bodyMotesPerTick; i++)
                 {
-                    int dustType = i == 0 ? DustID.Electric : DustID.GoldFlame;
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    int dustType = i % 2 == 0 ? DustID.Electric : DustID.GoldFlame;
                     Dust trail = Dust.NewDustPerfect(
-                        Projectile.Center + Main.rand.NextVector2Circular(10f, 10f),
+                        Projectile.Center - Projectile.velocity * stepFraction + Main.rand.NextVector2Circular(6f, 6f),
                         dustType,
                         -Projectile.velocity * 0.12f + Main.rand.NextVector2Circular(1.4f, 1.4f),
                         30,
                         Color.Cyan,
-                        Main.rand.NextFloat(1.0f, 1.55f));
+                        Main.rand.NextFloat(1.0f, 1.5f));
                     trail.noGravity = true;
+                }
+
+                // Foreground: 2 white glints/tick along the bolt's leading half.
+                for (int i = 0; i < 2; i++)
+                {
+                    Dust glint = Dust.NewDustPerfect(
+                        Projectile.Center + Projectile.velocity * Main.rand.NextFloat(-0.5f, 0.5f),
+                        DustID.WhiteTorch,
+                        -Projectile.velocity * 0.05f + Main.rand.NextVector2Circular(1f, 1f),
+                        0,
+                        Color.White,
+                        Main.rand.NextFloat(0.6f, 0.95f));
+                    glint.noGravity = true;
+                }
+
+                // Background: a slow billowing gold wake every 2nd tick.
+                if (Projectile.timeLeft % 2 == 0)
+                {
+                    KhaiosDust.SpawnGoldHaze(Projectile.Center - Projectile.velocity * 0.5f, 1, 4f);
                 }
             }
         }
@@ -183,18 +281,22 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             SoundEngine.PlaySound(SoundID.Item94 with { Volume = 0.55f, Pitch = 0.12f }, Projectile.Center);
             UsefulFunctions.ScreenShake(Projectile.Center, 3.2f, 10, distanceFalloff: 600f);
 
-            for (int i = 0; i < 65; i++)
+            // Body 40 cyan/gold (max ~1.9 with jitter; was 2.2), 22 fast white sparks, 14 billowing gold haze.
+            for (int i = 0; i < 40; i++)
             {
                 int dustType = i % 3 == 0 ? DustID.GoldFlame : DustID.Electric;
                 Dust spark = Dust.NewDustPerfect(
                     Projectile.Center,
                     dustType,
-                    Main.rand.NextVector2Circular(8f, 8f),
+                    Main.rand.NextVector2Circular(7f, 7f),
                     30,
                     Color.Cyan,
-                    Main.rand.NextFloat(1.05f, 1.85f));
+                    Main.rand.NextFloat(1.0f, 1.55f));
                 spark.noGravity = true;
             }
+
+            KhaiosDust.SpawnWhiteSparks(Projectile.Center, 22, 6f, 12f);
+            KhaiosDust.SpawnGoldHaze(Projectile.Center, 14, 12f);
         }
 
         public override bool PreDraw(ref Color lightColor)
@@ -382,15 +484,24 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
                     if (!Main.dedServ)
                     {
-                        Vector2 offset = Main.rand.NextVector2CircularEdge(32f, 32f);
-                        Dust glint = Dust.NewDustPerfect(
-                            Projectile.Center + offset,
-                            DustID.GoldFlame,
-                            -offset * 0.14f,
-                            20,
-                            new Color(255, 225, 95),
-                            Main.rand.NextFloat(1.0f, 1.5f));
-                        glint.noGravity = true;
+                        // Launch tell: ramps 1 -> 3 converging gold motes/tick over the 25t glint, plus a white
+                        // spark every tick on the star itself.
+                        float glintProgress = MathHelper.Clamp((ageTicks - glintStartTick) / (float)LaunchGlintTicks, 0f, 1f);
+                        int glintMotes = 1 + (int)(glintProgress * 2.99f);
+                        for (int i = 0; i < glintMotes; i++)
+                        {
+                            Vector2 offset = Main.rand.NextVector2CircularEdge(32f, 32f);
+                            Dust glint = Dust.NewDustPerfect(
+                                Projectile.Center + offset,
+                                DustID.GoldFlame,
+                                -offset * 0.14f,
+                                20,
+                                new Color(255, 225, 95),
+                                Main.rand.NextFloat(1.0f, 1.45f));
+                            glint.noGravity = true;
+                        }
+
+                        KhaiosDust.SpawnWhiteSparks(Projectile.Center, 1, 8f, 2.5f);
                     }
                 }
 
@@ -427,19 +538,79 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             {
                 Lighting.AddLight(Projectile.Center, 0.5f, 0.72f, 1.0f);
 
-                for (int i = 0; i < 2; i++)
+                if (ageTicks <= SpawnFadeTicks)
                 {
-                    int dustType = i == 0 ? DustID.GoldFlame : DustID.IceTorch;
-                    Color tint = i == 0 ? new Color(255, 232, 120) : Color.DeepSkyBlue;
+                    // Birth: 3 motes/tick (2 ice-blue, 1 gold) pulled in from a 40px ring over the 45t harmless
+                    // fade-in, so the star visibly gathers before it can hurt.
+                    for (int i = 0; i < 3; i++)
+                    {
+                        Vector2 offset = Main.rand.NextVector2CircularEdge(40f, 40f);
+                        bool goldMote = i == 0;
+                        Dust birth = Dust.NewDustPerfect(
+                            Projectile.Center + offset,
+                            goldMote ? DustID.GoldFlame : DustID.IceTorch,
+                            -offset * 0.11f + Projectile.velocity,
+                            25,
+                            goldMote ? new Color(255, 232, 120) : Color.DeepSkyBlue,
+                            Main.rand.NextFloat(0.95f, 1.35f));
+                        birth.noGravity = true;
+                    }
+
+                    if (ageTicks == SpawnFadeTicks)
+                    {
+                        KhaiosDust.SpawnWhiteSparks(Projectile.Center, 12, 6f, 4f);
+                    }
+                }
+
+                // Body: 3 motes/tick spread back along this tick's step (orbit ~4-16 px/t, launch 15.5 px/t,
+                // so gaps stay <= ~5px), 1 gold to 2 ice-blue.
+                const int bodyMotesPerTick = 3;
+                for (int i = 0; i < bodyMotesPerTick; i++)
+                {
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    bool goldMote = i == 0;
                     Dust starDust = Dust.NewDustPerfect(
-                        Projectile.Center + Main.rand.NextVector2Circular(10f, 10f),
-                        dustType,
+                        Projectile.Center - Projectile.velocity * stepFraction + Main.rand.NextVector2Circular(7f, 7f),
+                        goldMote ? DustID.GoldFlame : DustID.IceTorch,
                         -Projectile.velocity * 0.10f + Main.rand.NextVector2Circular(1.0f, 1.0f),
                         20,
-                        tint,
-                        Main.rand.NextFloat(0.85f, 1.35f));
+                        goldMote ? new Color(255, 232, 120) : Color.DeepSkyBlue,
+                        Main.rand.NextFloat(0.9f, 1.35f));
                     starDust.noGravity = true;
                 }
+
+                // Head core (replaces the old star sprite): 5 blue motes/t packed inside 9px and carried with the
+                // orb, plus a white-cyan glint, so the ribbon still has a bright readable tip. Scaled in with the
+                // 45t spawn fade like the sprite was.
+                float coreSpawnScale = MathHelper.Clamp(ageTicks / (float)SpawnFadeTicks, 0.4f, 1f);
+                for (int i = 0; i < 5; i++)
+                {
+                    int coreType = DustID.IceTorch;
+                    Color coreTint = Color.DeepSkyBlue;
+                    if (i % 3 == 1)
+                    {
+                        coreType = DustID.BlueTorch;
+                        coreTint = Color.RoyalBlue;
+                    }
+                    else if (i % 3 == 2)
+                    {
+                        coreType = DustID.Electric;
+                        coreTint = Color.LightCyan;
+                    }
+
+                    Dust coreDust = Dust.NewDustPerfect(
+                        Projectile.Center + Main.rand.NextVector2Circular(9f, 9f),
+                        coreType,
+                        Projectile.velocity * 0.85f + Main.rand.NextVector2Circular(0.5f, 0.5f),
+                        10,
+                        coreTint,
+                        Main.rand.NextFloat(1.0f, 1.45f) * coreSpawnScale);
+                    coreDust.noGravity = true;
+                }
+
+                Dust coreGlint = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(4f, 4f), DustID.AncientLight,
+                    Projectile.velocity * 0.85f, 0, Color.LightCyan, Main.rand.NextFloat(0.6f, 0.9f));
+                coreGlint.noGravity = true;
             }
         }
 
@@ -483,7 +654,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     position);
             }
 
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 16; i++)
             {
                 Dust spark = Dust.NewDustPerfect(
                     position,
@@ -494,6 +665,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     Main.rand.NextFloat(0.9f, 1.35f));
                 spark.noGravity = true;
             }
+
+            KhaiosDust.SpawnWhiteSparks(position, 8, 3f, 8f);
         }
 
         private static Player GetValidTarget(NPC owner)
@@ -524,18 +697,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
             exploded = true;
             SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.38f, Pitch = 0.15f }, Projectile.Center);
-            for (int i = 0; i < 52; i++)
+
+            // Body 36 gold/ice-blue (max ~1.85 with jitter; was 2.1), 18 fast white sparks, 12 billowing haze.
+            for (int i = 0; i < 36; i++)
             {
-                int dustType = i % 3 == 0 ? DustID.GoldFlame : DustID.AncientLight;
+                int dustType = i % 3 == 0 ? DustID.GoldFlame : DustID.IceTorch;
                 Dust burst = Dust.NewDustPerfect(
                     Projectile.Center,
                     dustType,
-                    Main.rand.NextVector2Circular(7f, 7f),
+                    Main.rand.NextVector2Circular(6f, 6f),
                     40,
                     Color.DeepSkyBlue,
-                    Main.rand.NextFloat(1.0f, 1.75f));
+                    Main.rand.NextFloat(1.0f, 1.55f));
                 burst.noGravity = true;
             }
+
+            KhaiosDust.SpawnWhiteSparks(Projectile.Center, 18, 6f, 11f);
+            KhaiosDust.SpawnGoldHaze(Projectile.Center, 12, 10f);
         }
 
         public override void SetEffectParameters(Effect effect)
@@ -571,42 +749,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         {
             base.PreDraw(ref lightColor);
 
-            // DynamicTrail runs PreDraw twice: additive pass renders the comet ribbon, normal pass renders the star core.
-            if (additiveContext)
-            {
-                return false;
-            }
-
-            float spawnScale = MathHelper.Clamp(ageTicks / (float)SpawnFadeTicks, 0f, 1f);
-            Texture2D starTex = TextureAssets.Projectile[Projectile.type].Value;
-            Vector2 origin = starTex.Size() * 0.5f;
-            Vector2 drawPos = Projectile.Center - Main.screenPosition;
-            float pulse = launchLocked && !launched ? 1.30f : 1.0f;
-            float starRotation = Main.GlobalTimeWrappedHourly * 2.6f;
-
-            // Soft additive cyan-gold halo behind the crisp single star core.
-            Main.EntitySpriteDraw(
-                starTex,
-                drawPos,
-                null,
-                new Color(110, 200, 255, 0) * (0.70f * spawnScale),
-                -starRotation * 0.6f,
-                origin,
-                1.65f * spawnScale * pulse,
-                SpriteEffects.None,
-                0);
-
-            Color coreTint = Color.Lerp(Color.White, new Color(255, 232, 125), launchLocked ? 0.55f : 0.25f) * spawnScale;
-            Main.EntitySpriteDraw(
-                starTex,
-                drawPos,
-                null,
-                coreTint,
-                starRotation,
-                origin,
-                1.10f * spawnScale * pulse,
-                SpriteEffects.None,
-                0);
+            // DynamicTrail runs PreDraw twice: the additive pass renders the comet ribbon. The head is no longer a
+            // star sprite (a literal star read as placeholder art); the dense blue dust core in AI replaces it.
             return false;
         }
     }
@@ -624,12 +768,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         private const float LaunchSpeed = 16.5f;
         private const float MaxAimAngleFromHorizontal = 1.30f;
 
+        // Draw-only idle float while the blade waits in the halo. Amplitudes are px / radians; the base
+        // period is in ticks and each blade stretches it by up to +35% from its identity seed.
+        private const float HoverAmplitudeX = 2.5f;
+        private const float HoverAmplitudeY = 4f;
+        private const float HoverTiltAmplitude = 0.06f;
+        private const float HoverBasePeriodTicks = 72f;
+        private const int TrailMotesPerTick = 4;
+
         private int ageTicks;
         private bool launched;
         private int lockedFacingSide;
         private Vector2 lockedAimDir = Vector2.UnitX;
 
-        public override string Texture => UsefulFunctions.VanillaTextureFilepath(ProjectileID.SkyFracture, "Projectile");
+        // Custom single-frame 46x46 sword (no class owns it, so a literal path): tip at the top-right corner, pommel at
+        // bottom-left, i.e. the blade points -45 deg at rotation 0, which the "+ PiOver4" rotations below assume.
+        public override string Texture => "tsorcRevamp/Content/Projectiles/Enemy/Weapons/SkyFracture";
+
+        // Damage capsule along the drawn blade, in sprite pixels from the centre along the blade axis: crossguard
+        // ~-8px to tip ~+30px (pommel at -31 is harmless grip), 10px thick. Scaled by the launched draw scale.
+        private const float BladeCapsuleBackPixels = 8f;
+        private const float BladeCapsuleTipPixels = 30f;
+        private const float BladeCapsuleThickness = 10f;
+        private const float LaunchedDrawScale = 1.0f;
 
         public override void SetDefaults()
         {
@@ -645,6 +806,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         public override bool? CanDamage()
         {
             return launched;
+        }
+
+        // Capsule along the drawn blade (crossguard to tip) instead of the 22px square, which covered only the
+        // middle of the 65px sprite. Blade axis = rotation - PiOver4 (see Texture).
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Vector2 bladeAxis = (Projectile.rotation - MathHelper.PiOver4).ToRotationVector2();
+            Vector2 capsuleBack = Projectile.Center - bladeAxis * (BladeCapsuleBackPixels * LaunchedDrawScale);
+            Vector2 capsuleTip = Projectile.Center + bladeAxis * (BladeCapsuleTipPixels * LaunchedDrawScale);
+            return MeleeBladeCollision.SegmentIntersectsRect(capsuleBack, capsuleTip, BladeCapsuleThickness, targetHitbox);
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -723,17 +894,54 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
                 if (!Main.dedServ)
                 {
-                    if (ageTicks <= BirthTicks && ageTicks % 2 == 0)
+                    if (ageTicks <= BirthTicks)
                     {
-                        Vector2 offset = Main.rand.NextVector2CircularEdge(26f, 26f);
-                        Dust birth = Dust.NewDustPerfect(
-                            Projectile.Center + offset,
-                            DustID.Electric,
-                            -offset * 0.14f,
-                            40,
-                            Color.Cyan,
-                            Main.rand.NextFloat(0.85f, 1.3f));
-                        birth.noGravity = true;
+                        // Converging manifest body: 3 motes/tick (2 cyan Electric, 1 GoldFlame) pulled in from a 30px
+                        // ring; velocity 0.12x offset reaches the blade in ~8t. ~75 body motes over the 25t birth.
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Vector2 offset = Main.rand.NextVector2CircularEdge(30f, 30f);
+                            bool goldMote = i == 2;
+                            Dust birth = Dust.NewDustPerfect(
+                                Projectile.Center + offset,
+                                goldMote ? DustID.GoldFlame : DustID.Electric,
+                                -offset * 0.12f,
+                                40,
+                                goldMote ? Color.White : Color.Cyan,
+                                Main.rand.NextFloat(0.95f, 1.35f));
+                            birth.noGravity = true;
+                        }
+
+                        // Foreground: 2 small white glints/tick drawn in from closer (18px) and faster, so the
+                        // blade's outline sparkles as it forms.
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector2 glintOffset = Main.rand.NextVector2CircularEdge(18f, 18f);
+                            Dust birthGlint = Dust.NewDustPerfect(
+                                Projectile.Center + glintOffset,
+                                DustID.WhiteTorch,
+                                -glintOffset * 0.16f,
+                                10,
+                                Color.White,
+                                Main.rand.NextFloat(0.55f, 0.9f));
+                            birthGlint.noGravity = true;
+                        }
+
+                        // Fully formed: a white snap burst on the blade so the moment it "exists" is readable.
+                        if (ageTicks == BirthTicks)
+                        {
+                            for (int i = 0; i < 16; i++)
+                            {
+                                Dust formFlash = Dust.NewDustPerfect(
+                                    Projectile.Center,
+                                    DustID.WhiteTorch,
+                                    Main.rand.NextVector2Circular(2.4f, 2.4f),
+                                    0,
+                                    Color.White,
+                                    Main.rand.NextFloat(1.0f, 1.4f));
+                                formFlash.noGravity = true;
+                            }
+                        }
                     }
                     else if (ageTicks == launchTick - GlintLeadTicks)
                     {
@@ -769,6 +977,24 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         SoundEngine.PlaySound(
                             new SoundStyle("tsorcRevamp/Sounds/HollowKnight/hornet_dash") with { Volume = 0.34f, Pitch = 0.24f },
                             Projectile.Center);
+
+                        // Release snap: 16 motes thrown backwards in a ±0.9 rad cone off the launch direction,
+                        // white sparks fast (6-10 px/t) and gold body slower (3-6 px/t).
+                        for (int i = 0; i < 16; i++)
+                        {
+                            bool spark = i % 2 == 0;
+                            float coneAngle = Main.rand.NextFloat(-0.9f, 0.9f);
+                            float burstSpeed = spark ? Main.rand.NextFloat(6f, 10f) : Main.rand.NextFloat(3f, 6f);
+                            Vector2 burstVelocity = (-lockedAimDir).RotatedBy(coneAngle) * burstSpeed;
+                            Dust releaseSnap = Dust.NewDustPerfect(
+                                Projectile.Center,
+                                spark ? DustID.WhiteTorch : DustID.GoldFlame,
+                                burstVelocity,
+                                spark ? 0 : 30,
+                                Color.White,
+                                spark ? Main.rand.NextFloat(0.6f, 0.95f) : Main.rand.NextFloat(1.0f, 1.4f));
+                            releaseSnap.noGravity = true;
+                        }
                     }
                 }
 
@@ -780,14 +1006,54 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             if (!Main.dedServ)
             {
                 Lighting.AddLight(Projectile.Center, 0.4f, 0.8f, 1.0f);
-                Dust trail = Dust.NewDustPerfect(
-                    Projectile.Center,
-                    Main.rand.NextBool(3) ? DustID.GoldFlame : DustID.Electric,
-                    -Projectile.velocity * 0.14f,
-                    50,
-                    Color.Cyan,
-                    Main.rand.NextFloat(0.9f, 1.35f));
-                trail.noGravity = true;
+
+                // Body trail: TrailMotesPerTick motes spread back along this tick's 16.5px step (~4px gaps),
+                // so the streak reads as one continuous line instead of 16px-spaced dots.
+                for (int i = 0; i < TrailMotesPerTick; i++)
+                {
+                    float stepFraction = i / (float)TrailMotesPerTick;
+                    Vector2 motePos = Projectile.Center - Projectile.velocity * stepFraction;
+                    Dust trail = Dust.NewDustPerfect(
+                        motePos,
+                        Main.rand.NextBool(3) ? DustID.GoldFlame : DustID.Electric,
+                        -Projectile.velocity * 0.14f,
+                        40,
+                        Color.Cyan,
+                        Main.rand.NextFloat(0.9f, 1.35f));
+                    trail.noGravity = true;
+                }
+
+                // Foreground glint layer: 2 bright white sparks/tick, one at the tip and one mid-step.
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 glintPos = Projectile.Center
+                        + Projectile.velocity.SafeNormalize(Vector2.Zero) * 8f
+                        - Projectile.velocity * (i * 0.5f);
+                    Dust glint = Dust.NewDustPerfect(
+                        glintPos,
+                        DustID.WhiteTorch,
+                        -Projectile.velocity * 0.06f + Main.rand.NextVector2Circular(0.8f, 0.8f),
+                        0,
+                        Color.White,
+                        Main.rand.NextFloat(0.6f, 0.95f));
+                    glint.noGravity = true;
+                }
+
+                // Background wake: every 2nd tick a slow gold mote that spawns small and billows (fadeIn above
+                // spawn scale), so the streak lingers a moment behind the blade instead of cutting off.
+                if (ageTicks % 2 == 0)
+                {
+                    // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                    Dust wake = Dust.NewDustPerfect(
+                        Projectile.Center - Projectile.velocity * 0.5f,
+                        DustID.GoldFlame,
+                        Projectile.velocity * 0.04f + Main.rand.NextVector2Circular(0.6f, 0.6f),
+                        150,
+                        Color.White,
+                        Main.rand.NextFloat(0.55f, 0.8f));
+                    wake.noGravity = true;
+                    wake.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                }
             }
         }
 
@@ -800,43 +1066,59 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
             SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.30f, Pitch = 0.28f }, Projectile.Center);
 
-            // Prominent oversized pure-white shatter motes so every expiring sword reads clearly in dark arenas.
-            for (int i = 0; i < 14; i++)
+            // Body: 22 white + 12 silver shatter motes at 1.0-1.5 (max ~1.8 with spawn jitter). Count carries the
+            // mass; the old 1.75-2.25 scales read as white blocks.
+            for (int i = 0; i < 22; i++)
             {
                 Dust whiteCore = Dust.NewDustPerfect(
                     Projectile.Center + Main.rand.NextVector2Circular(10f, 10f),
                     DustID.WhiteTorch,
-                    Main.rand.NextVector2Circular(6.2f, 6.2f),
+                    Main.rand.NextVector2Circular(5.2f, 5.2f),
                     0,
                     Color.White,
-                    Main.rand.NextFloat(1.75f, 2.25f));
+                    Main.rand.NextFloat(1.0f, 1.5f));
                 whiteCore.noGravity = true;
             }
 
-            // Secondary bright silver-white shatter shards.
             for (int i = 0; i < 12; i++)
             {
                 Dust silverShard = Dust.NewDustPerfect(
                     Projectile.Center + Main.rand.NextVector2Circular(8f, 8f),
                     DustID.SilverFlame,
-                    Main.rand.NextVector2Circular(5.4f, 5.4f),
-                    10,
+                    Main.rand.NextVector2Circular(4.6f, 4.6f),
+                    20,
                     Color.White,
-                    Main.rand.NextFloat(1.55f, 2.05f));
+                    Main.rand.NextFloat(0.95f, 1.4f));
                 silverShard.noGravity = true;
             }
 
-            // Crisp radiant white sparkle glints.
-            for (int i = 0; i < 12; i++)
+            // Foreground: 18 small fast glints (~1.8x body speed) for a sharp leading edge.
+            for (int i = 0; i < 18; i++)
             {
                 Dust glint = Dust.NewDustPerfect(
                     Projectile.Center,
                     DustID.AncientLight,
-                    Main.rand.NextVector2Circular(7.2f, 7.2f),
+                    Main.rand.NextVector2Circular(9.5f, 9.5f),
                     0,
                     Color.White,
-                    Main.rand.NextFloat(1.15f, 1.65f));
+                    Main.rand.NextFloat(0.5f, 0.95f));
                 glint.noGravity = true;
+            }
+
+            // Background: 10 slow gold motes that spawn small and billow (fadeIn above spawn scale), so the
+            // shatter fades out instead of ending on a hard cut.
+            for (int i = 0; i < 10; i++)
+            {
+                // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                Dust haze = Dust.NewDustPerfect(
+                    Projectile.Center + Main.rand.NextVector2Circular(12f, 12f),
+                    DustID.GoldFlame,
+                    Main.rand.NextVector2Circular(1.8f, 1.8f),
+                    150,
+                    Color.White,
+                    Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
             }
         }
 
@@ -848,15 +1130,50 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
             Texture2D bladeTex = TextureAssets.Projectile[Projectile.type].Value;
             Color tint = Color.Lerp(Color.White, new Color(255, 230, 130), inGlint ? 0.55f : 0.28f) * birthScale;
-            float drawScale = birthScale * (inGlint ? 1.26f : 1.15f);
+            // 46px custom sprite (~65px diagonal): 0.9 while waiting in the crown, 1.0 in the glint and in flight.
+            float drawScale = birthScale * 0.9f;
+            if (inGlint || launched)
+            {
+                drawScale = birthScale * LaunchedDrawScale;
+            }
+
+            // Each waiting blade bobs on its own slow Lissajous loop so the halo doesn't move as one rigid plate.
+            // Seeded from Projectile.identity (same on every machine, unlike whoAmI) - no Main.rand, nothing synced.
+            // Draw-only: the hitbox never moves. The float fades out over the glint so the launch starts exactly
+            // at the real Center with the locked aim, and is zero once launched.
+            Vector2 hoverOffset = Vector2.Zero;
+            float hoverTilt = 0f;
+
+            if (!launched)
+            {
+                float glintElapsed = ageTicks - (launchTick - GlintLeadTicks);
+                float glintFade = 1f - MathHelper.Clamp(glintElapsed / GlintLeadTicks, 0f, 1f);
+                float hoverStrength = birthScale * glintFade;
+
+                // Golden-ratio fractions spread the seeds evenly, so neighbouring identities never bob in step.
+                float seedPhase = (Projectile.identity * 0.618034f) % 1f;
+                float seedSpeed = (Projectile.identity * 0.381966f + 0.5f) % 1f;
+                float periodTicks = HoverBasePeriodTicks * (1f + 0.35f * seedSpeed);
+                float hoverAngle = MathHelper.TwoPi * (ageTicks / periodTicks + seedPhase);
+
+                // Vertical runs at 1x, horizontal at 0.6x, tilt at 0.8x, so the loop never visibly repeats.
+                hoverOffset.X = MathF.Sin(hoverAngle * 0.6f + 1.7f) * HoverAmplitudeX * hoverStrength;
+                hoverOffset.Y = MathF.Sin(hoverAngle) * HoverAmplitudeY * hoverStrength;
+                hoverTilt = MathF.Sin(hoverAngle * 0.8f + 0.9f) * HoverTiltAmplitude * hoverStrength;
+            }
+
+            Vector2 drawPos = Projectile.Center + hoverOffset - Main.screenPosition;
+            float drawRotation = Projectile.rotation + hoverTilt;
+
+            Vector2 bladeOrigin = bladeTex.Size() * 0.5f;
 
             Main.EntitySpriteDraw(
                 bladeTex,
-                Projectile.Center - Main.screenPosition,
+                drawPos,
                 null,
                 tint,
-                Projectile.rotation,
-                bladeTex.Size() * 0.5f,
+                drawRotation,
+                bladeOrigin,
                 drawScale,
                 SpriteEffects.None,
                 0);
@@ -913,6 +1230,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 SoundEngine.PlaySound(
                     new SoundStyle("tsorcRevamp/Sounds/Runeterra/Shunpo2") with { Volume = 0.42f, Pitch = 0.12f },
                     Projectile.Center);
+
+                // Arrival: the echo is left behind in a body-sized puff of gold haze and white glints.
+                KhaiosDust.SpawnGoldHaze(Projectile.Center, 10, 14f);
+                KhaiosDust.SpawnWhiteSparks(Projectile.Center, 10, 14f, 3.5f);
             }
 
             if (elapsedTicks == FireTick)
@@ -921,6 +1242,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 {
                     SoundEngine.PlaySound(SoundID.Item5 with { Volume = 0.52f, Pitch = 0.08f }, Projectile.Center);
                     SoundEngine.PlaySound(SoundID.Item94 with { Volume = 0.28f, Pitch = 0.35f }, Projectile.Center);
+
+                    // Release snap: 14 gold/cyan motes thrown along the shot in a ±0.5 rad cone, plus white sparks.
+                    Vector2 muzzle = Projectile.Center + lockedAimDir * 14f;
+                    for (int i = 0; i < 14; i++)
+                    {
+                        Vector2 snapVelocity = lockedAimDir.RotatedBy(Main.rand.NextFloat(-0.5f, 0.5f)) * Main.rand.NextFloat(3f, 7f);
+                        Dust releaseSnap = Dust.NewDustPerfect(
+                            muzzle,
+                            i % 2 == 0 ? DustID.GoldFlame : DustID.Electric,
+                            snapVelocity,
+                            20,
+                            new Color(255, 232, 120),
+                            Main.rand.NextFloat(1.0f, 1.4f));
+                        releaseSnap.noGravity = true;
+                    }
+
+                    KhaiosDust.SpawnWhiteSparks(muzzle, 8, 4f, 7f);
                 }
 
                 if (Main.netMode != NetmodeID.MultiplayerClient)
@@ -941,15 +1279,21 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 if (elapsedTicks >= 16 && elapsedTicks < FireTick)
                 {
                     // Converging golden-cyan bow sparks replace any straight sightline before the echo fires.
-                    Vector2 sparkOffset = Main.rand.NextVector2CircularEdge(28f, 28f);
-                    Dust aimSpark = Dust.NewDustPerfect(
-                        Projectile.Center + lockedAimDir * 14f + sparkOffset,
-                        elapsedTicks % 2 == 0 ? DustID.GoldFlame : DustID.Electric,
-                        -sparkOffset * 0.14f,
-                        20,
-                        new Color(255, 232, 120),
-                        Main.rand.NextFloat(0.95f, 1.45f));
-                    aimSpark.noGravity = true;
+                    // Ramps 1 -> 3 motes/tick over the 26t draw (ticks 16-41) so the release is readable.
+                    float drawProgress = (elapsedTicks - 16) / (float)(FireTick - 16);
+                    int sparkCount = 1 + (int)(drawProgress * 2.99f);
+                    for (int i = 0; i < sparkCount; i++)
+                    {
+                        Vector2 sparkOffset = Main.rand.NextVector2CircularEdge(28f, 28f);
+                        Dust aimSpark = Dust.NewDustPerfect(
+                            Projectile.Center + lockedAimDir * 14f + sparkOffset,
+                            i % 2 == 0 ? DustID.GoldFlame : DustID.Electric,
+                            -sparkOffset * 0.14f,
+                            20,
+                            new Color(255, 232, 120),
+                            Main.rand.NextFloat(0.95f, 1.4f));
+                        aimSpark.noGravity = true;
+                    }
                 }
                 else if (elapsedTicks % 3 == 0)
                 {
@@ -964,6 +1308,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     mote.noGravity = true;
                 }
             }
+        }
+
+        // Exit: the echo dissolves into gold haze rather than blinking out at the end of its 60t life.
+        public override void OnKill(int timeLeft)
+        {
+            KhaiosDust.SpawnGoldHaze(Projectile.Center, 12, 16f);
+            KhaiosDust.SpawnWhiteSparks(Projectile.Center, 6, 14f, 2.5f);
         }
 
         public override bool PreDraw(ref Color lightColor)
@@ -1001,13 +1352,19 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
     public class KhaiosShieldLightBeam : ModProjectile
     {
         public const int ChargeTicks = 60;
-        public const int LockLeadTicks = 20;
+        public const int LockLeadTicks = 30;
         public const int FiringTicks = 120;
         public const int FadeOutTicks = 10;
         public const int TotalDurationTicks = ChargeTicks + FiringTicks + FadeOutTicks;
 
         private const float MaxRangePixels = 100f * 16f;
-        private const float SweepTurnRateRadPerTick = 0.0145f;
+
+        // Firing is an accelerating sweep, not tracking: angle = lockedAngle + sweepSign * 0.5 * accel * t^2. Over the
+        // 120t fire it covers 1.6 rad (~92 deg), starting at 0 and ending at 0.026 rad/t (~8 px/t at 300px), so the
+        // early sweep can be walked out of and the late one rolled through (22px beam crosses a player in ~5t).
+        private const float SweepAccelRadPerTickSquared = 0.000222f;
+        // Telegraph: the beam sprite at 5% opacity along the aim line during the charge.
+        private const float TelegraphOpacity = 0.05f;
         private const float ChargeAimTurnRateRadPerTick = 0.14f;
         private const float RayStepPixels = 8f;
         private const float BeamHitWidthPixels = 22f;
@@ -1021,6 +1378,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         private bool aimInitialized;
         private float currentLength = 64f;
         private bool hitSomething;
+        // Set by the server at the lock tick and synced; the sweep is computed from these on every machine.
+        private float lockedAngle;
+        private float sweepSign = 1f;
 
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EnemyConsecratedLight));
 
@@ -1053,6 +1413,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             writer.Write(aimInitialized);
             writer.Write(currentLength);
             writer.Write(hitSomething);
+            writer.Write(lockedAngle);
+            writer.Write(sweepSign);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -1062,6 +1424,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             aimInitialized = reader.ReadBoolean();
             currentLength = reader.ReadSingle();
             hitSomething = reader.ReadBoolean();
+            lockedAngle = reader.ReadSingle();
+            sweepSign = reader.ReadSingle();
         }
 
         public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
@@ -1123,7 +1487,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
             elapsedTicks++;
 
-            // Phase 1: 60-tick growing golden 1x3-tile charge at shield point; locks aim 20t before firing.
+            // Phase 1: 60-tick growing golden 1x3-tile charge at shield point; the aim tracks, then locks 30t before firing.
             if (elapsedTicks < ChargeTicks)
             {
                 bool beforeLockWindow = elapsedTicks < ChargeTicks - LockLeadTicks;
@@ -1133,12 +1497,33 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     float step = MathHelper.Clamp(MathHelper.WrapAngle(desiredAngle - beamAngle), -ChargeAimTurnRateRadPerTick, ChargeAimTurnRateRadPerTick);
                     beamAngle = MathHelper.WrapAngle(beamAngle + step);
                     owner.direction = MathF.Cos(beamAngle) >= 0f ? 1 : -1;
+
+                    // Clients draw the telegraph along this angle, so keep it fresh while it tracks.
+                    if (elapsedTicks % 6 == 0)
+                    {
+                        Projectile.netUpdate = true;
+                    }
                 }
 
                 if (elapsedTicks == ChargeTicks - LockLeadTicks)
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
+                        // Lock: the sweep starts here and turns toward the side the player is moving across the line
+                        // (perpendicular speed over 0.5 px/t), else a random side.
+                        lockedAngle = beamAngle;
+                        sweepSign = Main.rand.NextBool() ? 1f : -1f;
+                        if (target != null)
+                        {
+                            Vector2 lockedDir = lockedAngle.ToRotationVector2();
+                            Vector2 lockedPerp = new Vector2(-lockedDir.Y, lockedDir.X);
+                            float crossSpeed = Vector2.Dot(target.velocity, lockedPerp);
+                            if (Math.Abs(crossSpeed) > 0.5f)
+                            {
+                                sweepSign = Math.Sign(crossSpeed);
+                            }
+                        }
+
                         Projectile.netUpdate = true;
                     }
 
@@ -1154,13 +1539,45 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                                 Main.rand.NextVector2Circular(4.2f, 4.2f),
                                 0,
                                 Color.White,
-                                Main.rand.NextFloat(1.1f, 1.75f));
+                                Main.rand.NextFloat(1.1f, 1.6f));
                             lockFlash.noGravity = true;
                         }
                     }
                 }
 
                 EmitShieldChargeDust(shieldOrigin, elapsedTicks / (float)ChargeTicks);
+
+                // Telegraph line: length solved like the live beam so the 5% ghost sprite stops at walls too.
+                Vector2 aimDir = beamAngle.ToRotationVector2();
+                SolveBeamTermination(shieldOrigin, aimDir, out currentLength, out hitSomething);
+
+                // Dust streaming out of the shield along the aim: 2/t while tracking, 3/t plus a white spark once
+                // locked, so the lock reads as the line brightening.
+                if (!Main.dedServ)
+                {
+                    bool locked = !beforeLockWindow;
+                    int streamCount = 2;
+                    if (locked)
+                    {
+                        streamCount = 3;
+                    }
+
+                    for (int i = 0; i < streamCount; i++)
+                    {
+                        Vector2 streamPos = shieldOrigin + aimDir * Main.rand.NextFloat(10f, 40f) + Main.rand.NextVector2Circular(3f, 3f);
+                        Vector2 streamVelocity = aimDir * Main.rand.NextFloat(6f, 11f);
+                        Dust stream = Dust.NewDustPerfect(streamPos, DustID.GoldFlame, streamVelocity, 40, new Color(255, 225, 120), Main.rand.NextFloat(0.95f, 1.3f));
+                        stream.noGravity = true;
+                    }
+
+                    if (locked)
+                    {
+                        Dust lockSpark = Dust.NewDustPerfect(shieldOrigin + aimDir * Main.rand.NextFloat(14f, 30f), DustID.WhiteTorch,
+                            aimDir * Main.rand.NextFloat(8f, 13f), 0, Color.White, Main.rand.NextFloat(0.6f, 0.9f));
+                        lockSpark.noGravity = true;
+                    }
+                }
+
                 return;
             }
 
@@ -1180,19 +1597,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 }
             }
 
-            // Phase 2: 2-second active beam slowly rotating toward the player.
+            // Phase 2: 2-second accelerating sweep from the locked line. No tracking: the angle is a pure function of
+            // the synced lockedAngle, sweepSign and elapsedTicks, so every machine draws and hits the same beam.
             bool isFiring = elapsedTicks < ChargeTicks + FiringTicks;
-            if (isFiring && target != null && Main.netMode != NetmodeID.MultiplayerClient)
-            {
-                float desiredAngle = (target.Center - shieldOrigin).SafeNormalize(Vector2.UnitX).ToRotation();
-                float turnStep = MathHelper.Clamp(MathHelper.WrapAngle(desiredAngle - beamAngle), -SweepTurnRateRadPerTick, SweepTurnRateRadPerTick);
-                beamAngle = MathHelper.WrapAngle(beamAngle + turnStep);
-                owner.direction = MathF.Cos(beamAngle) >= 0f ? 1 : -1;
+            int sweepTicks = Math.Min(elapsedTicks - ChargeTicks, FiringTicks);
+            float sweepAngle = 0.5f * SweepAccelRadPerTickSquared * sweepTicks * sweepTicks;
+            beamAngle = MathHelper.WrapAngle(lockedAngle + sweepSign * sweepAngle);
 
-                if (elapsedTicks % 8 == 0)
-                {
-                    Projectile.netUpdate = true;
-                }
+            if (isFiring && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                owner.direction = MathF.Cos(beamAngle) >= 0f ? 1 : -1;
             }
 
             // Keep shieldOrigin aligned if owner.direction flipped during the sweep.
@@ -1356,7 +1770,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             // Growing 60-tick golden dust spread out across 1x3 tiles (16px wide x 48px tall) right at the shield.
             int dustCount = 3 + (int)(progress * 9f);
             float scaleMin = MathHelper.Lerp(0.85f, 1.35f, progress);
-            float scaleMax = MathHelper.Lerp(1.25f, 1.95f, progress);
+            float scaleMax = MathHelper.Lerp(1.25f, 1.65f, progress);
 
             for (int i = 0; i < dustCount; i++)
             {
@@ -1490,7 +1904,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         impactVel,
                         5,
                         tint,
-                        Main.rand.NextFloat(1.1f, 1.85f));
+                        Main.rand.NextFloat(1.1f, 1.6f));
                     impactDust.noGravity = !useGravity;
                 }
             }
@@ -1498,16 +1912,20 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
         public override bool PreDraw(ref Color lightColor)
         {
-            if (elapsedTicks < ChargeTicks)
-            {
-                return false;
-            }
-
             Texture2D texture = TextureAssets.Projectile[Projectile.type].Value;
             Vector2 beamDir = beamAngle.ToRotationVector2();
             // EnemyConsecratedLight.png points downward (+Y), so subtract Pi/2 to align with beamDir.
             float drawRotation = beamAngle - MathHelper.PiOver2;
             Vector2 originScreen = Projectile.Center - Main.screenPosition;
+
+            // Charge telegraph: the beam sprite at 5% opacity along the aim line, 0.7x width. Fades in over the
+            // first 10t so it does not pop.
+            if (elapsedTicks < ChargeTicks)
+            {
+                float telegraphFadeIn = MathHelper.Clamp(elapsedTicks / 10f, 0f, 1f);
+                DrawBeamPass(texture, originScreen, beamDir, drawRotation, 0.7f, Color.White * (TelegraphOpacity * telegraphFadeIn));
+                return false;
+            }
 
             int fireAge = elapsedTicks - ChargeTicks;
             float widthFactor = 1f;
@@ -1586,6 +2004,625 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 new Vector2(widthScale, 1.0f),
                 SpriteEffects.None,
                 0);
+        }
+    }
+
+    /// <summary>
+    /// Storm Lattice controller (Spirit of Khaios, phase 2). Invisible and server-driven: on its first tick it scatters
+    /// 20 KhaiosStormOrb over an 80x60-tile (1280x960px) field centred on the target, then every 90t fires one
+    /// KhaiosStormArc between the orb pair whose straight line passes closest to the target.
+    /// ai[0] = owner SpiritOfKhaios whoAmI, ai[1] = orb contact damage. Orb positions live only on the server
+    /// (clients never pick arcs; the arcs and orbs sync themselves).
+    ///
+    /// Spec: orbs form after a 0-30t stagger, 40t converging-dust telegraph, 10t grow; live 600t (10s); fade 20t.
+    /// Arcs: 45t telegraph on the locked lane, 14t live (under the 22t roll), 12t fade; the lane locks when the
+    /// telegraph starts, so stepping ~30px off it inside 45t dodges. Six arcs per lattice (ticks 90..540).
+    /// </summary>
+    public class KhaiosStormLattice : ModProjectile
+    {
+        public const int OrbCount = 20;
+        private const float FieldWidthPixels = 80f * 16f;
+        private const float FieldHeightPixels = 60f * 16f;
+        private const int GridColumns = 5;
+        private const int GridRows = 4;
+        // Jitter inside each grid cell as a fraction of the cell, so the scatter reads organic but never clumps.
+        private const float CellJitterFraction = 0.38f;
+        // No orb forms on top of the player: anything closer is pushed out to this radius.
+        private const float PlayerClearRadius = 140f;
+        public const int MaxFormDelayTicks = 30;
+        private const int FirstArcTick = MaxFormDelayTicks + KhaiosStormOrb.TelegraphTicks + KhaiosStormOrb.GrowTicks + 10;
+        private const int ArcIntervalTicks = 90;
+        private const float MinArcLength = 180f;
+        private const float MaxArcLength = 720f;
+        // The earliest-forming orb's live window ends here; an arc must finish striking before it.
+        private const int EarliestOrbAliveEnd = KhaiosStormOrb.TelegraphTicks + KhaiosStormOrb.GrowTicks + KhaiosStormOrb.AliveTicks;
+        public const int LifetimeTicks = MaxFormDelayTicks + EarliestOrbAliveEnd;
+
+        private readonly List<Vector2> orbPositions = new List<Vector2>();
+        private int ageTicks;
+
+        // Never drawn (PreDraw returns false); MagicPixel only satisfies autoload.
+        public override string Texture => "Terraria/Images/MagicPixel";
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 2;
+            Projectile.height = 2;
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = LifetimeTicks + 5;
+        }
+
+        public override bool? CanDamage()
+        {
+            return false;
+        }
+
+        public override bool ShouldUpdatePosition()
+        {
+            return false;
+        }
+
+        public override void AI()
+        {
+            ageTicks++;
+
+            int ownerIndex = (int)Projectile.ai[0];
+            bool ownerAlive = ownerIndex >= 0
+                && ownerIndex < Main.maxNPCs
+                && Main.npc[ownerIndex].active
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+            if (!ownerAlive)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            if (ageTicks >= LifetimeTicks)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            NPC owner = Main.npc[ownerIndex];
+            Player target = null;
+            if (owner.target >= 0 && owner.target < Main.maxPlayers && Main.player[owner.target].active && !Main.player[owner.target].dead)
+            {
+                target = Main.player[owner.target];
+            }
+
+            if (ageTicks == 1)
+            {
+                ScatterOrbs(target);
+            }
+
+            bool arcTick = ageTicks >= FirstArcTick && (ageTicks - FirstArcTick) % ArcIntervalTicks == 0;
+            bool arcFinishesInTime = ageTicks + KhaiosStormArc.TelegraphTicks + KhaiosStormArc.ActiveTicks <= EarliestOrbAliveEnd;
+            if (arcTick && arcFinishesInTime && target != null)
+            {
+                FireArc(target);
+            }
+        }
+
+        // Jittered 5x4 grid over the 1280x960 field, one orb per cell, each with its own 0-30t form delay.
+        private void ScatterOrbs(Player target)
+        {
+            Vector2 fieldTopLeft = Projectile.Center - new Vector2(FieldWidthPixels, FieldHeightPixels) * 0.5f;
+            float cellWidth = FieldWidthPixels / GridColumns;
+            float cellHeight = FieldHeightPixels / GridRows;
+            int orbDamage = (int)Projectile.ai[1];
+
+            for (int row = 0; row < GridRows; row++)
+            {
+                for (int column = 0; column < GridColumns; column++)
+                {
+                    Vector2 cellCenter = fieldTopLeft + new Vector2((column + 0.5f) * cellWidth, (row + 0.5f) * cellHeight);
+                    Vector2 jitter = new Vector2(
+                        Main.rand.NextFloat(-CellJitterFraction, CellJitterFraction) * cellWidth,
+                        Main.rand.NextFloat(-CellJitterFraction, CellJitterFraction) * cellHeight);
+                    Vector2 orbPosition = cellCenter + jitter;
+
+                    if (target != null)
+                    {
+                        Vector2 fromPlayer = orbPosition - target.Center;
+                        if (fromPlayer.Length() < PlayerClearRadius)
+                        {
+                            orbPosition = target.Center + fromPlayer.SafeNormalize(Vector2.UnitY) * PlayerClearRadius;
+                        }
+                    }
+
+                    orbPositions.Add(orbPosition);
+                    int formDelay = Main.rand.Next(0, MaxFormDelayTicks + 1);
+                    Projectile.NewProjectile(
+                        Projectile.GetSource_FromThis(),
+                        orbPosition,
+                        Vector2.Zero,
+                        ModContent.ProjectileType<KhaiosStormOrb>(),
+                        orbDamage,
+                        2f,
+                        Main.myPlayer,
+                        Projectile.ai[0],
+                        formDelay);
+                }
+            }
+        }
+
+        // Pick the pair (180-720px apart) whose straight segment passes nearest the target and lock a lane on it.
+        private void FireArc(Player target)
+        {
+            int bestFirst = -1;
+            int bestSecond = -1;
+            float bestDistanceSq = float.MaxValue;
+
+            for (int first = 0; first < orbPositions.Count; first++)
+            {
+                for (int second = first + 1; second < orbPositions.Count; second++)
+                {
+                    Vector2 start = orbPositions[first];
+                    Vector2 end = orbPositions[second];
+                    Vector2 segment = end - start;
+                    float segmentLength = segment.Length();
+                    if (segmentLength < MinArcLength || segmentLength > MaxArcLength)
+                    {
+                        continue;
+                    }
+
+                    float along = MathHelper.Clamp(Vector2.Dot(target.Center - start, segment) / (segmentLength * segmentLength), 0f, 1f);
+                    Vector2 closest = start + segment * along;
+                    float distanceSq = Vector2.DistanceSquared(target.Center, closest);
+                    if (distanceSq < bestDistanceSq)
+                    {
+                        bestDistanceSq = distanceSq;
+                        bestFirst = first;
+                        bestSecond = second;
+                    }
+                }
+            }
+
+            if (bestFirst < 0)
+            {
+                return;
+            }
+
+            Vector2 laneStart = orbPositions[bestFirst];
+            Vector2 laneVector = orbPositions[bestSecond] - laneStart;
+            Projectile.NewProjectile(
+                Projectile.GetSource_FromThis(),
+                laneStart,
+                laneVector.SafeNormalize(Vector2.UnitX),
+                ModContent.ProjectileType<KhaiosStormArc>(),
+                Projectile.damage,
+                1f,
+                Main.myPlayer,
+                laneVector.Length());
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// One Storm Lattice orb (EnemyPlasmaOrb sheet, 4 frames of 30x30). Stationary, ShouldUpdatePosition false.
+    /// ai[0] = owner SpiritOfKhaios whoAmI, ai[1] = form delay ticks. Lifecycle off its own local age (identical on
+    /// every machine): delay -> 40t telegraph (electric dust gathering, no sprite) -> 10t grow -> 600t pulsing and
+    /// harmful (14px contact) -> 20t shrink/fade -> dissolve burst. Fades early if the Spirit dies.
+    /// </summary>
+    public class KhaiosStormOrb : ModProjectile
+    {
+        public const int TelegraphTicks = 40;
+        public const int GrowTicks = 10;
+        public const int AliveTicks = 600;
+        private const int FadeTicks = 20;
+        private const int FrameCount = 4;
+        private const int FrameTicks = 5;
+        private const float ContactRadius = 14f;
+        private const float DrawScale = 1.3f;
+
+        private int ageTicks;
+        private int ownerLostAtTick = -1;
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EnemyPlasmaOrb));
+
+        private int FormDelay => (int)Projectile.ai[1];
+
+        public override void SetStaticDefaults()
+        {
+            Main.projFrames[Type] = FrameCount;
+        }
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 28;
+            Projectile.height = 28;
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = KhaiosStormLattice.MaxFormDelayTicks + TelegraphTicks + GrowTicks + AliveTicks + FadeTicks + 10;
+        }
+
+        public override bool ShouldUpdatePosition()
+        {
+            return false;
+        }
+
+        // Local age since this orb's form delay ended. Negative = still waiting.
+        private int LocalAge => ageTicks - FormDelay;
+
+        private int FadeStartAge
+        {
+            get
+            {
+                int naturalFadeStart = TelegraphTicks + GrowTicks + AliveTicks;
+                if (ownerLostAtTick >= 0)
+                {
+                    return Math.Min(naturalFadeStart, ownerLostAtTick - FormDelay);
+                }
+
+                return naturalFadeStart;
+            }
+        }
+
+        public override bool? CanDamage()
+        {
+            bool grown = LocalAge >= TelegraphTicks + GrowTicks;
+            bool notFading = LocalAge < FadeStartAge;
+            return grown && notFading;
+        }
+
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Vector2 closest = Vector2.Clamp(Projectile.Center, targetHitbox.TopLeft(), targetHitbox.BottomRight());
+            return Vector2.DistanceSquared(Projectile.Center, closest) <= ContactRadius * ContactRadius;
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            target.AddBuff(BuffID.Electrified, 90);
+        }
+
+        public override void AI()
+        {
+            ageTicks++;
+
+            int ownerIndex = (int)Projectile.ai[0];
+            bool ownerAlive = ownerIndex >= 0
+                && ownerIndex < Main.maxNPCs
+                && Main.npc[ownerIndex].active
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+            if (!ownerAlive && ownerLostAtTick < 0)
+            {
+                ownerLostAtTick = Math.Max(ageTicks, FormDelay + TelegraphTicks);
+            }
+
+            int localAge = LocalAge;
+            if (localAge >= FadeStartAge + FadeTicks)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            Projectile.frameCounter++;
+            if (Projectile.frameCounter >= FrameTicks)
+            {
+                Projectile.frameCounter = 0;
+                Projectile.frame = (Projectile.frame + 1) % FrameCount;
+            }
+
+            if (Main.dedServ || localAge < 0)
+            {
+                return;
+            }
+
+            if (localAge < TelegraphTicks)
+            {
+                // Telegraph: electric motes pulled into the spawn point from a 34px ring, ramping 1 -> 3 per tick,
+                // plus a white spark every 2nd tick. No sprite yet, so this is the whole warning.
+                float telegraphProgress = localAge / (float)TelegraphTicks;
+                int moteCount = 1 + (int)(telegraphProgress * 2.99f);
+                for (int i = 0; i < moteCount; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(34f, 34f);
+                    int dustType = i % 2 == 0 ? DustID.Electric : DustID.IceTorch;
+                    Dust gather = Dust.NewDustPerfect(Projectile.Center + offset, dustType, -offset * 0.1f, 30, Color.LightSkyBlue, Main.rand.NextFloat(0.95f, 1.3f));
+                    gather.noGravity = true;
+                }
+
+                if (localAge % 2 == 0)
+                {
+                    KhaiosDust.SpawnWhiteSparks(Projectile.Center, 1, 6f, 1.5f);
+                }
+
+                return;
+            }
+
+            if (localAge == TelegraphTicks)
+            {
+                // Form flash as the sprite starts growing: 12 body motes, 8 sparks, a soft zap.
+                for (int i = 0; i < 12; i++)
+                {
+                    int dustType = i % 2 == 0 ? DustID.Electric : DustID.IceTorch;
+                    Dust flash = Dust.NewDustPerfect(Projectile.Center, dustType, Main.rand.NextVector2Circular(4f, 4f), 25, Color.LightSkyBlue, Main.rand.NextFloat(1.0f, 1.4f));
+                    flash.noGravity = true;
+                }
+
+                KhaiosDust.SpawnWhiteSparks(Projectile.Center, 8, 4f, 5f);
+                SoundEngine.PlaySound(SoundID.Item93 with { Volume = 0.18f, Pitch = 0.4f, PitchVariance = 0.2f, MaxInstances = 4 }, Projectile.Center);
+            }
+
+            if (localAge < FadeStartAge)
+            {
+                Lighting.AddLight(Projectile.Center, 0.2f, 0.45f, 0.9f);
+
+                // Crackle: 2 electric motes per tick flicking off the rim, a white spark every 2nd tick and a slow
+                // blue haze mote every 4th, so the field of orbs hums without burying the arcs.
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 rimDirection = Main.rand.NextVector2Unit();
+                    int dustType = i == 0 ? DustID.Electric : DustID.IceTorch;
+                    Dust crackle = Dust.NewDustPerfect(Projectile.Center + rimDirection * Main.rand.NextFloat(10f, 16f), dustType,
+                        rimDirection * Main.rand.NextFloat(0.6f, 1.8f), 35, Color.LightSkyBlue, Main.rand.NextFloat(0.85f, 1.2f));
+                    crackle.noGravity = true;
+                }
+
+                if (localAge % 2 == 0)
+                {
+                    KhaiosDust.SpawnWhiteSparks(Projectile.Center, 1, 10f, 2.5f);
+                }
+
+                if (localAge % 4 == 0)
+                {
+                    // dust-lint: ok - background haze layer
+                    Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(10f, 10f), DustID.Smoke,
+                        Main.rand.NextVector2Circular(0.5f, 0.5f), 150, new Color(70, 110, 200), Main.rand.NextFloat(0.55f, 0.8f));
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                    haze.fadeIn = Main.rand.NextFloat(1.3f, 1.55f);
+                }
+            }
+        }
+
+        public override void OnKill(int timeLeft)
+        {
+            if (Main.dedServ || LocalAge < TelegraphTicks)
+            {
+                return;
+            }
+
+            // Dissolve: 16 body motes, 8 sparks, 6 haze.
+            for (int i = 0; i < 16; i++)
+            {
+                int dustType = i % 2 == 0 ? DustID.Electric : DustID.IceTorch;
+                Dust burst = Dust.NewDustPerfect(Projectile.Center, dustType, Main.rand.NextVector2Circular(3.5f, 3.5f), 30, Color.LightSkyBlue, Main.rand.NextFloat(0.95f, 1.35f));
+                burst.noGravity = true;
+            }
+
+            KhaiosDust.SpawnWhiteSparks(Projectile.Center, 8, 4f, 4.5f);
+
+            for (int i = 0; i < 6; i++)
+            {
+                // dust-lint: ok - background haze layer
+                Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(8f, 8f), DustID.Smoke,
+                    Main.rand.NextVector2Circular(0.8f, 0.8f), 150, new Color(70, 110, 200), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            int localAge = LocalAge;
+            if (localAge < TelegraphTicks)
+            {
+                return false;
+            }
+
+            // Grow 0 -> 1 with an ease-out over 10t, pulse +-10% while alive, shrink and fade over the last 20t.
+            float growProgress = MathHelper.Clamp((localAge - TelegraphTicks) / (float)GrowTicks, 0f, 1f);
+            float growScale = 1f - (1f - growProgress) * (1f - growProgress);
+            float pulse = 1f + 0.1f * MathF.Sin(localAge * 0.21f + Projectile.identity * 1.7f);
+            float fadeProgress = MathHelper.Clamp((localAge - FadeStartAge) / (float)FadeTicks, 0f, 1f);
+            float fadeScale = 1f - fadeProgress * 0.6f;
+            float opacity = 1f - fadeProgress;
+            float scale = DrawScale * growScale * pulse * fadeScale;
+
+            Texture2D texture = TransparentTextureHandler.TransparentTextures[TransparentTextureHandler.TransparentTextureType.EnemyPlasmaOrb];
+            int frameHeight = texture.Height / FrameCount;
+            Rectangle sourceRect = new Rectangle(0, Projectile.frame * frameHeight, texture.Width, frameHeight);
+            Vector2 origin = sourceRect.Size() * 0.5f;
+            Vector2 drawPos = Projectile.Center - Main.screenPosition;
+
+            // Soft additive blue glow (A = 0 adds under the premultiplied batch), breathing with the pulse.
+            Color glowColor = new Color(80, 170, 255, 0) * (0.55f * opacity * pulse);
+            Main.EntitySpriteDraw(texture, drawPos, sourceRect, glowColor, 0f, origin, scale * 1.45f, SpriteEffects.None, 0);
+
+            Main.EntitySpriteDraw(texture, drawPos, sourceRect, Color.White * opacity, 0f, origin, scale, SpriteEffects.None, 0);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Storm Lattice arc: a straight blue-white lightning lane between two orbs, drawn with the Red Knight lane
+    /// technique (RedKnightVFX.DrawTintedLightningLane) so the telegraph and strike match that proven look.
+    /// Center = start orb, velocity = unit direction (never moves), ai[0] = lane length.
+    /// 45t telegraph -> 14t live (12px-wide line hit) -> 12t fade.
+    /// </summary>
+    public class KhaiosStormArc : ModProjectile
+    {
+        public const int TelegraphTicks = 45;
+        public const int ActiveTicks = 14;
+        private const int FadeTicks = 12;
+        private const float HitWidthPixels = 14f;
+        private const float LaneDrawWidth = 40f;
+
+        private static readonly Color ArcDark = new Color(6, 18, 52);
+        private static readonly Color ArcMid = new Color(70, 160, 255);
+        private static readonly Color ArcCore = new Color(230, 246, 255);
+
+        // Never drawn as a sprite (PreDraw returns false after the lane shader); MagicPixel only satisfies autoload.
+        public override string Texture => "Terraria/Images/MagicPixel";
+
+        private int Age => (int)Projectile.localAI[0];
+        private float Length => Math.Max(64f, Projectile.ai[0]);
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 2;
+            Projectile.height = 2;
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.netImportant = true;
+            Projectile.timeLeft = TelegraphTicks + ActiveTicks + FadeTicks + 5;
+        }
+
+        public override bool ShouldUpdatePosition()
+        {
+            return false;
+        }
+
+        public override bool? CanDamage()
+        {
+            return Age >= TelegraphTicks && Age < TelegraphTicks + ActiveTicks;
+        }
+
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+            float collisionPoint = 0f;
+            return Collision.CheckAABBvLineCollision(targetHitbox.TopLeft(), targetHitbox.Size(), Projectile.Center,
+                Projectile.Center + direction * Length, HitWidthPixels, ref collisionPoint);
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            target.AddBuff(BuffID.Electrified, 120);
+        }
+
+        public override void AI()
+        {
+            Projectile.localAI[0]++;
+            int age = Age;
+
+            if (age >= TelegraphTicks + ActiveTicks + FadeTicks)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+            Vector2 laneEnd = Projectile.Center + direction * Length;
+
+            if (age == 1)
+            {
+                SoundEngine.PlaySound(SoundID.Item93 with { Volume = 0.3f, Pitch = -0.2f, MaxInstances = 3 }, Projectile.Center);
+            }
+
+            if (age < TelegraphTicks)
+            {
+                // Telegraph dust along the locked lane: 1 -> 3 electric motes per tick at random points, plus a
+                // spark leaping off each end orb every 3rd tick, so the path is readable even off the shader.
+                float telegraphProgress = age / (float)TelegraphTicks;
+                int moteCount = 1 + (int)(telegraphProgress * 2.99f);
+                for (int i = 0; i < moteCount; i++)
+                {
+                    Vector2 lanePoint = Projectile.Center + direction * Main.rand.NextFloat(Length);
+                    Dust laneMote = Dust.NewDustPerfect(lanePoint + Main.rand.NextVector2Circular(3f, 3f), DustID.Electric,
+                        Main.rand.NextVector2Circular(0.6f, 0.6f), 40, Color.LightSkyBlue, Main.rand.NextFloat(0.6f, 0.95f));
+                    laneMote.noGravity = true;
+                }
+
+                if (age % 3 == 0)
+                {
+                    KhaiosDust.SpawnWhiteSparks(Projectile.Center, 1, 4f, 3f);
+                    KhaiosDust.SpawnWhiteSparks(laneEnd, 1, 4f, 3f);
+                }
+
+                return;
+            }
+
+            if (age == TelegraphTicks)
+            {
+                SoundEngine.PlaySound(SoundID.Item122 with { Volume = 0.55f, Pitch = 0.25f, MaxInstances = 3 }, Projectile.Center + direction * Length * 0.5f);
+
+                // Strike burst along the whole lane, three layers: body (1 per 16px, 20-45), white sparks, blue haze.
+                int bodyCount = Math.Clamp((int)(Length / 16f), 20, 45);
+                Vector2 normal = new Vector2(-direction.Y, direction.X);
+                for (int i = 0; i < bodyCount; i++)
+                {
+                    Vector2 lanePoint = Projectile.Center + direction * Main.rand.NextFloat(Length);
+                    int dustType = i % 3 == 0 ? DustID.IceTorch : DustID.Electric;
+                    Vector2 velocity = normal * Main.rand.NextFloat(-4f, 4f) + Main.rand.NextVector2Circular(1f, 1f);
+                    Dust strike = Dust.NewDustPerfect(lanePoint, dustType, velocity, 25, Color.LightSkyBlue, Main.rand.NextFloat(1.0f, 1.45f));
+                    strike.noGravity = true;
+                }
+
+                for (int i = 0; i < 18; i++)
+                {
+                    Vector2 lanePoint = Projectile.Center + direction * Main.rand.NextFloat(Length);
+                    KhaiosDust.SpawnWhiteSparks(lanePoint, 1, 3f, 6f);
+                }
+
+                for (int i = 0; i < 10; i++)
+                {
+                    Vector2 lanePoint = Projectile.Center + direction * Main.rand.NextFloat(Length);
+                    // dust-lint: ok - background haze layer
+                    Dust haze = Dust.NewDustPerfect(lanePoint, DustID.Smoke, Main.rand.NextVector2Circular(0.8f, 0.8f), 150,
+                        new Color(70, 110, 200), Main.rand.NextFloat(0.55f, 0.8f));
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                    haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                }
+            }
+
+            if (age < TelegraphTicks + ActiveTicks)
+            {
+                Lighting.AddLight(Projectile.Center + direction * Length * 0.5f, 0.3f, 0.6f, 1.1f);
+
+                // Live crackle: 3 motes per tick flicking off the bolt while it can hurt.
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector2 lanePoint = Projectile.Center + direction * Main.rand.NextFloat(Length);
+                    Dust crackle = Dust.NewDustPerfect(lanePoint, DustID.Electric, Main.rand.NextVector2Circular(2.5f, 2.5f), 20,
+                        Color.White, Main.rand.NextFloat(0.8f, 1.2f));
+                    crackle.noGravity = true;
+                }
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            int age = Age;
+            float progress = MathHelper.Clamp(age / (float)TelegraphTicks, 0f, 1f);
+            bool active = age >= TelegraphTicks && age < TelegraphTicks + ActiveTicks;
+            float fade = 1f;
+            if (age >= TelegraphTicks + ActiveTicks)
+            {
+                fade = 1f - (age - TelegraphTicks - ActiveTicks) / (float)FadeTicks;
+            }
+
+            RedKnightVFX.DrawTintedLightningLane(Projectile.Center, Projectile.velocity, Length, progress, active, fade,
+                ArcDark, ArcMid, ArcCore, LaneDrawWidth, Projectile.identity * 0.37f);
+            return false;
         }
     }
 }

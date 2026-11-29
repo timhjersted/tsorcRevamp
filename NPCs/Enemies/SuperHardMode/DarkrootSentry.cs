@@ -438,17 +438,24 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.7f, Pitch = -0.3f }, NPC.Center);
             }
 
-            // Green motes gather on the head through the tell (~2 per 2 ticks), so the timer is never invisible.
+            // Green motes gather on the head through the tell, ramping 1 -> 3 per tick toward the strike (was 2 every
+            // 2nd tick), plus a sap glint every 2nd tick, so the timer is never invisible.
+            float tellProgress = MathHelper.Clamp(elapsed / (float)Math.Max(1, total), 0f, 1f);
+            int gatherCount = 1 + (int)(tellProgress * 2.99f);
+            DarkrootWoodVFX.Motes(PuppetSpearTipPosition, gatherCount, 10f, true);
+
             if (elapsed % 2 == 0)
             {
-                DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 2, 10f, true);
+                DarkrootWoodVFX.Sparks(PuppetSpearTipPosition, 1, 4f, 1.2f);
             }
         }
 
         public void OnHumanoidMeleeHit(Player target)
         {
-            // Confirmed contact only: a small bark/steel puff where the halberd landed. No status effects.
-            DarkrootWoodVFX.Motes(target.Center, 10, 8f, false, DustID.WoodFurniture);
+            // Confirmed contact only: a bark/steel splinter burst where the halberd landed. No status effects.
+            DarkrootWoodVFX.Motes(target.Center, 16, 8f, false, DustID.WoodFurniture);
+            DarkrootWoodVFX.Sparks(target.Center, 10, 6f, 5.5f);
+            DarkrootWoodVFX.Haze(target.Center, 5, 8f);
         }
 
         // ── Custom action timelines (ticks from the action's start) ──────────────────────────────────────
@@ -1265,10 +1272,17 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                         Snapshot();
                     }
 
-                    if (elapsed >= 22 && elapsed < MeasureTell && !Main.dedServ && elapsed % 3 == 0)
+                    if (elapsed < MeasureTell && !Main.dedServ)
                     {
-                        // Small green/steel point glint for the held part of the tell.
-                        DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 1, 3f, true, DustID.GreenTorch);
+                        // Draw-back (t0-21): 1 green mote/tick on the point. Held part (t22-33): 2/tick plus a sap glint
+                        // every tick, so the thrust's commit reads. Was 1 mote every 3rd tick on the hold only.
+                        int pointMotes = elapsed >= 22 ? 2 : 1;
+                        DarkrootWoodVFX.Motes(PuppetSpearTipPosition, pointMotes, 4f, true, DustID.GreenTorch);
+
+                        if (elapsed >= 22)
+                        {
+                            DarkrootWoodVFX.Sparks(PuppetSpearTipPosition, 1, 3f, 1f);
+                        }
                     }
 
                     int strike = elapsed - MeasureTell;
@@ -1319,10 +1333,16 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                         SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                     }
 
-                    // Tip sparks tie the marks to the weapon until the first eruption.
-                    if (elapsed < 60 && elapsed % 3 == 0 && !Main.dedServ)
+                    // Tip sparks tie the marks to the weapon until the first eruption: 2 green motes/tick plus a sap
+                    // glint every 2nd tick (was 1 mote every 3rd tick).
+                    if (elapsed < 60 && !Main.dedServ)
                     {
-                        DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 1, 6f, false, DustID.GreenTorch);
+                        DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 2, 6f, false, DustID.GreenTorch);
+
+                        if (elapsed % 2 == 0)
+                        {
+                            DarkrootWoodVFX.Sparks(PuppetSpearTipPosition, 1, 4f, 1.4f);
+                        }
                     }
 
                     if (elapsed == RootLock && Server)
@@ -1399,9 +1419,12 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     Lighting.AddLight(leadPosition, 0.22f, 0.38f, 0.14f);
                 }
 
+                // Point glow through the lane tell: 1 green mote/tick (was 1 per 2t) and a sap glint every 2nd tick.
+                DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 1, 3f, true, DustID.GreenTorch);
+
                 if (elapsed % 2 == 0)
                 {
-                    DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 1, 3f, true, DustID.GreenTorch);
+                    DarkrootWoodVFX.Sparks(PuppetSpearTipPosition, 1, 3f, 1f);
                 }
             }
 
@@ -1547,7 +1570,9 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             if (releaseTick && !Main.dedServ)
             {
                 SoundEngine.PlaySound(SoundID.Item17 with { Pitch = 0.4f }, NPC.Center);
-                DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 8, 6f, false, DustID.GrassBlades);
+                // Release snap: 14 leaf motes + 8 fast sap sparks off the point (was 8 leaves alone).
+                DarkrootWoodVFX.Motes(PuppetSpearTipPosition, 14, 6f, false, DustID.GrassBlades);
+                DarkrootWoodVFX.Sparks(PuppetSpearTipPosition, 8, 4f, 5f);
             }
         }
 
@@ -1581,7 +1606,15 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             // committed Bezier curve so the lash's path reads naturally without dotted lines.
             if (elapsed < LashLock && !Main.dedServ)
             {
-                DarkrootWoodVFX.Motes(PuppetBackHandPosition, 1, 18f, true);
+                // Palm gather ramps 1 -> 3 motes/tick toward the lock (was a flat 1/tick), plus a sap glint every 2nd tick.
+                float gatherProgress = MathHelper.Clamp(elapsed / (float)LashLock, 0f, 1f);
+                int gatherCount = 1 + (int)(gatherProgress * 2.99f);
+                DarkrootWoodVFX.Motes(PuppetBackHandPosition, gatherCount, 18f, true);
+
+                if (elapsed % 2 == 0)
+                {
+                    DarkrootWoodVFX.Sparks(PuppetBackHandPosition, 1, 6f, 1.2f);
+                }
             }
 
             bool groundReady = _lashControls[0] != Vector2.Zero;
@@ -1663,8 +1696,10 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 if (elapsed == LashRelease)
                 {
                     SoundEngine.PlaySound(SoundID.Item152 with { Pitch = -0.3f }, _lashControls[0]);
-                    DarkrootWoodVFX.Motes(_lashControls[0], 12, 10f, false, DustID.WoodFurniture);
-                    DarkrootWoodVFX.Motes(_lashControls[0], 8, 12f, false, DustID.GrassBlades);
+                    DarkrootWoodVFX.Motes(_lashControls[0], 14, 10f, false, DustID.WoodFurniture);
+                    DarkrootWoodVFX.Motes(_lashControls[0], 10, 12f, false, DustID.GrassBlades);
+                    DarkrootWoodVFX.Sparks(_lashControls[0], 12, 8f, 5f);
+                    DarkrootWoodVFX.Haze(_lashControls[0], 8, 12f);
                 }
             }
 

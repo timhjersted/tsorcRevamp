@@ -145,7 +145,20 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             if (elapsed == 0 && !Main.dedServ) SoundEngine.PlaySound(SoundID.Item1, NPC.Center);
             if (combo.Name == CrescentName && elapsed <= total - 10 && Server && NPC.HasValidTarget)
             { _castAim = (Main.player[NPC.target].Center - PuppetWeaponTipPosition(63)).SafeNormalize(new Vector2(NPC.direction, 0)); if (elapsed == total - 10) Snapshot(); }
-            if (!Main.dedServ && elapsed % 2 == 0) DarkmoonVisuals.Motes(PuppetWeaponTipPosition(63), Accent, 2, 8f);
+            if (!Main.dedServ)
+            {
+                // Blade tell: accent motes on the tip ramp 1 -> 3 per tick over the tell (was 2 every 2nd tick),
+                // plus a white glint every 2nd tick.
+                float tellProgress = MathHelper.Clamp(elapsed / (float)Math.Max(1, total), 0f, 1f);
+                int tipMotes = 1 + (int)(tellProgress * 2.99f);
+                Vector2 tip = PuppetWeaponTipPosition(63);
+                DarkmoonVisuals.Motes(tip, Accent, tipMotes, 8f);
+
+                if (elapsed % 2 == 0)
+                {
+                    DarkmoonVisuals.Sparks(tip, 1, 4f, 1.4f);
+                }
+            }
         }
         protected override void OnMeleeComboAttackTick(MeleeCombo combo, MeleeComboStep step, int elapsed, int total)
         {
@@ -165,8 +178,28 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             if (ActiveMeleeComboName == CrescentName) _crescentCooldown = 36 + 180;
             Snapshot();
         }
+        // Landing: 28 accent-blue body motes, 16 white sparks skating low along the floor, 12 billowing haze. Was 24
+        // dark-grey motes (55,55,65 multiplies AncientLight nearly to black, so the impact barely read).
         protected override void OnLeapSlamLanded(MeleeComboStep step)
-        { if (!Main.dedServ) { DarkmoonVisuals.Motes(NPC.Bottom, new Color(55, 55, 65), 24, 18); UsefulFunctions.ScreenShake(NPC.Bottom, 1.5f, 8, distanceFalloff: 450); } }
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            DarkmoonVisuals.Motes(NPC.Bottom + new Vector2(0f, -4f), Accent, 28, 18);
+
+            for (int i = 0; i < 16; i++)
+            {
+                int skateSide = i % 2 == 0 ? 1 : -1;
+                Dust floorSpark = Dust.NewDustPerfect(NPC.Bottom + new Vector2(Main.rand.NextFloat(-10f, 10f), -2f), DustID.AncientLight,
+                    new Vector2(skateSide * Main.rand.NextFloat(6f, 9.5f), Main.rand.NextFloat(-1.4f, -0.2f)), 0, Color.White, Main.rand.NextFloat(0.55f, 0.9f));
+                floorSpark.noGravity = true;
+            }
+
+            DarkmoonVisuals.Haze(NPC.Bottom + new Vector2(0f, -10f), 12, 20f);
+            UsefulFunctions.ScreenShake(NPC.Bottom, 1.5f, 8, distanceFalloff: 450);
+        }
         bool HasOwnedShots()
         {
             if (_serial == 0) return false;

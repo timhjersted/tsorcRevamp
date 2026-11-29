@@ -13,6 +13,7 @@ using Terraria.ModLoader.IO;
 using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Items.BossBags;
 using tsorcRevamp.Utilities;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
 {
@@ -49,7 +50,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             //Scale health and Dark Soul value by progression tier (SHM / HM / PHM).
             if (tsorcRevampWorld.SuperHardMode)
             {
-                NPC.lifeMax = (int)(650000 * (Main.masterMode ? 1.5f : 1));
+                NPC.lifeMax = (int)(650000 * (Main.masterMode ? EnemyBalance.MasterBossLifeScale : 1f));
                 NPC.value = 350000;
             }
             else if (Main.hardMode)

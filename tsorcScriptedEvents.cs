@@ -3520,6 +3520,13 @@ namespace tsorcRevamp
             }
         }
 
+        // Event spawn bursts reach 3x as far as the base layout below. Dust spawns on the body as before and every
+        // velocity is tripled (noGravity dust travel is linear in start speed). Counts rise 2.5x and dust grows 1.3x
+        // so the larger area stays dense; group scaling still trims big multi-NPC events.
+        public const float MaterializationReachMultiplier = 3f;
+        public const float MaterializationCountMultiplier = 2.5f;
+        public const float MaterializationDustScaleMultiplier = 1.3f;
+
         public static void SpawnMaterializationDust(Vector2 center, int width, int height, int burstDustID, Color textColor, int groupCount)
         {
             if (Main.dedServ)
@@ -3539,8 +3546,9 @@ namespace tsorcRevamp
                 groupScale = MathHelper.Clamp(5f / groupCount, 0.65f, 1f);
             }
 
-            float countMult = sizeScale * groupScale;
-            float speedScale = MathHelper.Clamp(0.85f + sizeScale * 0.25f, 1f, 1.35f);
+            float countMult = sizeScale * groupScale * MaterializationCountMultiplier;
+            float speedScale = MathHelper.Clamp(0.85f + sizeScale * 0.25f, 1f, 1.35f) * MaterializationReachMultiplier;
+            float dustScale = MaterializationDustScaleMultiplier;
 
             Lighting.AddLight(center, 0.85f, 0.85f, 1.0f);
 
@@ -3553,7 +3561,7 @@ namespace tsorcRevamp
                 Vector2 offset = new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), Main.rand.NextFloat(-halfHeight, halfHeight));
                 Vector2 direction = offset.SafeNormalize(Main.rand.NextVector2Unit());
                 Vector2 velocity = direction * Main.rand.NextFloat(1.6f, 4.6f) * speedScale;
-                float scale = Main.rand.NextFloat(1.15f, 1.65f);
+                float scale = Main.rand.NextFloat(1.15f, 1.65f) * dustScale;
 
                 Dust body = Dust.NewDustPerfect(center + offset, burstDustID, velocity, 35, default, scale);
                 body.noGravity = true;
@@ -3567,7 +3575,7 @@ namespace tsorcRevamp
                 Vector2 dir = Main.rand.NextVector2Unit();
                 Vector2 spawnOffset = new Vector2(dir.X * halfWidth, dir.Y * halfHeight) * Main.rand.NextFloat(0.25f, 1.0f);
                 Vector2 velocity = dir * Main.rand.NextFloat(5.2f, 9.8f) * speedScale;
-                float scale = Main.rand.NextFloat(1.05f, 1.55f);
+                float scale = Main.rand.NextFloat(1.05f, 1.55f) * dustScale;
 
                 Dust burst = Dust.NewDustPerfect(center + spawnOffset, burstDustID, velocity, 20, default, scale);
                 burst.noGravity = true;
@@ -3582,7 +3590,7 @@ namespace tsorcRevamp
                 Vector2 dir = angle.ToRotationVector2();
                 Vector2 spawnOffset = new Vector2(dir.X * halfWidth * 0.7f, dir.Y * halfHeight * 0.7f);
                 Vector2 velocity = dir * Main.rand.NextFloat(8.5f, 11.8f) * speedScale;
-                float scale = Main.rand.NextFloat(0.90f, 1.30f);
+                float scale = Main.rand.NextFloat(0.90f, 1.30f) * dustScale;
 
                 Dust ring = Dust.NewDustPerfect(center + spawnOffset, burstDustID, velocity, 0, default, scale);
                 ring.noGravity = true;
@@ -3594,7 +3602,7 @@ namespace tsorcRevamp
             {
                 Vector2 dir = Main.rand.NextVector2Unit();
                 Vector2 velocity = dir * Main.rand.NextFloat(7.0f, 12.8f) * speedScale;
-                float scale = Main.rand.NextFloat(0.60f, 0.95f);
+                float scale = Main.rand.NextFloat(0.60f, 0.95f) * dustScale;
 
                 Dust spark = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(halfWidth * 0.6f, halfHeight * 0.6f),
                     DustID.AncientLight, velocity, 0, default, scale);
@@ -3616,7 +3624,7 @@ namespace tsorcRevamp
                 Vector2 dir = offset.SafeNormalize(Main.rand.NextVector2Unit());
                 Vector2 velocity = dir * Main.rand.NextFloat(1.8f, 4.4f) * speedScale;
 
-                Dust mist = Dust.NewDustPerfect(center + offset, DustID.Cloud, velocity, 145, mistColor, Main.rand.NextFloat(0.60f, 0.85f));
+                Dust mist = Dust.NewDustPerfect(center + offset, DustID.Cloud, velocity, 145, mistColor, Main.rand.NextFloat(0.60f, 0.85f) * dustScale);
                 mist.fadeIn = Main.rand.NextFloat(1.40f, 1.80f);
                 mist.noGravity = true;
             }

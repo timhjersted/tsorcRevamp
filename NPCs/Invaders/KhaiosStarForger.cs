@@ -63,6 +63,25 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float BreathHalfConeRadians = 0.24f;
         private const float BreathTotalSweepRadians = 0.96f;
 
+        // Breath aim: breathCenterAngle follows the player's bearing from the mouth at a capped rate, and the drawn /
+        // damaging angle is that centre plus a sweep offset read off stateTimer (starts 42% of the sweep to one side).
+        // Tell tracks fast, then holds for the last 12t so the opening line is readable; the sweep keeps tracking slowly
+        // (0.014 rad/t ~ 4px/t at 300px), so standing still gets crossed but running or rolling escapes.
+        private const float BreathTellTrackRadiansPerTick = 0.06f;
+        private const int BreathTellLockTicks = 12;
+        private const float BreathSweepTrackRadiansPerTick = 0.014f;
+        private const float BreathSweepStartFraction = 0.42f;
+        private const int BreathAimSyncIntervalTicks = 15;
+
+        // Steep-aim back-off. The head reaches ~1.45 rad off horizontal (body pitch clamp 0.65 + neck bend 0.8), and the
+        // sweep swings up to 0.56 rad either side of the centre, so the centre must stay within 0.9 rad (~52 deg) for
+        // the whole sweep to be drawable. When it isn't, the flank anchor slides out sideways until it is, capped so the
+        // mouth stays 40px inside BreathRangePixels. The mouth sits ~100px ahead of NPC.Center (rig offset 129px x 0.8).
+        private const float BreathComfortPitchRadians = 0.9f;
+        private const float BreathMouthForwardPixels = 100f;
+        private const float BreathStandoffEasePixelsPerTick = 2.5f;
+        private const float BreathBackoffSpeed = 3.4f;
+
         private static readonly string StarForgerTextureBase = UsefulFunctions.RefactorableFilepath(typeof(StarForger));
         private static readonly string SoundBase = UsefulFunctions.RefactorableFilepath(typeof(CenterOfTheUniverseSound));
 
@@ -83,6 +102,11 @@ namespace tsorcRevamp.NPCs.Invaders
         private int flankSide = 1;
         private float headingAngle;
         private float breathAngle;
+        private float breathCenterAngle;
+        // Extra sideways distance (NPC.Center to player, px) for steep aims. Target is server-picked and synced; every
+        // machine eases breathStandoff toward it so the back-off glides instead of snapping. 0 = use the normal anchor.
+        private float breathStandoff;
+        private float breathStandoffTarget;
         private float breathSweepDirection = 1f;
         private float breathOpacity;
         private int breathHitCooldown;
@@ -196,6 +220,9 @@ namespace tsorcRevamp.NPCs.Invaders
             writer.Write(headingAngle);
             writer.Write(breathAngle);
             writer.Write(breathSweepDirection);
+            writer.Write(breathCenterAngle);
+            writer.Write(breathStandoff);
+            writer.Write(breathStandoffTarget);
             writer.WriteVector2(cometTargetPos);
             writer.Write(activeCometZoneIndex);
             writer.Write(lastAttackWasComet);
@@ -210,6 +237,9 @@ namespace tsorcRevamp.NPCs.Invaders
             headingAngle = reader.ReadSingle();
             breathAngle = reader.ReadSingle();
             breathSweepDirection = reader.ReadSingle();
+            breathCenterAngle = reader.ReadSingle();
+            breathStandoff = reader.ReadSingle();
+            breathStandoffTarget = reader.ReadSingle();
             cometTargetPos = reader.ReadVector2();
             activeCometZoneIndex = reader.ReadInt32();
             lastAttackWasComet = reader.ReadBoolean();
@@ -456,11 +486,68 @@ namespace tsorcRevamp.NPCs.Invaders
 
         private void BeginBreathTell(Player target)
         {
-            Vector2 toTarget = target.Center - NPC.Center;
-            float centerAngle = toTarget.SafeNormalize(Vector2.UnitX).ToRotation();
+            // Server only. Aim from the mouth (the rig runs on every machine), not NPC.Center, which sits ~100px behind it.
+            // The flank side is fixed here for the whole tell + sweep so the dragon never crosses over the player mid-aim.
+            Vector2 origin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
+            breathCenterAngle = (target.Center - origin).SafeNormalize(Vector2.UnitX).ToRotation();
             breathSweepDirection = Main.rand.NextBool() ? 1f : -1f;
-            breathAngle = MathHelper.WrapAngle(centerAngle - breathSweepDirection * (BreathTotalSweepRadians * 0.42f));
+            flankSide = NPC.Center.X >= target.Center.X ? 1 : -1;
+            breathStandoff = 0f;
+            breathStandoffTarget = 0f;
             TransitionState(DragonState.BreathTell);
+            breathAngle = MathHelper.WrapAngle(breathCenterAngle + BreathSweepOffset());
+        }
+
+        // Sweep offset from the tracked centre: held at the start side through the tell, then swept linearly across
+        // BreathTotalSweepRadians over BreathSweepTicks. Read off the synced stateTimer, so every machine agrees.
+        private float BreathSweepOffset()
+        {
+            float startOffset = -breathSweepDirection * BreathTotalSweepRadians * BreathSweepStartFraction;
+            if (state != DragonState.BreathSweep)
+            {
+                return startOffset;
+            }
+
+            float sweepProgress = MathHelper.Clamp(stateTimer / (float)BreathSweepTicks, 0f, 1f);
+            return startOffset + breathSweepDirection * BreathTotalSweepRadians * sweepProgress;
+        }
+
+        // Turn breathCenterAngle toward the target's bearing from the mouth by at most maxStep rad, then rebuild
+        // breathAngle. The server re-sends the aim every 15t so client drift (local target/mouth) never accumulates.
+        private void TrackBreathAim(Player target, float maxStep)
+        {
+            if (target != null && maxStep > 0f)
+            {
+                Vector2 origin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
+                float targetBearing = (target.Center - origin).SafeNormalize(Vector2.UnitX).ToRotation();
+                float turn = MathHelper.Clamp(MathHelper.WrapAngle(targetBearing - breathCenterAngle), -maxStep, maxStep);
+                breathCenterAngle = MathHelper.WrapAngle(breathCenterAngle + turn);
+            }
+
+            // Steep-aim back-off (server decides): the horizontal mouth gap that keeps the aim within the comfort pitch
+            // is verticalGap / tan(0.9). Capped so mouth-to-player distance stays <= BreathRangePixels - 40.
+            if (target != null && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                Vector2 origin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
+                float verticalGap = Math.Abs(target.Center.Y - origin.Y);
+                float requiredMouthGap = verticalGap / MathF.Tan(BreathComfortPitchRadians);
+                float maxMouthDistance = BreathRangePixels - 40f;
+                float maxMouthGap = MathF.Sqrt(Math.Max(0f, maxMouthDistance * maxMouthDistance - verticalGap * verticalGap));
+                float mouthGap = Math.Min(requiredMouthGap, maxMouthGap);
+                breathStandoffTarget = mouthGap + BreathMouthForwardPixels;
+            }
+
+            // Every machine glides toward the synced target at 2.5 px/t, so the anchor slides out instead of jumping.
+            float standoffStep = MathHelper.Clamp(breathStandoffTarget - breathStandoff, -BreathStandoffEasePixelsPerTick, BreathStandoffEasePixelsPerTick);
+            breathStandoff += standoffStep;
+
+            breathAngle = MathHelper.WrapAngle(breathCenterAngle + BreathSweepOffset());
+
+            bool syncTick = stateTimer % BreathAimSyncIntervalTicks == 0;
+            if (syncTick && Main.netMode == NetmodeID.Server)
+            {
+                NPC.netUpdate = true;
+            }
         }
 
         private void RunBreathApproach(Player target)
@@ -527,11 +614,14 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             breathOpacity = 0f;
 
-            // Keep drifting smoothly toward the player during the inhale so the dragon stays in range.
+            // Keep drifting smoothly toward the player during the inhale so the dragon stays in range. The side is the
+            // flankSide locked at BeginBreathTell; re-reading it from live positions let a player walking under the
+            // dragon flip the anchor, so the dragon crossed over them and the locked aim pointed away.
             if (target != null)
             {
-                float sideSign = NPC.Center.X >= target.Center.X ? 1f : -1f;
-                Vector2 tellAnchor = target.Center + new Vector2(sideSign * 210f, -85f);
+                float sideSign = flankSide;
+                float tellSideDistance = Math.Max(210f, breathStandoff);
+                Vector2 tellAnchor = target.Center + new Vector2(sideSign * tellSideDistance, -85f);
                 Vector2 toAnchor = tellAnchor - NPC.Center;
                 float anchorDist = toAnchor.Length();
                 if (anchorDist > 36f)
@@ -545,20 +635,22 @@ namespace tsorcRevamp.NPCs.Invaders
                     NPC.velocity *= 0.92f;
                 }
 
-                // Track the player during the first half of the tell, then lock the opening sightline for the final 24 ticks.
-                if (stateTimer <= 26)
-                {
-                    Vector2 origin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
-                    float desiredCenter = (target.Center - origin).SafeNormalize(Vector2.UnitX).ToRotation();
-                    float desiredStart = MathHelper.WrapAngle(desiredCenter - breathSweepDirection * (BreathTotalSweepRadians * 0.42f));
-                    float angleDelta = MathHelper.Clamp(MathHelper.WrapAngle(desiredStart - breathAngle), -0.045f, 0.045f);
-                    breathAngle = MathHelper.WrapAngle(breathAngle + angleDelta);
-                }
             }
             else
             {
                 NPC.velocity *= 0.90f;
             }
+
+            // Track the player through the tell (was: only the first 26t, then a 24t world-angle lock while the dragon
+            // kept moving), then hold the opening line for the last 12t.
+            bool tellTracking = stateTimer <= BreathTellTicks - BreathTellLockTicks;
+            float tellTrackStep = 0f;
+            if (tellTracking)
+            {
+                tellTrackStep = BreathTellTrackRadiansPerTick;
+            }
+
+            TrackBreathAim(target, tellTrackStep);
 
             // Smoothly curve heading toward the starting breath angle without snapping.
             SteerHeadingToward(breathAngle, MaxTurnRateRadPerTick * 1.25f);
@@ -601,19 +693,29 @@ namespace tsorcRevamp.NPCs.Invaders
 
         private void RunBreathSweep(Player target)
         {
-            // Advance sweep arc while smoothly pursuing the player so the dragon looms forward during flame breath.
-            breathAngle = MathHelper.WrapAngle(breathAngle + breathSweepDirection * (BreathTotalSweepRadians / BreathSweepTicks));
-
+            // Smoothly pursue the player from the locked flank side so the dragon looms forward during flame breath.
             if (target != null)
             {
-                float horizontalSide = NPC.Center.X >= target.Center.X ? 1f : -1f;
-                Vector2 chasePoint = target.Center + new Vector2(horizontalSide * 170f, -72f);
+                float horizontalSide = flankSide;
+                float chaseSideDistance = Math.Max(170f, breathStandoff);
+                Vector2 chasePoint = target.Center + new Vector2(horizontalSide * chaseSideDistance, -72f);
                 Vector2 toChase = chasePoint - NPC.Center;
                 float chaseDistance = toChase.Length();
                 float targetDistance = NPC.Distance(target.Center);
 
                 float speedFactor = MathHelper.Clamp((targetDistance - 150f) / 210f, 0f, 1f);
                 float pursueSpeed = MathHelper.Lerp(BreathPursuitMinSpeed, BreathPursuitMaxSpeed, speedFactor);
+
+                // A close player is exactly when the aim gets steep, and close pursuit crawls at 1.6 px/t. While the
+                // current aim is past the comfort pitch, back off at 3.4 px/t; the 0.07 velocity lerp keeps it gliding.
+                Vector2 sweepMouth = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
+                Vector2 mouthToTarget = target.Center - sweepMouth;
+                float currentPitch = MathF.Atan2(Math.Abs(mouthToTarget.Y), Math.Abs(mouthToTarget.X));
+                bool aimTooSteep = currentPitch > BreathComfortPitchRadians;
+                if (aimTooSteep)
+                {
+                    pursueSpeed = Math.Max(pursueSpeed, BreathBackoffSpeed);
+                }
                 if (chaseDistance > 24f)
                 {
                     Vector2 desiredVel = toChase.SafeNormalize(Vector2.UnitX) * pursueSpeed;
@@ -624,16 +726,16 @@ namespace tsorcRevamp.NPCs.Invaders
                     NPC.velocity *= 0.92f;
                 }
 
-                // Gentle aim bias keeps the sweeping beam threatening as the player repositions without snapping.
-                Vector2 mouthOrigin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
-                float playerAngle = (target.Center - mouthOrigin).SafeNormalize(Vector2.UnitX).ToRotation();
-                float trackingBias = MathHelper.Clamp(MathHelper.WrapAngle(playerAngle - breathAngle), -0.009f, 0.009f);
-                breathAngle = MathHelper.WrapAngle(breathAngle + trackingBias);
             }
             else
             {
                 NPC.velocity *= 0.90f;
             }
+
+            // The sweep is an offset around a centre that keeps following the player, so the dragon's own drift no
+            // longer swings a world-fixed beam off target. Old code biased the beam itself by 0.009 rad/t, which
+            // fought the 0.011 rad/t sweep and left it parked past the player.
+            TrackBreathAim(target, BreathSweepTrackRadiansPerTick);
 
             SteerHeadingToward(breathAngle, MaxTurnRateRadPerTick * 1.25f);
 
@@ -901,12 +1003,9 @@ namespace tsorcRevamp.NPCs.Invaders
 
         private void UpdateArticulatedRig(Player target)
         {
-            if (Main.dedServ)
-            {
-                mouth.finalPosition = NPC.Center + headingAngle.ToRotationVector2() * 68f;
-                return;
-            }
-
+            // The rig runs on the server too: the breath's hit cone and aim use mouth.finalPosition, and the server
+            // used to substitute NPC.Center + heading * 68px, ~40px off the mouth every client draws the flame from.
+            // BodySegment.Update is pure maths, so this costs no drawing.
             bool facingLeft = MathF.Cos(headingAngle) < 0f;
             SpriteEffects effect = facingLeft ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
             float bodyPitch = MathHelper.WrapAngle(headingAngle - (facingLeft ? MathF.PI : 0f));
@@ -1121,7 +1220,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     showerVel,
                     20,
                     dustColor,
-                    Main.rand.NextFloat(1.0f, 1.85f));
+                    Main.rand.NextFloat(1.0f, 1.6f));
                 shower.noGravity = i % 3 == 0;
             }
 
@@ -1188,7 +1287,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     burstVel,
                     20,
                     dustColor,
-                    Main.rand.NextFloat(1.0f, 1.95f));
+                    Main.rand.NextFloat(1.0f, 1.65f));
                 spark.noGravity = i % 4 != 0;
             }
         }

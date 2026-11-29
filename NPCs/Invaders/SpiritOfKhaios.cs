@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent.ItemDropRules;
@@ -49,6 +50,10 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float HeavyDecayK = 7f;
         private const int LeapSlamCrescentTicks = 10;
 
+        // Overhead windups cock 0.20 rad (~11 deg) past HighArcPose so the strike has runway. Applied in
+        // ModifyMeleeArcEndpoints, which replaces the base endpoints (and so the base overshoot) for OverheadArc.
+        private const float OverheadWindupOvershootRadians = 0.20f;
+
         // Bow jump-arc physics (matching Owl Father's RangedMoveStyle solver).
         private const float ForcedJumpHeightAbove = 3f * 16f;
         private const float ForcedJumpBlockedHeightAbove = 1f * 16f;
@@ -74,9 +79,16 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int AegisHitWindowTicks = 120;
         private const int AegisBeamCooldownTicks = 9 * 60;
 
+        // Storm Lattice: 50t cast (electric gather on the raised hand), lattice spawned at tick 24; the field itself
+        // runs ~11s (KhaiosStormLattice.LifetimeTicks), so the cooldown starts well after it ends.
+        private const int StormLatticeCastTicks = 50;
+        private const int StormLatticeSpawnTick = 24;
+        private const int StormLatticeCooldownTicks = 24 * 60;
+
         private const int SeraphJudgmentTicks = 112;
         private const int SeraphJudgmentCooldownTicks = 22 * 60;
         private const float SeraphJudgmentHealthThreshold = 0.35f;
+        private const float TempestRainPlayerRange = 1400f;
 
         private static readonly SoundStyle[] SwordSwingSounds =
         {
@@ -103,6 +115,7 @@ namespace tsorcRevamp.NPCs.Invaders
             AegisGuard = 3,
             SeraphJudgment = 4,
             AegisBeam = 5,
+            StormLattice = 6,
         }
 
         private RangedMoveStyle rangedMoveStyle;
@@ -118,6 +131,7 @@ namespace tsorcRevamp.NPCs.Invaders
         private int aegisCooldown = 140;
         private int aegisBeamCooldown = 110;
         private int seraphJudgmentCooldown = 180;
+        private int stormLatticeCooldown = 420;
         private int recentHitCount;
         private int recentHitWindowTimer;
         private bool aegisCounterCharged;
@@ -127,6 +141,12 @@ namespace tsorcRevamp.NPCs.Invaders
         private bool deathBurstPlayed;
 
         private readonly AttackBag<CustomMoveKind> customMoveBag;
+
+        // Aegis of Light crescent shader (PostDraw). 110px quad -> the shader's r = 0.62 band sits at 34px.
+        private const float AegisArcDrawSize = 110f;
+        private static Asset<Effect> aegisArcEffect;
+        private static Asset<Texture2D> aegisArcNoise;
+        private static Asset<Texture2D> aegisArcDetail;
 
         public SpiritOfKhaios()
         {
@@ -138,6 +158,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 cards.Add(CustomMoveKind.SplitShot);
                 cards.Add(CustomMoveKind.StarRing);
                 cards.Add(CustomMoveKind.SeraphJudgment);
+                cards.Add(CustomMoveKind.StormLattice);
             });
         }
 
@@ -352,6 +373,10 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override bool SlowDownDuringCustom => activeCustomMove != CustomMoveKind.SeraphJudgment;
 
+        // Swing arcs reorient toward the player's pitch (up / level / down) instead of always cutting level.
+        protected override bool UseAimCenteredSwing => true;
+        protected override float OverheadWindupOvershoot => OverheadWindupOvershootRadians;
+
         // Seraph's Judgment's first 40t aerial flare is staggerable; after that (and during Aegis/SplitShot/StarRing), hyper-armor holds.
         protected override bool CustomAttackCommitted
         {
@@ -419,6 +444,28 @@ namespace tsorcRevamp.NPCs.Invaders
             reachMult: 1.10f,
             stepInDistance: 46f);
 
+        // Seraph Cut runs on the V2 single-clock executor: windup, strike and recovery as one authored clip.
+        // Poses:  carry -0.30 -> dip 0.25 (5t) -> cocked -1.75 (HighArcPose - overshoot), held 4t -> strike to 2.36.
+        //         Envelope 236 deg, live ~190 deg. Tell 22t on screen, same as the legacy step it replaces.
+        // Strike: Weighted 6 in / 26 out, k 7 -> armed ~10.5t from frame 0 (< 22t, fully rollable).
+        // Recovery 28t = the combo's 20t + the 8t legacy linger, SmoothStepping back to the carry.
+        // Aim: the V2 aim guard band [-1.85, 1.40] cannot fit the 2.36 end pose, so this one cut strikes level.
+        private static readonly WeightedSwing SeraphCutWeighted = new WeightedSwing(LightEaseInTicks, LightEaseOutTicks, LightDecayK);
+
+        private static readonly PuppetAttackClip SeraphCutClip = new PuppetAttackClip(
+            name: SeraphCutName,
+            pose: PuppetPosePreset.Swing,
+            windupTicks: 22,
+            activeTicks: SeraphCutWeighted.TotalTicks,
+            recoveryTicks: 28,
+            oppositeWindupRotation: 0.25f,
+            attackStartRotation: HighArcPose - OverheadWindupOvershootRadians,
+            attackEndRotation: LowArcPose,
+            hitWindowStart: 0f,
+            hitWindowEnd: SeraphCutWeighted.HitWindowEnd,
+            windupHoldTicks: 4,
+            weightedActive: SeraphCutWeighted);
+
         private static readonly MeleeCombo[] SpiritMeleeCombos =
         {
             new MeleeCombo
@@ -430,6 +477,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 CooldownAfterUse = 60,
                 RecoveryTicks = 20,
                 MoveBrake = 0.16f,
+                RuntimeV2Clip = SeraphCutClip,
                 Steps = new[]
                 {
                     WeightedSpiritCut(ComboMotion.OverheadArc, telegraphTicks: 22, light: true, damageMult: 1.0f, forwardPushMult: 0.45f),
@@ -535,7 +583,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             if (motion == ComboMotion.OverheadArc)
             {
-                startRotation = HighArcPose;
+                startRotation = HighArcPose - OverheadWindupOvershoot;
                 endRotation = LowArcPose;
             }
             else if (motion == ComboMotion.UnderhandArc)
@@ -698,6 +746,10 @@ namespace tsorcRevamp.NPCs.Invaders
                 {
                     DebugAttackLabel = "Seraph's Judgment";
                 }
+                else if (activeCustomMove == CustomMoveKind.StormLattice)
+                {
+                    DebugAttackLabel = "Storm Lattice";
+                }
                 else
                 {
                     DebugAttackLabel = null;
@@ -734,6 +786,11 @@ namespace tsorcRevamp.NPCs.Invaders
             if (seraphJudgmentCooldown > 0)
             {
                 seraphJudgmentCooldown--;
+            }
+
+            if (stormLatticeCooldown > 0)
+            {
+                stormLatticeCooldown--;
             }
 
             if (aegisBlockSoundCooldown > 0)
@@ -779,6 +836,19 @@ namespace tsorcRevamp.NPCs.Invaders
             float healthFrac = NPC.lifeMax > 0 ? NPC.life / (float)NPC.lifeMax : 1f;
             bool hasActiveStars = HasActiveOrbitStars();
 
+            // Only one Storm Lattice field at a time.
+            bool hasActiveLattice = false;
+            int latticeType = ModContent.ProjectileType<KhaiosStormLattice>();
+            for (int i = 0; i < Main.maxProjectiles; i++)
+            {
+                Projectile proj = Main.projectile[i];
+                if (proj.active && proj.type == latticeType && (int)proj.ai[0] == NPC.whoAmI)
+                {
+                    hasActiveLattice = true;
+                    break;
+                }
+            }
+
             bool canDraw = customMoveBag.TryDraw(move =>
             {
                 if (move == CustomMoveKind.AegisBeam)
@@ -804,6 +874,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 if (move == CustomMoveKind.SeraphJudgment)
                 {
                     return seraphJudgmentCooldown <= 0 && healthFrac <= SeraphJudgmentHealthThreshold && dist <= 880f;
+                }
+
+                if (move == CustomMoveKind.StormLattice)
+                {
+                    return stormLatticeCooldown <= 0 && !hasActiveLattice && dist <= 1100f;
                 }
 
                 return false;
@@ -836,6 +911,11 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 starRingCooldown = StarRingCooldownTicks;
                 BeginCustomMove(CustomMoveKind.StarRing, StarRingSummonTicks, poseWeaponItemType: -1);
+            }
+            else if (chosen == CustomMoveKind.StormLattice)
+            {
+                stormLatticeCooldown = StormLatticeCooldownTicks;
+                BeginCustomMove(CustomMoveKind.StormLattice, StormLatticeCastTicks, poseWeaponItemType: -1);
             }
             else if (chosen == CustomMoveKind.SeraphJudgment)
             {
@@ -910,6 +990,10 @@ namespace tsorcRevamp.NPCs.Invaders
                     new SoundStyle(StarSoundBase + "_CirclingProjectileCast1") with { Volume = 0.48f },
                     NPC.Center);
             }
+            else if (activeCustomMove == CustomMoveKind.StormLattice && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item93 with { Volume = 0.45f, Pitch = -0.1f }, NPC.Center);
+            }
             else if (activeCustomMove == CustomMoveKind.AegisGuard && !Main.dedServ)
             {
                 SoundEngine.PlaySound(
@@ -973,6 +1057,10 @@ namespace tsorcRevamp.NPCs.Invaders
             else if (activeCustomMove == CustomMoveKind.SeraphJudgment)
             {
                 RunSeraphJudgmentTick(target, ticksRemaining);
+            }
+            else if (activeCustomMove == CustomMoveKind.StormLattice)
+            {
+                RunStormLatticeTick(target);
             }
 
             if (ticksRemaining <= 1)
@@ -1075,19 +1163,76 @@ namespace tsorcRevamp.NPCs.Invaders
             }
         }
 
+        // Storm Lattice cast: electric motes converge on the Spirit (ramping 1 -> 3 per tick) with white sparks and a
+        // rising zap, then at tick 24 the server drops a KhaiosStormLattice centred on the target, which scatters the
+        // 20 orbs and owns the 90t arc schedule for the next ~11s. The Spirit is free to fight once the 50t cast ends.
+        private void RunStormLatticeTick(Player target)
+        {
+            if (!Main.dedServ)
+            {
+                float castProgress = MathHelper.Clamp(customMoveElapsed / (float)StormLatticeSpawnTick, 0f, 1f);
+                int moteCount = 1 + (int)(castProgress * 2.99f);
+                for (int i = 0; i < moteCount; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(60f, 60f);
+                    int dustType = i % 2 == 0 ? DustID.Electric : DustID.IceTorch;
+                    Dust gather = Dust.NewDustPerfect(NPC.Center + offset, dustType, -offset * 0.1f, 30, Color.LightSkyBlue, Main.rand.NextFloat(1.0f, 1.4f));
+                    gather.noGravity = true;
+                }
+
+                if (customMoveElapsed % 2 == 0)
+                {
+                    KhaiosDust.SpawnWhiteSparks(NPC.Center, 1, 20f, 2.5f);
+                }
+
+                if (customMoveElapsed == StormLatticeSpawnTick)
+                {
+                    SoundEngine.PlaySound(SoundID.Item122 with { Volume = 0.5f, Pitch = 0.4f }, NPC.Center);
+                    KhaiosDust.SpawnWhiteSparks(NPC.Center, 18, 10f, 7f);
+                }
+            }
+
+            if (customMoveElapsed == StormLatticeSpawnTick && target != null && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                int arcDamage = EnemyDamage.Projectile(260);
+                int orbDamage = EnemyDamage.Projectile(200);
+                Projectile.NewProjectile(
+                    NPC.GetSource_FromAI(),
+                    target.Center,
+                    Vector2.Zero,
+                    ModContent.ProjectileType<KhaiosStormLattice>(),
+                    arcDamage,
+                    1f,
+                    Main.myPlayer,
+                    NPC.whoAmI,
+                    orbDamage);
+            }
+        }
+
         private void RunStarRingTick(int ticksRemaining)
         {
-            if (!Main.dedServ && customMoveElapsed % 2 == 0)
+            if (!Main.dedServ)
             {
-                Vector2 offset = Main.rand.NextVector2CircularEdge(54f, 54f);
-                Dust dust = Dust.NewDustPerfect(
-                    NPC.Center + offset,
-                    customMoveElapsed % 4 == 0 ? DustID.GoldFlame : DustID.AncientLight,
-                    -offset * 0.10f,
-                    40,
-                    Color.DeepSkyBlue,
-                    Main.rand.NextFloat(1.0f, 1.55f));
-                dust.noGravity = true;
+                // Star Ring cast: 2 converging motes/tick from a 54px ring (gold + ice-blue), plus a white glint
+                // every 2nd tick. The stars' own birth dust takes over once they appear.
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(54f, 54f);
+                    bool goldMote = i == 0;
+                    Dust dust = Dust.NewDustPerfect(
+                        NPC.Center + offset,
+                        goldMote ? DustID.GoldFlame : DustID.IceTorch,
+                        -offset * 0.10f,
+                        30,
+                        goldMote ? new Color(255, 232, 120) : Color.DeepSkyBlue,
+                        Main.rand.NextFloat(1.0f, 1.45f));
+                    dust.noGravity = true;
+                }
+
+                if (customMoveElapsed % 2 == 0)
+                {
+                    KhaiosDust.SpawnWhiteSparks(NPC.Center, 1, 18f, 2f);
+                }
             }
 
             if (customMoveElapsed == 18 && Main.netMode != NetmodeID.MultiplayerClient)
@@ -1123,17 +1268,28 @@ namespace tsorcRevamp.NPCs.Invaders
                 NPC.direction = target.Center.X >= NPC.Center.X ? 1 : -1;
             }
 
-            if (!Main.dedServ && customMoveElapsed % 2 == 0)
+            if (!Main.dedServ)
             {
-                Vector2 shieldFront = NPC.Center + new Vector2(NPC.direction * 24f, Main.rand.NextFloat(-24f, 24f));
-                Dust shimmer = Dust.NewDustPerfect(
-                    shieldFront,
-                    DustID.GoldFlame,
-                    new Vector2(NPC.direction * 0.6f, Main.rand.NextFloat(-0.8f, 0.8f)),
-                    40,
-                    new Color(255, 228, 100),
-                    Main.rand.NextFloat(0.95f, 1.4f));
-                shimmer.noGravity = true;
+                // Guard shimmer: 2 gold motes/tick drifting off the shield face, plus a white glint every 2nd
+                // tick, layered on top of the Aegis arc shader so the stance reads even where the arc is faint.
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 shieldFront = NPC.Center + new Vector2(NPC.direction * 24f, Main.rand.NextFloat(-24f, 24f));
+                    Dust shimmer = Dust.NewDustPerfect(
+                        shieldFront,
+                        DustID.GoldFlame,
+                        new Vector2(NPC.direction * 0.6f, Main.rand.NextFloat(-0.8f, 0.8f)),
+                        35,
+                        new Color(255, 228, 100),
+                        Main.rand.NextFloat(0.95f, 1.35f));
+                    shimmer.noGravity = true;
+                }
+
+                if (customMoveElapsed % 2 == 0)
+                {
+                    Vector2 glintPoint = NPC.Center + new Vector2(NPC.direction * 26f, Main.rand.NextFloat(-22f, 22f));
+                    KhaiosDust.SpawnWhiteSparks(glintPoint, 1, 2f, 1.2f);
+                }
             }
         }
 
@@ -1147,20 +1303,29 @@ namespace tsorcRevamp.NPCs.Invaders
                 NPC.velocity = Vector2.Lerp(NPC.velocity, toHover.SafeNormalize(Vector2.Zero) * Math.Min(6.5f, toHover.Length() * 0.06f), 0.12f);
             }
 
-            if (!Main.dedServ && customMoveElapsed <= 60 && customMoveElapsed % 2 == 0)
+            if (!Main.dedServ && customMoveElapsed <= 60)
             {
-                Vector2 offset = Main.rand.NextVector2CircularEdge(72f, 72f);
-                Dust flare = Dust.NewDustPerfect(
-                    NPC.Center + offset,
-                    customMoveElapsed % 4 == 0 ? DustID.Electric : DustID.GoldFlame,
-                    -offset * 0.12f,
-                    30,
-                    new Color(255, 225, 95),
-                    Main.rand.NextFloat(1.1f, 1.75f));
-                flare.noGravity = true;
+                // Cast tell: ramps 1 -> 3 converging motes/tick over 60t from a 72px ring, plus a white glint
+                // every tick on his body, so the storm call builds visibly toward the strikes.
+                int flareCount = 1 + Math.Min(2, customMoveElapsed / 20);
+                for (int i = 0; i < flareCount; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(72f, 72f);
+                    Dust flare = Dust.NewDustPerfect(
+                        NPC.Center + offset,
+                        i % 2 == 0 ? DustID.GoldFlame : DustID.Electric,
+                        -offset * 0.12f,
+                        30,
+                        new Color(255, 225, 95),
+                        Main.rand.NextFloat(1.05f, 1.5f));
+                    flare.noGravity = true;
+                }
+
+                KhaiosDust.SpawnWhiteSparks(NPC.Center, 1, 20f, 2f);
             }
 
-            // Spawn 5 staggered ground-snapped GwynLightningStrike columns (Tempest Rain) starting at tick 56.
+            // Tempest Rain: 5 staggered ground-snapped GwynLightningStrike columns from tick 56, 10t apart, centred on
+            // EVERY living player within TempestRainPlayerRange (not just NPC.target), so each player gets the same pattern.
             if (target != null && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 int strikeStep = customMoveElapsed - 56;
@@ -1168,17 +1333,29 @@ namespace tsorcRevamp.NPCs.Invaders
                 {
                     int index = strikeStep / 10;
                     float[] offsets = { 0f, 110f, -110f, 220f, -220f };
-                    float strikeX = target.Center.X + target.velocity.X * 14f + offsets[index];
-                    Vector2 strikePos = new Vector2(strikeX, target.Bottom.Y - 40f);
 
-                    Projectile.NewProjectile(
-                        NPC.GetSource_FromAI(),
-                        strikePos,
-                        Vector2.Zero,
-                        ModContent.ProjectileType<GwynLightningStrike>(),
-                        EnemyDamage.Projectile(270),
-                        4f,
-                        Main.myPlayer);
+                    for (int i = 0; i < Main.maxPlayers; i++)
+                    {
+                        Player strikeTarget = Main.player[i];
+                        bool validTarget = strikeTarget.active && !strikeTarget.dead;
+
+                        if (!validTarget || strikeTarget.Distance(NPC.Center) > TempestRainPlayerRange)
+                        {
+                            continue;
+                        }
+
+                        float strikeX = strikeTarget.Center.X + strikeTarget.velocity.X * 14f + offsets[index];
+                        Vector2 strikePos = new Vector2(strikeX, strikeTarget.Bottom.Y - 40f);
+
+                        Projectile.NewProjectile(
+                            NPC.GetSource_FromAI(),
+                            strikePos,
+                            Vector2.Zero,
+                            ModContent.ProjectileType<GwynLightningStrike>(),
+                            EnemyDamage.Projectile(270),
+                            4f,
+                            Main.myPlayer);
+                    }
                 }
             }
         }
@@ -1474,9 +1651,25 @@ namespace tsorcRevamp.NPCs.Invaders
                         new Vector2(Main.rand.NextFloat(-5.5f, 5.5f), Main.rand.NextFloat(-4.8f, -1.0f)),
                         40,
                         Color.Cyan,
-                        Main.rand.NextFloat(1.0f, 1.65f));
+                        Main.rand.NextFloat(1.0f, 1.55f));
                     burst.noGravity = true;
                 }
+
+                // Foreground sparks skate low and fast along the floor; background haze settles over the impact.
+                for (int i = 0; i < 18; i++)
+                {
+                    int skateSide = i % 2 == 0 ? 1 : -1;
+                    Dust floorSpark = Dust.NewDustPerfect(
+                        NPC.Bottom + new Vector2(Main.rand.NextFloat(-10f, 10f), -2f),
+                        DustID.WhiteTorch,
+                        new Vector2(skateSide * Main.rand.NextFloat(6f, 10f), Main.rand.NextFloat(-1.6f, -0.2f)),
+                        0,
+                        Color.White,
+                        Main.rand.NextFloat(0.55f, 0.9f));
+                    floorSpark.noGravity = true;
+                }
+
+                KhaiosDust.SpawnGoldHaze(NPC.Bottom + new Vector2(0f, -10f), 12, 18f);
             }
 
             // Thunder Dive calls twin floor sparks outward on touchdown.
@@ -1550,10 +1743,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            // Frontal hits during Aegis of Light take 75% less damage and charge the Split-Shot counter.
+            // Frontal hits during Aegis of Light take 75% less damage. This hook runs on the attacker's client,
+            // so it only scales damage and plays the local block feedback; the counter charge is set in OnHitRegistered.
             modifiers.FinalDamage *= 0.25f;
-            aegisCounterCharged = true;
-            NPC.netUpdate = true;
 
             if (!Main.dedServ && aegisBlockSoundCooldown <= 0)
             {
@@ -1562,28 +1754,31 @@ namespace tsorcRevamp.NPCs.Invaders
                     new SoundStyle("tsorcRevamp/Sounds/Custom/MetalShatter") with { Volume = 0.36f, Pitch = 0.25f },
                     NPC.Center);
 
-                for (int i = 0; i < 14; i++)
+                Vector2 blockPoint = NPC.Center + new Vector2(NPC.direction * 24f, 0f);
+                for (int i = 0; i < 18; i++)
                 {
                     Dust spark = Dust.NewDustPerfect(
-                        NPC.Center + new Vector2(NPC.direction * 24f, Main.rand.NextFloat(-16f, 16f)),
+                        blockPoint + new Vector2(0f, Main.rand.NextFloat(-16f, 16f)),
                         DustID.GoldFlame,
-                        Main.rand.NextVector2Circular(5f, 5f),
+                        Main.rand.NextVector2Circular(5f, 5f) + new Vector2(NPC.direction * 2f, 0f),
                         30,
                         new Color(255, 230, 105),
                         Main.rand.NextFloat(1.0f, 1.5f));
                     spark.noGravity = true;
                 }
+
+                KhaiosDust.SpawnWhiteSparks(blockPoint, 10, 10f, 9f);
+                KhaiosDust.SpawnGoldHaze(blockPoint, 5, 10f);
             }
         }
 
         public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)
         {
             base.OnHitByItem(player, item, hit, damageDone);
-            RecordHitPressure();
 
+            // EvasiveOnHit only flags a request on a client; the hit report carries it to the server.
             if (CanTriggerEvasiveReaction())
             {
-                SpawnSeraphEchoAtCurrentPosition();
                 tsorcRevampAIs.EvasiveOnHit(NPC, true);
             }
         }
@@ -1591,24 +1786,42 @@ namespace tsorcRevamp.NPCs.Invaders
         public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
         {
             base.OnHitByProjectile(projectile, hit, damageDone);
-            RecordHitPressure();
 
             if (CanTriggerEvasiveReaction())
             {
-                SpawnSeraphEchoAtCurrentPosition();
                 tsorcRevampAIs.EvasiveOnHit(NPC, projectile.DamageType == DamageClass.Melee);
             }
         }
 
-        private void RecordHitPressure()
+        // Hit pressure, the Aegis counter charge and hit-echoes. Runs where hits are authoritative (singleplayer, or the
+        // server on a client's hit report), because OnHitBy*/ModifyHitBy* only run on the attacking client in multiplayer.
+        protected override void OnHitRegistered(Vector2 sourceCenter, int damageDone, bool meleeHit)
         {
-            if (Phase == AttackPhase.Custom && activeCustomMove == CustomMoveKind.AegisGuard)
+            bool aegisActive = Phase == AttackPhase.Custom && activeCustomMove == CustomMoveKind.AegisGuard;
+
+            if (aegisActive)
             {
+                // Same front test as ApplyAegisFrontalReduction: a frontal hit arms the Consecrated Beam counter.
+                float relativeX = sourceCenter.X - NPC.Center.X;
+                bool hitFromFront = (relativeX >= 0f && NPC.direction >= 0) || (relativeX <= 0f && NPC.direction < 0);
+
+                if (hitFromFront && !aegisCounterCharged)
+                {
+                    aegisCounterCharged = true;
+                    NPC.netUpdate = true;
+                }
+
                 return;
             }
 
+            // Two hits inside AegisHitWindowTicks raise the reactive Aegis (read by TryStartPhaseTwoCustomMove).
             recentHitCount++;
             recentHitWindowTimer = AegisHitWindowTicks;
+
+            if (CanTriggerEvasiveReaction())
+            {
+                SpawnSeraphEchoAtCurrentPosition();
+            }
         }
 
         private bool CanTriggerEvasiveReaction()
@@ -1627,24 +1840,62 @@ namespace tsorcRevamp.NPCs.Invaders
             // Aegis of Light frontal golden barrier arc (shown during both Aegis guard and Consecrated Light beam).
             bool showingShieldArc = Phase == AttackPhase.Custom
                 && (activeCustomMove == CustomMoveKind.AegisGuard || activeCustomMove == CustomMoveKind.AegisBeam);
-            if (showingShieldArc)
+            if (!showingShieldArc)
             {
-                bool brightGold = aegisCounterCharged || activeCustomMove == CustomMoveKind.AegisBeam;
-                Color arcColor = brightGold
-                    ? new Color(255, 240, 130) * 0.92f
-                    : new Color(255, 210, 80) * 0.72f;
-                float centerAngle = NPC.direction >= 0 ? 0f : MathF.PI;
-                const int segments = 10;
-                const float radius = 34f;
-                Vector2 prev = NPC.Center + (centerAngle - 1.05f).ToRotationVector2() * radius;
+                return;
+            }
 
-                for (int i = 1; i <= segments; i++)
-                {
-                    float angle = centerAngle - 1.05f + 2.10f * (i / (float)segments);
-                    Vector2 next = NPC.Center + angle.ToRotationVector2() * radius;
-                    Utils.DrawLine(spriteBatch, prev, next, arcColor, arcColor, 3.2f);
-                    prev = next;
-                }
+            // KhaiosAegisArc: a 110px quad on the NPC centre; the shader puts its 34px-radius crescent on the quad's +X
+            // side, so a left-facing boss flips the sprite. Charged counter / beam = brighter core (Active 1) and 0.92 opacity.
+            aegisArcEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/KhaiosAegisArc", AssetRequestMode.ImmediateLoad);
+            aegisArcNoise ??= ModContent.Request<Texture2D>("tsorcRevamp/Textures/Noise/T_VFX_Noise41", AssetRequestMode.ImmediateLoad);
+            aegisArcDetail ??= ModContent.Request<Texture2D>("tsorcRevamp/Textures/Noise/VoronoiNoise", AssetRequestMode.ImmediateLoad);
+
+            bool brightGold = aegisCounterCharged || activeCustomMove == CustomMoveKind.AegisBeam;
+            float arcOpacity = brightGold ? 0.92f : 0.72f;
+            float arcActive = brightGold ? 1f : 0f;
+
+            // Same draw contract as ElementalEruptionColumn: the noise texture IS the quad, its source rect is the draw size.
+            Texture2D noise = aegisArcNoise.Value;
+            Rectangle source = new Rectangle(0, 0, (int)AegisArcDrawSize, (int)AegisArcDrawSize);
+            Vector2 sourceSize = source.Size();
+            Vector2 coordScale = noise.Size() / sourceSize;
+            const float PixelBlockSize = 2f;
+            float pixelBlocks = AegisArcDrawSize / PixelBlockSize;
+            SpriteEffects flip = NPC.direction >= 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+
+            Effect effect = aegisArcEffect.Value;
+            effect.CurrentTechnique = effect.Techniques["KhaiosAegisArc"];
+
+            spriteBatch.End();
+            spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
+                DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
+
+            GraphicsDevice graphicsDevice = Main.instance.GraphicsDevice;
+            Texture previousTexture = graphicsDevice.Textures[1];
+            SamplerState previousSampler = graphicsDevice.SamplerStates[1];
+
+            try
+            {
+                graphicsDevice.Textures[1] = aegisArcDetail.Value;
+                graphicsDevice.SamplerStates[1] = SamplerState.LinearWrap;
+                effect.Parameters["MidColor"]?.SetValue(new Color(255, 205, 80).ToVector3());
+                effect.Parameters["CoreColor"]?.SetValue(new Color(255, 246, 196).ToVector3());
+                effect.Parameters["Opacity"]?.SetValue(arcOpacity);
+                effect.Parameters["Time"]?.SetValue(Main.GlobalTimeWrappedHourly);
+                effect.Parameters["Active"]?.SetValue(arcActive);
+                effect.Parameters["CoordScale"]?.SetValue(coordScale);
+                effect.Parameters["PixelGrid"]?.SetValue(new Vector4(pixelBlocks, pixelBlocks, 1f / pixelBlocks, 1f / pixelBlocks));
+                effect.CurrentTechnique.Passes[0].Apply();
+
+                spriteBatch.Draw(noise, NPC.Center - screenPos, source, Color.White,
+                    0f, sourceSize * 0.5f, 1f, flip, 0f);
+            }
+            finally
+            {
+                graphicsDevice.Textures[1] = previousTexture;
+                graphicsDevice.SamplerStates[1] = previousSampler;
+                UsefulFunctions.RestartSpritebatch(ref spriteBatch);
             }
         }
 
@@ -1764,9 +2015,13 @@ namespace tsorcRevamp.NPCs.Invaders
                     Main.rand.NextVector2Circular(10f, 10f),
                     25,
                     tint,
-                    Main.rand.NextFloat(1.1f, 2.3f));
+                    Main.rand.NextFloat(1.0f, 1.65f));
                 burst.noGravity = i % 4 != 0;
             }
+
+            // Scale capped at ~2.0 after jitter (was 2.3 -> 2.76, read as blocks); a long billowing haze outlives it.
+            KhaiosDust.SpawnWhiteSparks(NPC.Center, 40, 22f, 16f);
+            KhaiosDust.SpawnGoldHaze(NPC.Center, 28, 30f);
         }
     }
 }

@@ -81,6 +81,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
                 Projectile.netUpdate = true;
             }
             clock++;
+            EmitMoonDust();
             if (!Server)
             {
                 foreach (Moon m in moons)
@@ -237,6 +238,102 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
                 }
             }
         }
+        /// <summary>
+        /// Client dust for both moons, from the synced stage/timer (no gameplay state). The moons themselves are the
+        /// DarkmoonMoonlight shader; this adds the particle layers around them per stage. Moon body radius ~56px.
+        /// </summary>
+        void EmitMoonDust()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            foreach (Moon m in moons)
+            {
+                switch (m.Stage)
+                {
+                    case Stage.Dormant:
+                        // Waiting moon: a faint rim shimmer every 3rd tick (ambient, not a tell).
+                        if (clock % 3 == 0)
+                        {
+                            Vector2 rim = m.Position + Main.rand.NextVector2CircularEdge(56f, 56f);
+                            DarkmoonVisuals.Motes(rim, Color.LightBlue, 1, 2f); // dust-lint: ok - dormant ambient
+                        }
+                        break;
+
+                    case Stage.Pursuit:
+                    {
+                        // Hovering moon: 2 rim motes/tick drifting outward, so it reads as a light source, not a decal.
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector2 rim = m.Position + Main.rand.NextVector2CircularEdge(54f, 54f);
+                            DarkmoonVisuals.Motes(rim, Color.LightBlue, 1, 3f);
+                        }
+                        break;
+                    }
+
+                    case Stage.ChargeTell:
+                    {
+                        // Charge: light pulled in from a 110px ring, ramping 2 -> 4 motes/tick over 40t, white glints on the body.
+                        int chargeCount = 2 + Math.Min(2, m.Timer / 20);
+                        for (int i = 0; i < chargeCount; i++)
+                        {
+                            Vector2 offset = Main.rand.NextVector2CircularEdge(110f, 110f);
+                            Dust charge = Dust.NewDustPerfect(m.Position + offset, DustID.AncientLight, -offset * 0.08f,
+                                30, Color.LightBlue, Main.rand.NextFloat(0.95f, 1.35f));
+                            charge.noGravity = true;
+                        }
+
+                        DarkmoonVisuals.Sparks(m.Position, 1, 30f, 1.5f);
+                        break;
+                    }
+
+                    case Stage.Hunt:
+                    {
+                        // Hunting moon (up to 14.5 px/t): 3 motes/tick spread back along the step from the trailing rim,
+                        // a glint every tick, and moonlit haze every 2nd tick.
+                        Vector2 trailing = m.Position - m.Velocity.SafeNormalize(Vector2.Zero) * 40f;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            float stepFraction = (i + Main.rand.NextFloat()) / 3f;
+                            DarkmoonVisuals.Motes(trailing - m.Velocity * stepFraction, Color.LightBlue, 1, 26f);
+                        }
+
+                        DarkmoonVisuals.Sparks(m.Position, 1, 40f, 1.5f);
+                        if (clock % 2 == 0)
+                        {
+                            DarkmoonVisuals.Haze(trailing, 1, 20f);
+                        }
+                        break;
+                    }
+
+                    case Stage.Terminal:
+                    {
+                        // Crash tell: 3 motes/tick converging on the marked crash point alongside the warning disc.
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Vector2 offset = Main.rand.NextVector2CircularEdge(90f, 90f);
+                            Dust warn = Dust.NewDustPerfect(m.CrashPoint + offset, DustID.AncientLight, -offset * 0.07f,
+                                30, Color.LightBlue, Main.rand.NextFloat(0.95f, 1.3f));
+                            warn.noGravity = true;
+                        }
+                        break;
+                    }
+
+                    case Stage.Fade:
+                        // Dismissed moon dissolves on its first fade tick instead of just losing opacity.
+                        if (m.Timer == 1)
+                        {
+                            DarkmoonVisuals.Motes(m.Position, Color.LightBlue, 28, 40f);
+                            DarkmoonVisuals.Sparks(m.Position, 14, 30f, 4f);
+                            DarkmoonVisuals.Haze(m.Position, 14, 40f);
+                        }
+                        break;
+                }
+            }
+        }
+
         void BeginTerminal(Moon m, Vector2 point, bool terrain)
         {
             Change(m, Stage.Terminal); m.TerrainHold = terrain; m.CrashPoint = point;

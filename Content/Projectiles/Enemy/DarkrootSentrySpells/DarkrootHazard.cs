@@ -178,27 +178,6 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
             }
         }
 
-        /// <summary>Dim dashed telegraph line (thorn fan rays, advance lane, lash corridor). 9px dashes every 16px,
-        /// fading toward the far end so the near end reads as the origin.</summary>
-        public static void DashedLine(Vector2 from, Vector2 to, Color color, float width)
-        {
-            if (Main.dedServ)
-            {
-                return;
-            }
-
-            Vector2 delta = to - from;
-            float length = delta.Length();
-            Vector2 direction = delta.SafeNormalize(Vector2.UnitX);
-
-            for (float distance = 0f; distance < length; distance += 16f)
-            {
-                float dashEnd = Math.Min(distance + 9f, length);
-                float farFade = 1f - distance / Math.Max(1f, length) * 0.6f;
-                Utils.DrawLine(Main.spriteBatch, from + direction * distance, from + direction * dashEnd, color * farFade, color * (farFade * 0.6f), width);
-            }
-        }
-
         /// <summary>Leaf / sap / bark motes. Inward motion when <paramref name="inward"/> (gathering before a cast),
         /// outward otherwise (impacts, eruptions). Client only.</summary>
         public static void Motes(Vector2 center, int count, float radius, bool inward, int dustType = DustID.GrassBlades)
@@ -213,8 +192,47 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 Vector2 offset = Main.rand.NextVector2Circular(radius, radius);
                 Vector2 outward = offset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(0.6f, 2.4f);
                 Vector2 velocity = inward ? -outward * 0.6f : outward;
-                Dust dust = Dust.NewDustPerfect(center + offset, dustType, velocity, 80, default, Main.rand.NextFloat(0.7f, 1.1f));
+                // Alpha 45 (was 80, which threw away ~a third of the opacity under forest lighting).
+                Dust dust = Dust.NewDustPerfect(center + offset, dustType, velocity, 45, default, Main.rand.NextFloat(0.75f, 1.15f));
                 dust.noGravity = inward;
+            }
+        }
+
+        /// <summary>Foreground layer: small fast pale-sap glints (alpha 0-20) for the sharp edge of a burst or tell.
+        /// Client only.</summary>
+        public static void Sparks(Vector2 center, int count, float radius, float speed)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(radius, radius), DustID.TintableDustLighted,
+                    Main.rand.NextVector2Circular(speed, speed), 15, Sap, Main.rand.NextFloat(0.5f, 0.9f));
+                spark.noGravity = true;
+            }
+        }
+
+        /// <summary>Background layer: slow moss-brown dust clouds spawned small with fadeIn above spawn scale, so they
+        /// swell for ~25t and settle after the body is gone. noLight: dark earth must not brighten the scene. Client only.</summary>
+        public static void Haze(Vector2 center, int count, float radius)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                Dust haze = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(radius, radius), DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-1.4f, 1.4f), Main.rand.NextFloat(-1.2f, -0.1f)), 150,
+                    new Color(96, 110, 62), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
             }
         }
     }

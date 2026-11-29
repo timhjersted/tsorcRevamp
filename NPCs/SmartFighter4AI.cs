@@ -4655,13 +4655,41 @@ namespace tsorcRevamp.NPCs
                 return false;
             }
             // Beast flat-ground gate: a large enemy (MinSurfaceWidth > 0) may only treat this as standable if its
-            // full footprint sits CENTERED on a flat run that wide — so it stands fully on, never edge-perched, and
-            // refuses floors narrower than its footprint. _maxSurfaceStep tiles of unevenness are tolerated (the
-            // Deerclops-clip failsafe: a single foot may dip one tile rather than the whole surface being refused).
-            // (IsGrounded still detects a beast resting on a too-narrow perch via its npc.collideY physical fallback.)
-            if (_minSurfaceWidth > 0 && !UsefulFunctions.IsFootprintSupported(x, y, _minSurfaceWidth, _maxSurfaceStep))
+            // support core sits over continuous terrain, refusing narrow perches over cliffs. Stable-heavy
+            // terrain (Gigas/IceGigas) keeps the strict flat-only check; other beasts accept slopes, platforms
+            // and 45-degree stairs within +-_maxSurfaceStep vertically so staircases remain pathable both ways.
+            if (_minSurfaceWidth > 0)
             {
-                return false;
+                if (_stableHeavyTerrain)
+                {
+                    if (!UsefulFunctions.IsFootprintSupported(x, y, _minSurfaceWidth, _maxSurfaceStep))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    int leftColumn = x - _minSurfaceWidth / 2;
+                    for (int i = 0; i < _minSurfaceWidth; i++)
+                    {
+                        int columnX = leftColumn + i;
+                        bool columnSupported = false;
+                        for (int stepOffset = -_maxSurfaceStep; stepOffset <= _maxSurfaceStep; stepOffset++)
+                        {
+                            int checkY = y + stepOffset;
+                            if (IsNavigationSolid(columnX, checkY) || IsPlatformTile(columnX, checkY))
+                            {
+                                columnSupported = true;
+                                break;
+                            }
+                        }
+
+                        if (!columnSupported)
+                        {
+                            return false;
+                        }
+                    }
+                }
             }
             return true;
         }

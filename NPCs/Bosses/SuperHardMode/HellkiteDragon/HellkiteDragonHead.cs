@@ -44,7 +44,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDragon
             NPC.defense = 100;
             NPC.HitSound = SoundID.NPCHit13; //better flesh hit
             NPC.DeathSound = SoundID.Item119;//dragon death
-            NPC.lifeMax = (int)(650000 * (Main.masterMode ? 1.5f : 1));
+            NPC.lifeMax = 650000; // Master comes from the shared x1.275 boss pipeline
             Music = 12;
             NPC.boss = true;
             NPC.noGravity = true;

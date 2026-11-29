@@ -12,6 +12,7 @@ using Terraria.Localization;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Utilities;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.Runeterra;
 
@@ -46,7 +47,7 @@ class RuneMage : ModNPC
         NPC.scale = 1f;
         NPC.damage = ContactDmg;
         NPC.defense = Defense;
-        HealthScale = Main.masterMode ? 1.5f : 1f;
+        HealthScale = Main.masterMode ? EnemyBalance.MasterBossLifeScale : 1f;
         NPC.lifeMax = (int)(BaseMaxHP * HealthScale);
         NPC.timeLeft = 22500;
         NPC.value = Value;

@@ -592,6 +592,7 @@ namespace tsorcRevamp.NPCs
                     }
 
                     if (globalNPC.RequiresFlatGround
+                        && !npc.boss
                         && globalNPC.BeastUnreachableFrames > 120
                         && globalNPC.FramesSinceHit > globalNPC.BeastStaleWanderTicks)
                     {

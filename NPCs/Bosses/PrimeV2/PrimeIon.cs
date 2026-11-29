@@ -5,6 +5,7 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Enemy.Prime;
 using tsorcRevamp.Content.Projectiles.VFX;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.Bosses.PrimeV2
 {
@@ -29,7 +30,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
             NPC.height = 150;
             NPC.damage = 0;
             NPC.defense = 0;
-            NPC.lifeMax = (int)(TheMachine.PrimeArmHealth * (Main.masterMode ? 1.5f : 1));
+            NPC.lifeMax = (int)(TheMachine.PrimeArmHealth * (Main.masterMode ? EnemyBalance.MasterBossLifeScale : 1f));
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.NPCDeath14;
             NPC.value = 0;

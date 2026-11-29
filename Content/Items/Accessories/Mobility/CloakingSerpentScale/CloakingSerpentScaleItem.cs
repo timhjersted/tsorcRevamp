@@ -11,7 +11,7 @@ namespace tsorcRevamp.Content.Items.Accessories.Mobility.CloakingSerpentScale
     {
         public const float CloakDurationSeconds = 2.5f;
         public const int CloakCooldownSeconds = 8;
-        public const int AmbushCritBonus = 12;
+        public const int AmbushCritBonus = 100;
         public const int AmbushDamageBonus = 10;
 
         public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(

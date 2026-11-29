@@ -165,6 +165,10 @@ namespace tsorcRevamp
         public int serpentsFangContactGraceTicks = 0;
         public Vector2 serpentsFangDashDir = Vector2.Zero;
         public bool serpentsFangIsLunge = false;
+        // +2 Venom Rush state. All owner-local: the owner decides its own input, and the hit hooks that read the i-frames run on the owner.
+        public bool serpentsFangIsRush = false;
+        public bool serpentsFangRushArmed = false;
+        public int serpentsFangRushIFrameTicks = 0;
 
         public bool DarkInferno = false;
         public bool AbyssInferno = false;
@@ -2732,6 +2736,7 @@ namespace tsorcRevamp
 
             serpentsFangDashTicks = 0;
             serpentsFangIsLunge = false;
+            serpentsFangIsRush = false;
             serpentsFangContactGraceTicks = 12;
         }
 
@@ -2810,7 +2815,34 @@ namespace tsorcRevamp
                 serpentsFangContactGraceTicks--;
             }
 
-            if (serpentsFangDashTicks > 0)
+            if (serpentsFangRushIFrameTicks > 0)
+            {
+                serpentsFangRushIFrameTicks--;
+            }
+
+            // The armed Venom Rush only carries while the Fang stays in hand; swapping away resets the combo to a plain Lunge.
+            bool holdingFang = Player.HeldItem.type == ModContent.ItemType<Content.Items.Weapons.Melee.Shortswords.SerpentsFang.SerpentsFangItem>();
+            if (serpentsFangRushArmed && !holdingFang)
+            {
+                serpentsFangRushArmed = false;
+            }
+
+            if (serpentsFangDashTicks > 0 && serpentsFangIsRush)
+            {
+                // Venom Rush: no enemy stop check, the player passes straight through. Same end-of-dash braking as the Lunge.
+                serpentsFangDashTicks--;
+                if (serpentsFangDashTicks <= 2)
+                {
+                    Player.velocity.X *= 0.65f;
+                }
+
+                if (serpentsFangDashTicks <= 0)
+                {
+                    serpentsFangIsRush = false;
+                    serpentsFangIsLunge = false;
+                }
+            }
+            else if (serpentsFangDashTicks > 0)
             {
                 if (serpentsFangIsLunge && !Main.dedServ)
                 {

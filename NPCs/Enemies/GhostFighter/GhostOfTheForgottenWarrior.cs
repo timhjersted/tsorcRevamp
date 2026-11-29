@@ -224,8 +224,16 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             global.AttackCommitted = false;
             global.AttackTelegraphing = Phase != AttackPhase.Idle && Phase != AttackPhase.CasualStroll && Phase != AttackPhase.ClosingDistance;
             global.SuppressGhostWallTeleport |= _axeOut;
+            // Spectral wisp haze: a background layer, so the 1-in-3 throttle is fine. Pale ghost-blue tint, alpha 150,
+            // spawned small and billowing via fadeIn; untinted Smoke read as flat grey exhaust.
             if (!Main.dedServ && Main.rand.NextBool(3))
-                Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Smoke, NPC.velocity.X, NPC.velocity.Y);
+            {
+                Dust wisp = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.Smoke, NPC.velocity.X * 0.3f, NPC.velocity.Y * 0.3f,
+                    150, new Color(120, 140, 175), Main.rand.NextFloat(0.55f, 0.8f));
+                wisp.noGravity = true;
+                wisp.noLight = true;
+                wisp.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+            }
             if (_axeOut) DebugAttackLabel = "Spectral Recall — unarmed";
         }
         protected override void DoCustomTick(int remaining)
@@ -237,7 +245,9 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 _recallTarget = Main.player[NPC.target].Center;
                 if (elapsed == 30) { tsorcRevampAIs.SpawnTelegraphFlash(NPC, Color.Orange); RequestNetworkSnapshot(); }
             }
-            GatherMotes(3);
+            // Recall tell: 1 -> 4 motes per tick over the 40t wind-up (was a flat 3).
+            int recallMotes = 1 + (int)(3.99f * elapsed / RecallTellTicks);
+            GatherMotes(recallMotes);
             if (remaining == 1 && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Vector2 origin = AxeHeadPosition;
@@ -312,28 +322,69 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             _axeOut = false; _axeIndex = -1; _axeIdentity = -1; DebugAttackLabel = null;
             NPC.netUpdate = true; RequestNetworkSnapshot();
         }
+        // Ember suction onto the axe head for the melee and recall tells: count body motes (Torch / OrangeTorch)
+        // converging inward, plus one white-hot spark per call. Callers ramp count toward release.
         void GatherMotes(int count)
         {
-            if (Main.dedServ) return;
+            if (Main.dedServ)
+            {
+                return;
+            }
+
             Vector2 tip = AxeHeadPosition;
             for (int i = 0; i < count; i++)
             {
-                Vector2 offset = Main.rand.NextVector2CircularEdge(10f, 10f);
-                Dust mote = Dust.NewDustPerfect(tip + offset, DustID.Torch, -offset * 0.15f, 80, Color.Orange, 1.1f);
+                Vector2 offset = Main.rand.NextVector2CircularEdge(12f, 12f);
+                int dustType = i % 2 == 0 ? DustID.Torch : DustID.OrangeTorch;
+                Dust mote = Dust.NewDustPerfect(tip + offset, dustType, -offset * 0.15f, 40, Color.Orange, Main.rand.NextFloat(0.95f, 1.35f));
                 mote.noGravity = true;
             }
+
+            Dust spark = Dust.NewDustPerfect(tip, DustID.AncientLight, Main.rand.NextVector2Circular(1.4f, 1.4f), 0, new Color(255, 220, 170), Main.rand.NextFloat(0.5f, 0.85f));
+            spark.noGravity = true;
         }
         protected override void OnMeleeComboTelegraphTick(MeleeCombo combo, MeleeComboStep step, int elapsed, int total)
         {
-            GatherMotes(2);
+            // Melee tell: 1 -> 3 motes per tick toward the swing (was a flat 2).
+            int tellMotes = 1 + (int)(2.99f * elapsed / Math.Max(1, total));
+            GatherMotes(tellMotes);
             if (elapsed == 0 && !Main.dedServ) SoundEngine.PlaySound(SoundID.Item1, NPC.Center);
         }
         protected override void OnLeapSlamLanded(MeleeComboStep step)
         {
-            if (Main.dedServ) return;
-            for (int i = 0; i < 28; i++)
-                Dust.NewDustPerfect(NPC.Bottom, DustID.Smoke, new Vector2(Main.rand.NextFloat(-4f, 4f), -Main.rand.NextFloat(2f)),
-                    100, new Color(55, 55, 65), 0.8f);
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // Axe-slam landing, three layers: 32 body motes thrown low and outward, 16 white sparks skating
+            // along the floor, 12 billowing ghost-haze motes. The old 55,55,65 smoke barely showed on dark floors.
+            Vector2 floor = NPC.Bottom;
+            for (int i = 0; i < 32; i++)
+            {
+                int dustType = i % 3 == 0 ? DustID.OrangeTorch : DustID.Torch;
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-5f, 5f), -Main.rand.NextFloat(0.5f, 3f));
+                Dust body = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-14f, 14f), -4f), dustType, velocity, 40, Color.Orange, Main.rand.NextFloat(0.95f, 1.45f));
+                body.noGravity = true;
+            }
+
+            for (int i = 0; i < 16; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                Vector2 velocity = new Vector2(side * Main.rand.NextFloat(4f, 8f), -Main.rand.NextFloat(0.2f, 1.2f));
+                Dust spark = Dust.NewDustPerfect(floor + new Vector2(0f, -2f), DustID.AncientLight, velocity, 0, Color.White, Main.rand.NextFloat(0.5f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 12; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-2f, 2f), -Main.rand.NextFloat(0.3f, 1.2f));
+                Dust haze = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-20f, 20f), -6f), DustID.Smoke, velocity, 150, new Color(150, 110, 80), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
+            }
+
             UsefulFunctions.ScreenShake(NPC.Bottom, 2f, 8, distanceFalloff: 500f);
         }
         public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)

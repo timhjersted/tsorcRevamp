@@ -784,6 +784,9 @@ namespace tsorcRevamp
                 int cloakTicks = (int)(Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleItem.CloakDurationSeconds * 60f);
                 Player.AddBuff(ModContent.BuffType<Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleBuff>(), cloakTicks);
 
+                // Cooldown icon runs for the same span as serpentCloakCooldownTicks (counted from the roll, so it overlaps the cloak).
+                Player.AddBuff(ModContent.BuffType<Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleCooldownBuff>(), serpentCloakCooldownTicks);
+
                 if (!Main.dedServ)
                 {
                     SoundEngine.PlaySound(SoundID.Item8 with { Volume = 0.45f, Pitch = 0.35f }, Player.Center);
@@ -1213,11 +1216,22 @@ namespace tsorcRevamp
                 return false;
             }
 
+            // Serpent's Fang +2 Venom Rush i-frames cover the whole pass-through dash.
+            if (serpentsFangRushIFrameTicks > 0)
+            {
+                return false;
+            }
+
             return !isDodging;
         }
 
         public override bool CanBeHitByProjectile(Projectile proj)
         {
+            if (serpentsFangRushIFrameTicks > 0)
+            {
+                return false;
+            }
+
             return !isDodging;
         }
     }

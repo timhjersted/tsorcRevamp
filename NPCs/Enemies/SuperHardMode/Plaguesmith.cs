@@ -63,7 +63,19 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             Player player = Main.player[NPC.target];
 
             float radius = 650f;
-            UsefulFunctions.DustRing(NPC.Center, radius, DustID.JungleTorch, 5, 2.1f);
+            // Aura edge: 5 JungleTorch motes per tick orbiting the 650px rim. Spawned here instead of through
+            // UsefulFunctions.DustRing so each can set noLight; torch dust otherwise lights the whole ring.
+            if (!Main.dedServ)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    Vector2 rimOffset = Main.rand.NextVector2CircularEdge(radius, radius);
+                    Vector2 orbitVelocity = new Vector2(2.1f, 0f).RotatedBy(rimOffset.ToRotation() + MathHelper.PiOver2);
+                    Dust rimMote = Dust.NewDustPerfect(NPC.Center + rimOffset, DustID.JungleTorch, orbitVelocity, 200);
+                    rimMote.noGravity = true;
+                    rimMote.noLight = true;
+                }
+            }
 
             if (NPC.Distance(player.Center) < radius)
             {

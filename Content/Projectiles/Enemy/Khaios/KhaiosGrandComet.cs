@@ -553,7 +553,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         burstVel,
                         15,
                         tint,
-                        Main.rand.NextFloat(1.05f, 1.8f));
+                        Main.rand.NextFloat(1.05f, 1.6f));
                     core.noGravity = true;
                 }
 
@@ -653,15 +653,18 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         blastScale);
                 }
 
-                // 6 rotating AzureBlaze flames popping upward from the blast and arcing back down.
-                const int blazeCount = 6;
+                // 21 rotating AzureBlaze flames (was 6) popping upward across a wide fan (-158 to -22 deg) and arcing back
+                // down. Launch speed 6.5-12.5 px/t spreads where they land, so the shower covers ground instead of a
+                // clump. Each flame is penetrate 1 and players get 40t immunity per hit, so one shower can't stack hits.
+                const int blazeCount = 21;
                 for (int i = 0; i < blazeCount; i++)
                 {
-                    float spreadAngle = MathHelper.Lerp(-2.48f, -0.66f, i / (float)(blazeCount - 1)) + Main.rand.NextFloat(-0.08f, 0.08f);
-                    float launchSpeed = Main.rand.NextFloat(8.0f, 11.4f);
+                    float fanProgress = i / (float)(blazeCount - 1);
+                    float spreadAngle = MathHelper.Lerp(-2.75f, -0.39f, fanProgress) + Main.rand.NextFloat(-0.06f, 0.06f);
+                    float launchSpeed = Main.rand.NextFloat(6.5f, 12.5f);
                     Vector2 blazeVelocity = spreadAngle.ToRotationVector2() * launchSpeed;
-                    Vector2 launchPos = Projectile.Center + new Vector2(Main.rand.NextFloat(-32f, 32f), Main.rand.NextFloat(-14f, 8f));
-                    float blazeScale = Main.rand.NextFloat(0.72f, 0.90f);
+                    Vector2 launchPos = Projectile.Center + new Vector2(Main.rand.NextFloat(-40f, 40f), Main.rand.NextFloat(-14f, 8f));
+                    float blazeScale = Main.rand.NextFloat(0.64f, 0.88f);
 
                     Projectile.NewProjectile(
                         Projectile.GetSource_FromThis(),

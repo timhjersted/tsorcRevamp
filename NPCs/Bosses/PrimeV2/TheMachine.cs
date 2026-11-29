@@ -846,7 +846,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
                 timeFactor = 1;
                 scaleFactor = 3;
                 effectIntensity = 1.0f;
-                if (npc.life <= (int)(35006 * (Main.masterMode ? 1.5f : 1) * EnemyBalance.LifeMultiplier(npc.type)))
+                if (npc.life <= (int)(35006 * (Main.masterMode ? EnemyBalance.MasterBossLifeScale : 1f) * EnemyBalance.LifeMultiplier(npc.type)))
                 {
                     rgbColor = Color.OrangeRed;
                 }

@@ -70,7 +70,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.defense = 36;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath6;
-            NPC.lifeMax = (int)(15400 * (Main.masterMode ? 1.5f : 1));
+            NPC.lifeMax = 15400; // Master comes from the shared x1.275 boss pipeline
             NPC.timeLeft = 22500;
             NPC.friendly = false;
             NPC.boss = true;

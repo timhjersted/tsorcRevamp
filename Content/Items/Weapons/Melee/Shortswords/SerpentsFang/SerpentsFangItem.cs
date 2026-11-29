@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.Audio;
 using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.Localization;
@@ -16,12 +17,24 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
         public const int LungeStaminaCost = 25;
         public const int PoisonDurationSeconds = 4;
         public const int VenomDurationSeconds = 4;
+        public const byte PerkTier2Level = 2;
         public const byte PerkTier3Level = 3;
         public const byte PerkTier6Level = 6;
         public const int Tier3LungeStaminaCost = 18;
         public const int Tier6LungeDropletCount = 3;
         public const int Tier6LungeDropletPercent = 55;
         public const int Tier6LungeCritBonusPercent = 25;
+
+        // +2 Venom Rush: the right-click after a Lunge that landed dashes through enemies instead of stopping on them.
+        // Ticks are game ticks (60 per second). I-frames last exactly the dash.
+        public const int Tier2RushDashTicks = 14;
+        public const float Tier2RushDashSpeed = 15f;
+        public const int Tier2RushIFrameTicks = Tier2RushDashTicks;
+
+        // Projectile ai[1] values: 0 = thrust, 1 = Lunge, 2 = Venom Rush.
+        public const float ThrustMode = 0f;
+        public const float LungeMode = 1f;
+        public const float RushMode = 2f;
 
         public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(
             LungeStaminaCost,
@@ -101,6 +114,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
 
             Vector2 aimDir = velocity.SafeNormalize(Vector2.UnitX * player.direction);
             tsorcRevampPlayer modPlayer = player.GetModPlayer<tsorcRevampPlayer>();
+            float attackMode = ThrustMode;
 
             if (isLunge)
             {
@@ -108,17 +122,39 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
                 tsorcRevampStaminaPlayer staminaPlayer = player.GetModPlayer<tsorcRevampStaminaPlayer>();
                 staminaPlayer.staminaResourceCurrent -= staminaCost;
 
+                // +2 combo: a Lunge that hits arms the Venom Rush (SerpentsFangProj.OnHitNPC), and the next right-click spends it.
+                // No timeout; the flag is owner-local and cleared when the Fang leaves the player's hand (tsorcRevampPlayer.PreUpdateMovement).
+                bool isRush = modPlayer.serpentsFangRushArmed;
+                modPlayer.serpentsFangRushArmed = false;
+
+                float dashSpeed = 13.5f;
+                int dashTicks = 12;
+                attackMode = LungeMode;
+                if (isRush)
+                {
+                    dashSpeed = Tier2RushDashSpeed;
+                    dashTicks = Tier2RushDashTicks;
+                    attackMode = RushMode;
+                }
+
                 // Longer coiled lunge dash with a slight lift when grounded so floor friction does not stall it.
-                Vector2 lungeVelocity = aimDir * 13.5f;
+                Vector2 lungeVelocity = aimDir * dashSpeed;
                 if (player.velocity.Y == 0f && lungeVelocity.Y > -1.4f)
                 {
                     lungeVelocity.Y = -1.4f;
                 }
 
                 player.velocity = lungeVelocity;
-                modPlayer.serpentsFangDashTicks = 12;
+                modPlayer.serpentsFangDashTicks = dashTicks;
                 modPlayer.serpentsFangIsLunge = true;
+                modPlayer.serpentsFangIsRush = isRush;
                 modPlayer.serpentsFangDashDir = aimDir;
+
+                if (isRush)
+                {
+                    // Owner-local i-frames, read by CanBeHitByNPC / CanBeHitByProjectile on the machine that resolves the hit.
+                    modPlayer.serpentsFangRushIFrameTicks = Tier2RushIFrameTicks;
+                }
 
                 if (!Main.dedServ)
                 {
@@ -127,6 +163,19 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
                         Vector2 wakeVel = -aimDir * Main.rand.NextFloat(1.5f, 3.8f) + Main.rand.NextVector2Circular(1.4f, 1.4f);
                         Dust wake = Dust.NewDustPerfect(player.Center, DustID.AncientLight, wakeVel, 50, new Color(185, 85, 255), Main.rand.NextFloat(1.0f, 1.3f));
                         wake.noGravity = true;
+                    }
+
+                    if (isRush)
+                    {
+                        // Green venom ring at launch so the Rush reads differently from the purple Lunge.
+                        for (int i = 0; i < 16; i++)
+                        {
+                            Vector2 ringVel = Vector2.UnitX.RotatedBy(MathHelper.TwoPi * i / 16f) * 3.2f;
+                            Dust ring = Dust.NewDustPerfect(player.Center, DustID.Venom, ringVel, 40, default, 1.3f);
+                            ring.noGravity = true;
+                        }
+
+                        SoundEngine.PlaySound(SoundID.DD2_SonicBoomBladeSlash, player.Center);
                     }
                 }
             }
@@ -146,12 +195,13 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
 
                 modPlayer.serpentsFangDashTicks = 6;
                 modPlayer.serpentsFangIsLunge = false;
+                modPlayer.serpentsFangIsRush = false;
                 modPlayer.serpentsFangDashDir = aimDir;
             }
 
-            // ai[1] carries the lunge flag and ai[2] carries the reinforcement perk tier (0 / 1 / 2).
-            float lungeFlag = isLunge ? 1f : 0f;
-            Projectile.NewProjectile(source, position, velocity, type, damage, knockback, player.whoAmI, 0f, lungeFlag, perkTier);
+            // ai[1] carries the attack mode (thrust / Lunge / Rush) and ai[2] the reinforcement perk tier (0 / 1 / 2).
+            // Both ride the vanilla projectile sync, so every client sees the same mode.
+            Projectile.NewProjectile(source, position, velocity, type, damage, knockback, player.whoAmI, 0f, attackMode, perkTier);
             return false;
         }
 

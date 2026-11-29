@@ -122,6 +122,10 @@ namespace tsorcRevamp.Systems
         /// <summary>Master-mode HP trim for regular enemies (bosses use vanilla's bossAdjustment, also 0.85). Master ends at 3 x 0.85 / 2 = 1.275x Expert. No multiplayer scaling.</summary>
         public const float MasterEnemyLifeScale = 0.85f;
 
+        /// <summary>Master HP for bosses and boss parts that vanilla's ScaleStats skips (zero contact damage, no NeedsExpertScaling), so they
+        /// scale themselves in SetDefaults. 1.275 = 3 x 0.85 / 2, the same Master : Expert ratio the scaled pipeline gives every other boss.</summary>
+        public const float MasterBossLifeScale = 1.275f;
+
         /// <summary>The registry's Expert health converted for the current game mode (Normal 0.5, Expert 1, Master 1.275) and world progress (ProgressionScaling.LifeScale).</summary>
         public static int ModeScaledLife(NPC npc, int expertHp)
         {

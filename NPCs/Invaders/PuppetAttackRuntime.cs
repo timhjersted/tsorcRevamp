@@ -59,6 +59,10 @@ namespace tsorcRevamp.NPCs.Invaders
         /// re-accelerates into the active swing instead of stretching the windup motion to fill
         /// the entire tell.</summary>
         public int WindupHoldTicks { get; }
+        /// <summary>Optional tick-authored Weighted curve for the Active stage (cubic ease-in, exponential settle).
+        /// Unset (default) keeps <see cref="SwingEase"/>, whose generic switch has no Weighted shape. When set,
+        /// ActiveTicks should equal its TotalTicks and HitWindowEnd its HitWindowEnd.</summary>
+        public WeightedSwing WeightedActive { get; }
 
         public PuppetAttackClip(
             string name,
@@ -77,7 +81,8 @@ namespace tsorcRevamp.NPCs.Invaders
             float aimTurnRate = 0.035f,
             int aimLockTicksBeforeActive = 18,
             int windupHoldTicks = 0,
-            float? windupStartRotation = null)
+            float? windupStartRotation = null,
+            WeightedSwing weightedActive = default)
         {
             Name = name;
             Pose = pose;
@@ -96,6 +101,7 @@ namespace tsorcRevamp.NPCs.Invaders
             AimTurnRate = Math.Abs(aimTurnRate);
             AimLockTicksBeforeActive = Math.Max(0, aimLockTicksBeforeActive);
             WindupHoldTicks = Math.Clamp(windupHoldTicks, 0, WindupTicks - 1);
+            WeightedActive = weightedActive;
         }
     }
 
@@ -191,11 +197,7 @@ namespace tsorcRevamp.NPCs.Invaders
             float rotation = Stage switch
             {
                 PuppetAttackStage.Windup => SampleLogicalWindup(progress),
-                PuppetAttackStage.Active => SwingEase.Apply(
-                    Clip.AttackStartRotation,
-                    Clip.AttackEndRotation,
-                    progress,
-                    Clip.SwingEase),
+                PuppetAttackStage.Active => SampleActiveRotation(progress),
                 PuppetAttackStage.Recovery => MathHelper.SmoothStep(
                     Clip.AttackEndRotation,
                     Clip.RecoveryEndRotation,
@@ -254,6 +256,19 @@ namespace tsorcRevamp.NPCs.Invaders
             AimLocked = aimLocked;
             LockedFacing = lockedFacing < 0 ? -1 : 1;
             _hitPlayers.Clear();
+        }
+
+        // Active-stage sweep. A Weighted clip maps progress onto its own tick count, so the final active tick
+        // lands exactly on AttackEndRotation like the generic eases do.
+        private float SampleActiveRotation(float progress)
+        {
+            if (!Clip.WeightedActive.IsSet)
+            {
+                return SwingEase.Apply(Clip.AttackStartRotation, Clip.AttackEndRotation, progress, Clip.SwingEase);
+            }
+
+            float elapsedTicks = progress * Clip.WeightedActive.TotalTicks;
+            return Clip.WeightedActive.Apply(Clip.AttackStartRotation, Clip.AttackEndRotation, elapsedTicks);
         }
 
         private float SampleLogicalWindup(float progress)

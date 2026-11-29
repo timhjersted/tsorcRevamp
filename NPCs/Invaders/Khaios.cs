@@ -46,6 +46,10 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float HeavyDecayK = 7f;
         private const int LeapSlamCrescentTicks = 10;
 
+        // Overhead windups cock 0.20 rad (~11 deg) past HighArcPose so the strike has runway. Applied in
+        // ModifyMeleeArcEndpoints, which replaces the base endpoints (and so the base overshoot) for OverheadArc.
+        private const float OverheadWindupOvershootRadians = 0.20f;
+
         // Dragon summon threshold & Frozen Tear III ricochet parameters.
         private const float DragonSummonHealthFraction = 0.66f;
         private const int DragonSummonCeremonyTicks = 48;
@@ -215,6 +219,10 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int QuickStepRecoveryTicks => 18;
         protected override bool CustomAttackCommitted => activeCustomMove == CustomMoveKind.SummonDragon;
 
+        // Swing arcs reorient toward the player's pitch (up / level / down) instead of always cutting level.
+        protected override bool UseAimCenteredSwing => true;
+        protected override float OverheadWindupOvershoot => OverheadWindupOvershootRadians;
+
         private static MeleeComboStep WeightedCut(
             ComboMotion motion,
             int telegraphTicks,
@@ -262,6 +270,28 @@ namespace tsorcRevamp.NPCs.Invaders
             reachMult: 1.08f,
             stepInDistance: 44f);
 
+        // Emerald Cut runs on the V2 single-clock executor: windup, strike and recovery as one authored clip.
+        // Poses:  carry -0.30 -> dip 0.25 (6t) -> cocked -1.75 (HighArcPose - overshoot), held 4t -> strike to 2.36.
+        //         Envelope 236 deg, live ~190 deg. Tell 24t on screen, same as the legacy step it replaces.
+        // Strike: Weighted 7 in / 28 out, k 7 -> armed ~13t from frame 0 (< 22t, fully rollable).
+        // Recovery 30t = the combo's 22t + the 8t legacy linger, SmoothStepping back to the carry.
+        // Aim: the V2 aim guard band [-1.85, 1.40] cannot fit the 2.36 end pose, so this one cut strikes level.
+        private static readonly WeightedSwing EmeraldCutWeighted = new WeightedSwing(LightEaseInTicks, LightEaseOutTicks, LightDecayK);
+
+        private static readonly PuppetAttackClip EmeraldCutClip = new PuppetAttackClip(
+            name: EmeraldCutName,
+            pose: PuppetPosePreset.Swing,
+            windupTicks: 24,
+            activeTicks: EmeraldCutWeighted.TotalTicks,
+            recoveryTicks: 30,
+            oppositeWindupRotation: 0.25f,
+            attackStartRotation: HighArcPose - OverheadWindupOvershootRadians,
+            attackEndRotation: LowArcPose,
+            hitWindowStart: 0f,
+            hitWindowEnd: EmeraldCutWeighted.HitWindowEnd,
+            windupHoldTicks: 4,
+            weightedActive: EmeraldCutWeighted);
+
         private static readonly MeleeCombo[] KhaiosMeleeCombos =
         {
             new MeleeCombo
@@ -273,6 +303,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 CooldownAfterUse = 65,
                 RecoveryTicks = 22,
                 MoveBrake = 0.18f,
+                RuntimeV2Clip = EmeraldCutClip,
                 Steps = new[]
                 {
                     WeightedCut(ComboMotion.OverheadArc, telegraphTicks: 24, light: true, damageMult: 1.0f, forwardPushMult: 0.42f),
@@ -407,7 +438,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             if (motion == ComboMotion.OverheadArc)
             {
-                startRotation = HighArcPose;
+                startRotation = HighArcPose - OverheadWindupOvershoot;
                 endRotation = LowArcPose;
             }
             else if (motion == ComboMotion.UnderhandArc)
@@ -752,16 +783,46 @@ namespace tsorcRevamp.NPCs.Invaders
                 NPC.Bottom);
             UsefulFunctions.ScreenShake(NPC.Bottom, 3.2f, 10, distanceFalloff: 520f);
 
-            for (int i = 0; i < 28; i++)
+            // Body 30 emerald motes (alpha 60 -> 40 so they punch), 16 white sparks skating low along the floor,
+            // and 10 billowing stone-dust puffs (gravity off, fadeIn above spawn scale) settling over the impact.
+            for (int i = 0; i < 30; i++)
             {
                 Dust puff = Dust.NewDustPerfect(
                     NPC.Bottom + new Vector2(Main.rand.NextFloat(-16f, 16f), -3f),
                     i % 3 == 0 ? DustID.TerraBlade : DustID.GreenTorch,
                     new Vector2(Main.rand.NextFloat(-4.5f, 4.5f), Main.rand.NextFloat(-4.2f, -0.8f)),
-                    60,
+                    40,
                     new Color(80, 255, 130),
-                    Main.rand.NextFloat(0.95f, 1.55f));
+                    Main.rand.NextFloat(0.95f, 1.5f));
                 puff.noGravity = true;
+            }
+
+            for (int i = 0; i < 16; i++)
+            {
+                int skateSide = i % 2 == 0 ? 1 : -1;
+                Dust floorSpark = Dust.NewDustPerfect(
+                    NPC.Bottom + new Vector2(Main.rand.NextFloat(-10f, 10f), -2f),
+                    DustID.WhiteTorch,
+                    new Vector2(skateSide * Main.rand.NextFloat(6f, 9.5f), Main.rand.NextFloat(-1.6f, -0.2f)),
+                    0,
+                    Color.White,
+                    Main.rand.NextFloat(0.55f, 0.9f));
+                floorSpark.noGravity = true;
+            }
+
+            for (int i = 0; i < 10; i++)
+            {
+                // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
+                Dust dustCloud = Dust.NewDustPerfect(
+                    NPC.Bottom + new Vector2(Main.rand.NextFloat(-22f, 22f), -6f),
+                    DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-1.6f, 1.6f), Main.rand.NextFloat(-1.2f, -0.2f)),
+                    150,
+                    new Color(150, 190, 160),
+                    Main.rand.NextFloat(0.55f, 0.8f));
+                dustCloud.noGravity = true;
+                dustCloud.noLight = true;
+                dustCloud.fadeIn = Main.rand.NextFloat(1.3f, 1.65f);
             }
         }
 
@@ -854,16 +915,34 @@ namespace tsorcRevamp.NPCs.Invaders
                 ? PuppetHandPosition
                 : NPC.Center + new Vector2(NPC.direction * 14f, -6f);
 
-            if (!Main.dedServ && elapsed % 3 == 0)
+            if (!Main.dedServ)
             {
-                Dust iceMote = Dust.NewDustPerfect(
-                    castOrigin + Main.rand.NextVector2Circular(12f, 12f),
-                    DustID.IceTorch,
-                    Main.rand.NextVector2Circular(1.4f, 1.4f),
-                    60,
-                    Color.Cyan,
-                    Main.rand.NextFloat(0.9f, 1.4f));
-                iceMote.noGravity = true;
+                // Channel at the casting hand: 2 ice motes/tick (IceTorch + Frost) swirling inward from 18px, plus
+                // a white frost glint every 2nd tick. Was 1 faint mote every 3rd tick.
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(18f, 18f);
+                    Dust iceMote = Dust.NewDustPerfect(
+                        castOrigin + offset,
+                        i == 0 ? DustID.IceTorch : DustID.Frost,
+                        -offset * 0.08f + Main.rand.NextVector2Circular(0.8f, 0.8f),
+                        35,
+                        Color.Cyan,
+                        Main.rand.NextFloat(0.95f, 1.35f));
+                    iceMote.noGravity = true;
+                }
+
+                if (elapsed % 2 == 0)
+                {
+                    Dust frostGlint = Dust.NewDustPerfect(
+                        castOrigin + Main.rand.NextVector2Circular(8f, 8f),
+                        DustID.WhiteTorch,
+                        Main.rand.NextVector2Circular(1.6f, 1.6f),
+                        0,
+                        Color.LightCyan,
+                        Main.rand.NextFloat(0.55f, 0.85f));
+                    frostGlint.noGravity = true;
+                }
             }
 
             if (Main.netMode == NetmodeID.MultiplayerClient || !NPC.HasValidTarget)

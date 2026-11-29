@@ -4,6 +4,7 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Melee.Shortswords;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
 {
@@ -17,7 +18,9 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
         public override int SpriteWidth => 54;
         public override int SpriteHeight => 54;
 
+        // ai[1]: 0 = thrust, 1 = Lunge, 2 = Venom Rush. The Rush counts as a Lunge for crits, venom and the +6 burst.
         private bool IsLunge => Projectile.ai[1] >= 0.5f;
+        private bool IsRush => Projectile.ai[1] >= 1.5f;
         private int PerkTier => (int)Projectile.ai[2];
         private bool lungeBurstFired;
 
@@ -25,6 +28,13 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
         {
             get
             {
+                // Durations are in projectile updates; extraUpdates = 1 makes that 2 per tick.
+                // The Rush blade stays out for the whole dash so it strikes everything the player passes through.
+                if (IsRush)
+                {
+                    return SerpentsFangItem.Tier2RushDashTicks * 2;
+                }
+
                 if (IsLunge)
                 {
                     return 22;
@@ -68,6 +78,15 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
                     Dust venom = Dust.NewDustPerfect(tipPosition + Main.rand.NextVector2Circular(3f, 3f), DustID.Venom, -Projectile.velocity * 0.3f, 45, default, 1.0f);
                     venom.noGravity = true;
                 }
+
+                if (IsRush)
+                {
+                    // Venom streak along the player's body so the pass-through path stays readable.
+                    Player owner = Main.player[Projectile.owner];
+                    Vector2 streakPos = owner.Center + Main.rand.NextVector2Circular(10f, 14f);
+                    Dust streak = Dust.NewDustPerfect(streakPos, DustID.Venom, -owner.velocity * 0.2f, 40, default, 1.25f);
+                    streak.noGravity = true;
+                }
             }
             else if (Main.rand.NextBool(2))
             {
@@ -103,7 +122,19 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
             if (owner.whoAmI == Main.myPlayer)
             {
                 // Immediately halt the forward step or lunge on hit so the player stops at blade tip instead of sliding into contact damage.
-                owner.GetModPlayer<tsorcRevampPlayer>().HaltSerpentsFangDashOnEnemy(target);
+                // The Rush passes through instead; its i-frames cover the body overlap.
+                tsorcRevampPlayer ownerModPlayer = owner.GetModPlayer<tsorcRevampPlayer>();
+                if (!IsRush)
+                {
+                    ownerModPlayer.HaltSerpentsFangDashOnEnemy(target);
+                }
+
+                // +2 combo: only a Lunge that lands arms the Venom Rush. ai[2] tiers start at +3, so read the level off the held Fang.
+                byte heldLevel = WeaponReinforcement.GetDisplayedLevel(owner.HeldItem);
+                if (IsLunge && !IsRush && heldLevel >= SerpentsFangItem.PerkTier2Level)
+                {
+                    ownerModPlayer.serpentsFangRushArmed = true;
+                }
 
                 if (IsLunge && PerkTier >= 2 && !lungeBurstFired)
                 {

@@ -23,7 +23,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
             Projectile.rotation = Projectile.velocity.ToRotation();
             if (Projectile.ai[0] == 40) Projectile.netUpdate = true;
             if (Projectile.ai[0] >= 40) Projectile.velocity *= 0.85f;
-            if (!Main.dedServ && (int)Projectile.ai[0] % 3 == 0) DarkmoonVisuals.Motes(Projectile.Center, Color.LightBlue, 1, 5);
+            if (!Main.dedServ && Projectile.ai[0] < 40)
+            {
+                // Release snap where the shard leaves the moon's rim (first tick, every machine).
+                if (Projectile.ai[0] == 1)
+                {
+                    DarkmoonVisuals.Motes(Projectile.Center, Color.LightBlue, 12, 8f);
+                    DarkmoonVisuals.Sparks(Projectile.Center, 8, 6f, 5f);
+                }
+
+                // Body: 3 light-blue motes/tick spread back along the 16 px/t step (~5px gaps; was 1 per 3t).
+                const int bodyMotesPerTick = 3;
+                for (int i = 0; i < bodyMotesPerTick; i++)
+                {
+                    float stepFraction = (i + Main.rand.NextFloat()) / bodyMotesPerTick;
+                    DarkmoonVisuals.Motes(Projectile.Center - Projectile.velocity * stepFraction, Color.LightBlue, 1, 4f);
+                }
+            }
 
             // Shed light while flying: 2 additive sparks a tick from random points along the visible streak, drifting
             // out sideways and back, so the shard leaves a glittering wake instead of a hard-edged bar.
@@ -99,7 +115,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
             return false;
         }
         public override void OnHitPlayer(Player target, Player.HurtInfo info) => target.AddBuff(ModContent.BuffType<BrokenSpirit>(), 180);
-        public override void OnKill(int timeLeft) => DarkmoonVisuals.Motes(Projectile.Center, Color.LightBlue, 40, 12);
+        // Body 34 + 16 fast white sparks + 10 billowing haze, so a shard dissolves instead of blinking out.
+        public override void OnKill(int timeLeft)
+        {
+            DarkmoonVisuals.Motes(Projectile.Center, Color.LightBlue, 34, 12);
+            DarkmoonVisuals.Sparks(Projectile.Center, 16, 8f, 7f);
+            DarkmoonVisuals.Haze(Projectile.Center, 10, 12f);
+        }
     }
     public class DarkmoonExplosion : ModProjectile
     {

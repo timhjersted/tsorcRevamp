@@ -7461,6 +7461,7 @@ Mods: {
 
 			SerpentsFangItem: {
 				// DisplayName: Serpent's Fang
+				// ReinforcementPerk2: After a Lunge lands, right-click again for a Venom Rush that dashes through enemies, striking each, invincible for {0:0.##}s
 				// ReinforcementPerk3: Thrusts inflict Acid Venom; Lunge costs {0} stamina
 				// ReinforcementPerk6: Lunges erupt {0} venom droplets and deal +{1}% crit damage
 				/* Tooltip:
@@ -11745,6 +11746,11 @@ Mods: {
 				// Description: Reduced enemy aggro; next strike gains +{0}% crit chance and +{1}% damage
 			}
 
+			CloakingSerpentScaleCooldownBuff: {
+				// DisplayName: Serpent Cloak Cooldown
+				// Description: Your dodge roll cannot cloak you again yet ({0} second cooldown)
+			}
+
 			ShieldGuardBreak: {
 				// Description: Shields, items, and flight are disabled; stamina recovery is heavily reduced
 				// DisplayName: Shield Guard Break
@@ -13083,6 +13089,9 @@ Mods: {
 			// UhlansSiegebowBoltProj.DisplayName: Uhlans Siegebow Bolt Proj
 			// UhlansSiegebowExplosionProj.DisplayName: Uhlans Siegebow Explosion Proj
 			// SerpentVenomDropletProj.DisplayName: Serpent Venom Droplet Proj
+			// KhaiosStormArc.DisplayName: Khaios Storm Arc
+			// KhaiosStormLattice.DisplayName: Khaios Storm Lattice
+			// KhaiosStormOrb.DisplayName: Khaios Storm Orb
 		}
 
 		NPCs: {

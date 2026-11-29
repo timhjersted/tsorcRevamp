@@ -417,7 +417,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 // One pair of body-to-ground strands snaps per counted attack.
                 if (!Main.dedServ && _strikes > _seenStrikes)
                 {
-                    DarkrootWoodVFX.Motes(held.Center, 10, 10f, false, DustID.WoodFurniture);
+                    DarkrootWoodVFX.Motes(held.Center, 12, 10f, false, DustID.WoodFurniture);
+                    DarkrootWoodVFX.Sparks(held.Center, 8, 8f, 4.5f);
                     SoundEngine.PlaySound(SoundID.Grass with { Volume = 0.8f, Pitch = -0.2f }, held.Center);
                 }
 
@@ -449,6 +450,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 {
                     DarkrootWoodVFX.Motes(_controls[3], 16, 12f, false, DustID.WoodFurniture);
                     DarkrootWoodVFX.Motes(_controls[3], 8, 10f, false, DustID.GrassBlades);
+                    DarkrootWoodVFX.Sparks(_controls[3], 12, 10f, 5f);
+                    DarkrootWoodVFX.Haze(_controls[3], 8, 12f);
                     SoundEngine.PlaySound(SoundID.Dig with { Volume = 0.8f, Pitch = 0.3f }, _controls[3]);
                 }
             }
@@ -509,9 +512,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
                 Vector2 currentTip = PointAt(progress);
                 Vector2 tangent = (currentTip - previousTip).SafeNormalize(Vector2.UnitX);
 
-                for (int i = 0; i < 2; i++)
+                // 3 leaf motes/tick across the tip's step (was 2), so a fast extension still keeps gaps near 5px.
+                for (int i = 0; i < 3; i++)
                 {
-                    float lerpFraction = (i + Main.rand.NextFloat()) / 2f;
+                    float lerpFraction = (i + Main.rand.NextFloat()) / 3f;
                     Vector2 motePos = Vector2.Lerp(previousTip, currentTip, lerpFraction);
                     Dust leaf = Dust.NewDustPerfect(motePos, DustID.GrassBlades,
                         tangent * Main.rand.NextFloat(0.4f, 1.4f) + Main.rand.NextVector2Circular(0.7f, 0.7f),
@@ -548,6 +552,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DarkrootSentrySpells
 
             DarkrootWoodVFX.Motes(target.Center, 16, 8f, false, DustID.WoodFurniture);
             DarkrootWoodVFX.Motes(target.Center, 8, 6f, false, DustID.GrassBlades);
+            DarkrootWoodVFX.Sparks(target.Center, 12, 8f, 5f);
+            DarkrootWoodVFX.Haze(target.Center, 6, 10f);
             SoundEngine.PlaySound(SoundID.Dig with { Volume = 0.7f }, target.Center);
 
             // Runs on the victim's machine only: ask the server to latch, and hold myself meanwhile.

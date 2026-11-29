@@ -166,6 +166,34 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 progress, active, fade, phase);
         }
 
+        /// <summary>
+        /// The same straight lightning lane in another palette (Spirit of Khaios's blue-white Storm Lattice arcs).
+        /// Runs the identical RedKnightLightningBolt technique, so telegraph (progress, 0.6x width) and strike read
+        /// exactly like the red lane; only the dark / mid / core colours change.
+        /// </summary>
+        internal static void DrawTintedLightningLane(Vector2 start, Vector2 velocity, float length,
+            float progress, bool active, float fade, Color darkColor, Color midColor, Color coreColor,
+            float activeWidth = 46f, float phase = 0f)
+        {
+            Vector2 direction = velocity.SafeNormalize(Vector2.UnitX);
+            float width = activeWidth * 0.6f;
+            if (active)
+            {
+                width = activeWidth;
+            }
+
+            float activeFlag = 0f;
+            if (active)
+            {
+                activeFlag = 1f;
+            }
+
+            DrawDestinedDeathQuad("RedKnightLightningBolt", start + direction * length * 0.5f,
+                direction.ToRotation(), new Vector2(length, width), Vector2.One * 0.5f,
+                fade, progress, 1f, activeFlag, phase,
+                darkColor, midColor, coreColor);
+        }
+
         /// <param name="finale">
         /// True when this is Great Red Knight's DEATH sequence; false when it is Dominion's ongoing
         /// containment field. Those are now the only two states this draws — the old "normal
