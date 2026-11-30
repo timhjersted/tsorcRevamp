@@ -17,14 +17,21 @@ using tsorcRevamp.Content.Items.BossBags;
 using tsorcRevamp.Content.Items.Materials.Ember;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Items.Weapons.Magic;
+using tsorcRevamp.Content.Items.Weapons.Magic.Tomes;
 using tsorcRevamp.Content.Items.Weapons.Magic.Tomes.CausticMaw;
+using tsorcRevamp.Content.Items.Weapons.Melee.Axes;
+using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords;
 using tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang;
+using tsorcRevamp.Content.Items.Weapons.Ranged.Bows;
 using tsorcRevamp.Content.Items.Weapons.Ranged.Bows.SerpentsCoil;
 using tsorcRevamp.Content.Items.Weapons.Summon;
 using tsorcRevamp.Content.Items.Weapons.Summon.Whips.SerpentsTailLash;
 using tsorcRevamp.Content.Items.Weapons.Summon.Whips.UhlansSiegebow;
 using tsorcRevamp.NPCs.Bosses.Birds;
+using tsorcRevamp.NPCs.Bosses.Gigas;
 using tsorcRevamp.NPCs.Bosses.Triad;
+using tsorcRevamp.NPCs.FriendlyPuppets;
+using tsorcRevamp.NPCs.Invaders;
 
 namespace tsorcRevamp.Systems
 {
@@ -96,6 +103,31 @@ namespace tsorcRevamp.Systems
         }
     }
 
+    public sealed class ReinforcementShmFirstKillRule : IItemDropRuleCondition, IProvideItemConditionDescription
+    {
+        private readonly SHMFirstKillRule innerRule = new SHMFirstKillRule();
+
+        public bool CanDrop(DropAttemptInfo info)
+        {
+            if (!WeaponReinforcement.Enabled)
+            {
+                return false;
+            }
+
+            return innerRule.CanDrop(info);
+        }
+
+        public bool CanShowItemDropInUI()
+        {
+            return WeaponReinforcement.Enabled && innerRule.CanShowItemDropInUI();
+        }
+
+        public string GetConditionDescription()
+        {
+            return innerRule.GetConditionDescription();
+        }
+    }
+
     /// <summary>
     /// Self-contained iconic weapon reinforcement registry, boss-cap evaluator,
     /// multi-storage material/soul consumer, boss shard drop tables, and policy API.
@@ -104,12 +136,14 @@ namespace tsorcRevamp.Systems
     {
         public const byte MaxPreShmLevel = 5;
         public const byte MaxShmLevel = 10;
+        public const int PaleEmberShopDarkSoulPrice = 5000;
 
         private static Dictionary<int, WeaponReinforcementEntry> registry;
         private static Dictionary<int, BossShardDrop> bossBagShardDrops;
         private static Dictionary<int, BossShardDrop> bossNpcShardDrops;
         private static IItemDropRuleCondition firstBagCondition;
         private static IItemDropRuleCondition firstKillCondition;
+        private static IItemDropRuleCondition shmFirstKillCondition;
         private static byte lastAnnouncedCap = byte.MaxValue;
 
         public static IItemDropRuleCondition FirstBagCondition
@@ -135,6 +169,19 @@ namespace tsorcRevamp.Systems
                 }
 
                 return firstKillCondition;
+            }
+        }
+
+        public static IItemDropRuleCondition ShmFirstKillCondition
+        {
+            get
+            {
+                if (shmFirstKillCondition == null)
+                {
+                    shmFirstKillCondition = new ReinforcementShmFirstKillRule();
+                }
+
+                return shmFirstKillCondition;
             }
         }
 
@@ -165,6 +212,7 @@ namespace tsorcRevamp.Systems
             bossNpcShardDrops = null;
             firstBagCondition = null;
             firstKillCondition = null;
+            shmFirstKillCondition = null;
             lastAnnouncedCap = byte.MaxValue;
         }
 
@@ -322,7 +370,7 @@ namespace tsorcRevamp.Systems
                 [ModContent.ItemType<DeathBag>()] = new BossShardDrop { ShardItemType = paleEmber, Count = 2 },
                 [ModContent.ItemType<AttraidiesBag>()] = new BossShardDrop { ShardItemType = paleEmber, Count = 2 },
 
-                // Super-Hardmode boss bags (12 SHM bosses x 2 = 24 Radiant Embers on first open)
+                // Super-Hardmode boss bags (13 SHM bosses x 2 = 26 Radiant Embers on first open)
                 [ModContent.ItemType<KrakenBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
                 [ModContent.ItemType<MarilithBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
                 [ModContent.ItemType<LichBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
@@ -334,11 +382,23 @@ namespace tsorcRevamp.Systems
                 [ModContent.ItemType<HellkiteBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
                 [ModContent.ItemType<SeathBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
                 [ModContent.ItemType<WitchkingBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
-                [ModContent.ItemType<DarkCloudBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 }
+                [ModContent.ItemType<DarkCloudBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.ItemType<OolacileSerpentBag>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 }
             };
 
-            // Optional first-kill shard drops for non-bag invaders / minibosses (injected via GlobalNPC.ModifyNPCLoot).
-            bossNpcShardDrops = new Dictionary<int, BossShardDrop>();
+            // First-kill shard drops for non-bag SHM invaders and minibosses (injected via GlobalNPC.ModifyNPCLoot).
+            // Radiant Ember entries use ShmFirstKillCondition so dual-phase encounters never drop Radiant Embers pre-SHM.
+            bossNpcShardDrops = new Dictionary<int, BossShardDrop>
+            {
+                [ModContent.NPCType<GreatRedKnight>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<AbyssalNinja>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<Caliche>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<Marik>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<SpiritOfKhaios>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<Gigas>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<IceGigas>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 },
+                [ModContent.NPCType<MirrorInvader>()] = new BossShardDrop { ShardItemType = radiantEmber, Count = 2 }
+            };
         }
 
         public static bool TryGetBossBagShardDrop(int bagItemType, out BossShardDrop drop)
@@ -382,7 +442,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 22, 29, 40, 54, 70, 90, 108, 130, 156, 188, 226 },
+                    DamageByLevel = new[] { 22, 29, 40, 54, 70, 130, 155, 180, 208, 242, 280 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [2] = new ReinforcementPerk
@@ -391,11 +451,114 @@ namespace tsorcRevamp.Systems
                         }
                     }
                 },
+                [ModContent.ItemType<ArtemisBow>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = 2,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 185, 225, 250, 445, 530, 615, 715, 825, 955 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [ArtemisBow.BracePerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.ArtemisBow.ReinforcementPerk3",
+                            FormatArgs = new object[] { ArtemisBow.BraceManaCost, ArtemisBow.BraceDefenseBonus, ArtemisBow.BraceArmorPenetration }
+                        },
+                        [ArtemisBow.SweetspotPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.ArtemisBow.ReinforcementPerk4",
+                            FormatArgs = new object[] { ArtemisBow.SweetspotArmorPenetration }
+                        },
+                        [ArtemisBow.PiercePerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.ArtemisBow.ReinforcementPerk6",
+                            FormatArgs = new object[] { ArtemisBow.BonusPierceAtPlus6 }
+                        }
+                    }
+                },
+                [ModContent.ItemType<SagittariusBow>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 310, 360, 420, 485, 560, 650 }
+                },
+                [ModContent.ItemType<AncientFireAxe>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = 0,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 30, 52, 88, 130, 195, 375, 470, 545, 635, 735, 855 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [AncientFireAxeForm.HellfireChargePerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.AncientFireAxe.ReinforcementPerk3",
+                            FormatArgs = new object[] { AncientFireAxeForm.ChargeReductionPercent }
+                        }
+                    }
+                },
+                [ModContent.ItemType<AncientFireAxeShort>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = 0,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 30, 52, 88, 130, 195, 375, 470, 545, 635, 735, 855 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [AncientFireAxeForm.HellfireChargePerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.AncientFireAxe.ReinforcementPerk3",
+                            FormatArgs = new object[] { AncientFireAxeForm.ChargeReductionPercent }
+                        }
+                    }
+                },
+                [ModContent.ItemType<OssricsGreatsword>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = 1,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 44, 68, 100, 148, 280, 360, 420, 490, 570, 660 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [OssricsGreatsword.GroundSwordPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.OssricsGreatsword.ReinforcementPerk2",
+                            FormatArgs = new object[] { OssricsGreatsword.GroundSwordHitsRequired, OssricsGreatsword.GroundSwordRangeTiles }
+                        },
+                        [OssricsGreatsword.TripleGroundSwordPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.OssricsGreatsword.ReinforcementPerk5",
+                            FormatArgs = new object[] { OssricsGreatsword.TripleGroundSwordCount }
+                        },
+                        [OssricsGreatsword.AerialDancePerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.OssricsGreatsword.ReinforcementPerk6",
+                            FormatArgs = new object[]
+                            {
+                                OssricsGreatsword.AerialDanceMaxHoldSeconds,
+                                OssricsGreatsword.AerialDanceManaPerSword
+                            }
+                        }
+                    }
+                },
+                [ModContent.ItemType<FreezeBolt>()] = new WeaponReinforcementEntry
+                {
+                    NativeLevel = 1,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 28, 54, 80, 118, 230, 310, 360, 420, 485, 560 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [FreezeBolt.Tier2PerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.FreezeBolt.ReinforcementPerk4"
+                        },
+                        [FreezeBolt.Tier3PerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.FreezeBolt.ReinforcementPerk6"
+                        }
+                    }
+                },
                 [ModContent.ItemType<GravemawTome>()] = new WeaponReinforcementEntry
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 18, 26, 38, 54, 74, 102, 122, 146, 175, 210, 252 },
+                    DamageByLevel = new[] { 18, 38, 64, 96, 135, 275, 360, 418, 485, 562, 652 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [GravemawTome.ShadowflamePerkLevel] = new ReinforcementPerk
@@ -421,7 +584,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 32, 36, 46, 62, 95, 145, 168, 196, 228, 266, 310 },
+                    DamageByLevel = new[] { 32, 36, 46, 62, 95, 215, 265, 305, 355, 410, 480 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [SerpentsFangItem.PerkTier2Level] = new ReinforcementPerk
@@ -676,7 +839,7 @@ namespace tsorcRevamp.Systems
             {
                 int preShmIndex = Math.Clamp(targetLevel - 1, 0, 4);
                 int[] shardCounts = { 1, 1, 2, 2, 3 };
-                int[] darkSouls = { 3000, 8000, 18000, 35000, 60000 };
+                int[] darkSouls = { 3000, 5000, 8000, 12000, 16000 };
 
                 return new ReinforcementCost
                 {
@@ -688,7 +851,7 @@ namespace tsorcRevamp.Systems
 
             int shmIndex = Math.Clamp(targetLevel - MaxPreShmLevel - 1, 0, 4);
             int[] radiantCounts = { 1, 1, 2, 2, 3 };
-            int[] shmSouls = { 35000, 50000, 65000, 85000, 100000 };
+            int[] shmSouls = { 20000, 25000, 30000, 35000, 50000 };
 
             return new ReinforcementCost
             {
@@ -1029,18 +1192,31 @@ namespace tsorcRevamp.Systems
 
             if (entry.MilestonePerks != null)
             {
+                Color activePerkColor = new Color(0x90, 0xf0, 0xa0);
+                Color lockedPerkColor = new Color(0xa0, 0x9a, 0x92);
+
                 foreach (KeyValuePair<byte, ReinforcementPerk> perk in entry.MilestonePerks)
                 {
                     string perkText = perk.Value.GetText();
-                    if (displayedLevel >= perk.Key)
+                    bool isActive = displayedLevel >= perk.Key;
+                    string localizationKey = isActive
+                        ? "UI.WeaponReinforcement.TooltipPerkActive"
+                        : "UI.WeaponReinforcement.TooltipPerkLocked";
+                    Color perkColor = isActive ? activePerkColor : lockedPerkColor;
+
+                    // Split multiline perk text into individual TooltipLines colored via OverrideColor
+                    // because Terraria's [c/HEX:...] chat tags break across newlines.
+                    string formattedPerk = LangUtils.GetTextValue(localizationKey, perk.Key, perkText);
+                    string[] perkLines = formattedPerk.Replace("\r\n", "\n").Split('\n');
+
+                    for (int i = 0; i < perkLines.Length; i++)
                     {
-                        string activeLine = LangUtils.GetTextValue("UI.WeaponReinforcement.TooltipPerkActive", perk.Key, perkText);
-                        tooltips.Add(new TooltipLine(Mod, "ReinforcementPerk" + perk.Key, activeLine));
-                    }
-                    else
-                    {
-                        string lockedLine = LangUtils.GetTextValue("UI.WeaponReinforcement.TooltipPerkLocked", perk.Key, perkText);
-                        tooltips.Add(new TooltipLine(Mod, "ReinforcementPerk" + perk.Key, lockedLine));
+                        string lineName = "ReinforcementPerk" + perk.Key + "_" + i;
+                        TooltipLine line = new TooltipLine(Mod, lineName, perkLines[i])
+                        {
+                            OverrideColor = perkColor
+                        };
+                        tooltips.Add(line);
                     }
                 }
             }
@@ -1048,22 +1224,124 @@ namespace tsorcRevamp.Systems
     }
 
     /// <summary>
-    /// Injects first-kill Tempering / Radiant Tempering Shard drops for non-bag invaders and minibosses
-    /// from WeaponReinforcement's central registry.
+    /// Injects first-kill Pale / Radiant Ember drops for non-bag invaders and minibosses
+    /// from WeaponReinforcement's central registry, and adds post-Attraidies Pale Ember stock to the Demolitionist.
     /// </summary>
     public class WeaponReinforcementGlobalNPC : GlobalNPC
     {
+        public override void ModifyShop(NPCShop shop)
+        {
+            if (shop.NpcType != NPCID.Demolitionist)
+            {
+                return;
+            }
+
+            Item paleEmberShopItem = new Item(ModContent.ItemType<PaleEmber>())
+            {
+                shopCustomPrice = WeaponReinforcement.PaleEmberShopDarkSoulPrice,
+                shopSpecialCurrency = tsorcRevamp.DarkSoulCustomCurrencyId
+            };
+
+            // Sell Pale Embers once Attraidies is defeated (SuperHardMode active) so players can catch up pre-SHM iconics to +5.
+            Condition shmReinforcementCondition = new Condition(
+                "",
+                () => WeaponReinforcement.Enabled && tsorcRevampWorld.SuperHardMode);
+
+            shop.Add(paleEmberShopItem, shmReinforcementCondition);
+        }
+
         public override void ModifyNPCLoot(NPC npc, NPCLoot npcLoot)
         {
             if (WeaponReinforcement.TryGetBossNpcShardDrop(npc.type, out BossShardDrop drop))
             {
+                IItemDropRuleCondition killCondition = WeaponReinforcement.FirstKillCondition;
+                int radiantEmberType = ModContent.ItemType<RadiantEmber>();
+
+                if (drop.ShardItemType == radiantEmberType)
+                {
+                    killCondition = WeaponReinforcement.ShmFirstKillCondition;
+                }
+
                 npcLoot.Add(ItemDropRule.ByCondition(
-                    WeaponReinforcement.FirstKillCondition,
+                    killCondition,
                     drop.ShardItemType,
                     1,
                     drop.Count,
                     drop.Count));
             }
+        }
+    }
+
+    /// <summary>
+    /// Testing slash command: /reinforce bumps the held iconic weapon up by +1 (bypassing caps and costs),
+    /// or /reinforce &lt;level&gt; sets it directly to a specific tier (/reinforce 0 resets to native level; /reinforce -1 steps down).
+    /// </summary>
+    public class WeaponReinforcementCommand : ModCommand
+    {
+        public override CommandType Type => CommandType.Chat;
+
+        public override string Command => "reinforce";
+
+        public override string Usage => "/reinforce [level | -1]";
+
+        public override string Description => "Bumps the currently held iconic weapon up by +1 (or sets it to a target level) for testing.";
+
+        public override void Action(CommandCaller caller, string input, string[] args)
+        {
+            if (!WeaponReinforcement.Enabled)
+            {
+                caller.Reply("Weapon Reinforcement is disabled in config.", Color.OrangeRed);
+                return;
+            }
+
+            Player player = caller.Player;
+            Item heldItem = player.HeldItem;
+
+            if (heldItem == null || heldItem.IsAir || !WeaponReinforcement.TryGetEntry(heldItem.type, out WeaponReinforcementEntry entry))
+            {
+                caller.Reply("Hold a reinforceable iconic weapon first.", Color.OrangeRed);
+                return;
+            }
+
+            byte currentLevel = WeaponReinforcement.GetDisplayedLevel(heldItem);
+            int targetLevel = currentLevel + 1;
+
+            if (args.Length > 0)
+            {
+                if (!int.TryParse(args[0], out int parsed))
+                {
+                    caller.Reply("Usage: /reinforce [level | -1]", Color.OrangeRed);
+                    return;
+                }
+
+                if (parsed == -1)
+                {
+                    targetLevel = currentLevel - 1;
+                }
+                else
+                {
+                    targetLevel = parsed;
+                }
+            }
+
+            targetLevel = Math.Clamp(targetLevel, entry.NativeLevel, entry.MaxLevel);
+            byte newUpgradesEarned = (byte)(targetLevel - entry.NativeLevel);
+
+            WeaponReinforcementGlobalItem globalItem = heldItem.GetGlobalItem<WeaponReinforcementGlobalItem>();
+            globalItem.UpgradesEarned = newUpgradesEarned;
+
+            if (Main.netMode == NetmodeID.MultiplayerClient && player.selectedItem != 58)
+            {
+                NetMessage.SendData(MessageID.SyncEquipment, -1, -1, null, player.whoAmI, player.selectedItem);
+            }
+
+            if (!Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item37, player.Center);
+            }
+
+            int effectiveBaseDamage = WeaponReinforcement.GetEffectiveBaseDamage(heldItem);
+            caller.Reply($"{heldItem.Name} set to +{targetLevel} (base damage {effectiveBaseDamage}).", new Color(245, 210, 118));
         }
     }
 }

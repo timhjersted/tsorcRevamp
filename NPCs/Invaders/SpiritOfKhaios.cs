@@ -140,6 +140,24 @@ namespace tsorcRevamp.NPCs.Invaders
         private bool landingCrescentSpawned;
         private bool deathBurstPlayed;
 
+        // Death sequence, after Barrowlord Ossric's: the killing blow parks the Spirit at 1 HP, untouchable, for a
+        // DeathChargeTicks gather; then a pale smoke burst (Gores/Smoke.png) and a DeathStreamTicks smoke stream pour
+        // out of it, and only then does the server land the real kill. Scaled down from Ossric's 96 + 220 puffs
+        // reaching 20 tiles to 36 + ~50 reaching 10, for the Spirit's player-sized body.
+        private const int DeathChargeTicks = 50;
+        private const int DeathStreamTicks = 40;
+        private const int DeathBurstSmokeCount = 36;
+        private const float DeathSmokeReachPixels = 10f * 16f;
+        private bool dying;
+        private int dyingTimer;
+        private bool deathSequenceDone;
+
+        /// <summary>True while the Spirit plays its death sequence; its attack projectiles treat it as gone.</summary>
+        public static bool IsDying(NPC npc)
+        {
+            return npc.ModNPC is SpiritOfKhaios spirit && spirit.dying;
+        }
+
         private readonly AttackBag<CustomMoveKind> customMoveBag;
 
         // Aegis of Light crescent shader (PostDraw). 110px quad -> the shader's r = 0.62 band sits at 34px.
@@ -359,6 +377,10 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override int EstusChargesMax => 0;
         protected override float TopSpeed => 3.45f;
+
+        // Teleport matches Khaios: 30t telegraph + the 10t hidden reveal set in SetDefaults = 40t total (was 90 + 30).
+        protected override int TeleportTelegraphTicks => 30;
+        public override bool TeleportIllusionUsesSmokeSprite => true;
         protected override float Acceleration => 0.13f;
         protected override int MeleeTelegraphTicks => 28;
         protected override bool SlowDownBeforeMelee => false;
@@ -646,6 +668,7 @@ namespace tsorcRevamp.NPCs.Invaders
             globalNPC.CanTeleport = true;
             globalNPC.TeleportStyle = TeleportStyle.Aggressive;
             globalNPC.TeleportVisualStyle = TeleportVisualStyle.MagicIllusion;
+            globalNPC.TeleportAppearanceDelay = 10;
             globalNPC.TeleportMaxCharges = -1;
             globalNPC.PatrolMode = PatrolMode.ReturnToSpawn;
             globalNPC.RouteReaggroRange = 60f * 16f;
@@ -659,6 +682,13 @@ namespace tsorcRevamp.NPCs.Invaders
 
         public override void AI()
         {
+            // The death sequence replaces the whole puppet AI: no moves, no navigation, just the burst.
+            if (dying)
+            {
+                RunDying();
+                return;
+            }
+
             TickCooldowns();
 
             bool neutral = Phase == AttackPhase.Idle || Phase == AttackPhase.CasualStroll || Phase == AttackPhase.ClosingDistance;
@@ -958,6 +988,8 @@ namespace tsorcRevamp.NPCs.Invaders
             writer.Write(customMoveElapsed);
             writer.WriteVector2(lockedSplitShotDir);
             writer.Write(aegisCounterCharged);
+            writer.Write(dying);
+            writer.Write((short)dyingTimer);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -970,6 +1002,8 @@ namespace tsorcRevamp.NPCs.Invaders
             customMoveElapsed = reader.ReadInt32();
             lockedSplitShotDir = reader.ReadVector2();
             aegisCounterCharged = reader.ReadBoolean();
+            dying = reader.ReadBoolean();
+            dyingTimer = reader.ReadInt16();
         }
 
         // ── Custom Set-Piece Execution (Split-Shot, Star Ring, Aegis, Seraph's Judgment) ──
@@ -1560,28 +1594,30 @@ namespace tsorcRevamp.NPCs.Invaders
                 }
             }
 
-            // Spawn 5 Halo of Judgment blades arrayed in a seraphic crown behind his wings (68t between each launch).
-            // Encode slot (1..5) * castFacingSide in ai[1] so every blade locks its horizontal firing side on spawn.
-            const int bladeCount = 5;
-            for (int i = 0; i < bladeCount; i++)
+            // 5 volleys 68t apart, each a row of 12 Sky Fracture blades fired in parallel. All 60 spawn now; later rows
+            // stay dormant (invisible) until shortly before their launch. ai[1] packs the facing side, volley and row
+            // index as side * ((volley + 1) * 16 + row) so every blade locks its side and finds its place on spawn.
+            const int volleyCount = 5;
+            Vector2 rowSpawnPos = NPC.Center + new Vector2(castFacingSide * 60f, -40f);
+            for (int volley = 0; volley < volleyCount; volley++)
             {
-                float fanFrac = (i - 2f) / 2f;
-                float arcAngle = -MathHelper.PiOver2 + fanFrac * 1.15f;
-                Vector2 spawnPos = NPC.Center + arcAngle.ToRotationVector2() * 64f;
-                int launchTick = 46 + i * 68;
-                float signedSlot = (i + 1) * castFacingSide;
+                int launchTick = 46 + volley * 68;
+                for (int row = 0; row < KhaiosHaloBlade.RowSize; row++)
+                {
+                    float packedSlot = castFacingSide * ((volley + 1) * 16 + row);
 
-                Projectile.NewProjectile(
-                    NPC.GetSource_FromAI(),
-                    spawnPos,
-                    Vector2.Zero,
-                    ModContent.ProjectileType<KhaiosHaloBlade>(),
-                    MagicDamage,
-                    3f,
-                    Main.myPlayer,
-                    NPC.whoAmI,
-                    signedSlot,
-                    launchTick);
+                    Projectile.NewProjectile(
+                        NPC.GetSource_FromAI(),
+                        rowSpawnPos,
+                        Vector2.Zero,
+                        ModContent.ProjectileType<KhaiosHaloBlade>(),
+                        MagicDamage,
+                        3f,
+                        Main.myPlayer,
+                        NPC.whoAmI,
+                        packedSlot,
+                        launchTick);
+                }
             }
 
             NPC.netUpdate = true;
@@ -1965,6 +2001,162 @@ namespace tsorcRevamp.NPCs.Invaders
 
             SoundStyle chosen = SwordSwingSounds[Main.rand.Next(SwordSwingSounds.Length)];
             SoundEngine.PlaySound(chosen, NPC.Center);
+        }
+
+        public override bool CheckDead()
+        {
+            if (deathSequenceDone)
+            {
+                return base.CheckDead();
+            }
+
+            // First lethal blow: refuse the kill and start the death sequence at 1 HP (the server's call; synced).
+            if (!dying)
+            {
+                dying = true;
+                dyingTimer = 0;
+                NPC.dontTakeDamage = true;
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+
+            NPC.life = 1;
+            return false;
+        }
+
+        // Charge, burst, stream, then the real kill. Smoke and dust run per client (gores are client-side);
+        // only the final StrikeInstantKill is server-authoritative.
+        private void RunDying()
+        {
+            dyingTimer++;
+            NPC.dontTakeDamage = true;
+            NPC.velocity *= 0.85f;
+
+            Vector2 bodyCenter = NPC.Center;
+            int burstTick = DeathChargeTicks;
+            int streamEndTick = burstTick + DeathStreamTicks;
+
+            if (!Main.dedServ)
+            {
+                if (dyingTimer == 1)
+                {
+                    SoundEngine.PlaySound(SoundID.NPCDeath6 with { Volume = 0.8f, Pitch = 0.1f }, bodyCenter);
+                    SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.6f, Pitch = -0.2f }, bodyCenter);
+                }
+
+                if (dyingTimer < burstTick)
+                {
+                    // Gather: ramps 1 -> 4 white/gold motes per tick pulled in from a 70px ring (0.1x offset per tick).
+                    float chargeProgress = dyingTimer / (float)burstTick;
+                    int gatherMotes = 1 + (int)(chargeProgress * 3.99f);
+                    for (int i = 0; i < gatherMotes; i++)
+                    {
+                        Vector2 offset = Main.rand.NextVector2CircularEdge(70f, 70f);
+                        bool goldMote = i % 2 == 0;
+                        int gatherType = DustID.WhiteTorch;
+                        Color gatherTint = Color.White;
+                        if (goldMote)
+                        {
+                            gatherType = DustID.GoldFlame;
+                            gatherTint = new Color(255, 225, 95);
+                        }
+
+                        Dust gather = Dust.NewDustPerfect(bodyCenter + offset, gatherType, -offset * 0.1f, 20, gatherTint, Main.rand.NextFloat(1.0f, 1.45f));
+                        gather.noGravity = true;
+                    }
+                }
+
+                int smokeType = ModContent.GoreType<Gores.KhaiosDeathSmoke>();
+                if (dyingTimer == burstTick)
+                {
+                    UsefulFunctions.ScreenShake(bodyCenter, 9f, 26, distanceFalloff: 1000f);
+                    SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.9f, Pitch = -0.2f }, bodyCenter);
+
+                    // 36 pale smoke puffs evenly round the body, 3.5-10 tiles out over one 48t puff life.
+                    for (int i = 0; i < DeathBurstSmokeCount; i++)
+                    {
+                        float angle = MathHelper.TwoPi * i / DeathBurstSmokeCount + Main.rand.NextFloat(-0.15f, 0.15f);
+                        SpawnDeathSmoke(bodyCenter, angle, smokeType);
+                    }
+
+                    // Body flash: 90 white/gold/cyan motes thrown from across the body (scale 1.0-1.6, alpha 20).
+                    for (int i = 0; i < 90; i++)
+                    {
+                        SpawnDeathMote(bodyCenter, 9f);
+                    }
+
+                    KhaiosDust.SpawnWhiteSparks(bodyCenter, 30, 16f, 14f);
+                }
+                else if (dyingTimer > burstTick && dyingTimer <= streamEndTick)
+                {
+                    // Stream: 2 puffs on 2 of every 3 ticks (~54 total) in random directions, plus 3 motes a tick.
+                    int streamTick = dyingTimer - burstTick;
+                    if (streamTick % 3 != 0)
+                    {
+                        for (int i = 0; i < 2; i++)
+                        {
+                            SpawnDeathSmoke(bodyCenter, Main.rand.NextFloat(MathHelper.TwoPi), smokeType);
+                        }
+                    }
+
+                    for (int i = 0; i < 3; i++)
+                    {
+                        SpawnDeathMote(bodyCenter, 5f);
+                    }
+                }
+            }
+
+            if (dyingTimer < streamEndTick)
+            {
+                return;
+            }
+
+            // Leave life at 1: StrikeInstantKill takes it and reaches CheckDead, which now allows the kill (setting
+            // life to 0 by hand would delete the NPC with no loot).
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                deathSequenceDone = true;
+                NPC.dontTakeDamage = false;
+                NPC.StrikeInstantKill();
+            }
+        }
+
+        // One pale smoke cloud along angle, starting just off the body. Gores sit by their top-left corner, so half the
+        // 96px frame is subtracted. Scale 0.3-0.45 x SizeScale = 58-86px clouds; speed 0.35-1x of the 10-tile speed.
+        private void SpawnDeathSmoke(Vector2 bodyCenter, float angle, int smokeType)
+        {
+            Vector2 direction = angle.ToRotationVector2();
+            Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+            Vector2 spawnPosition = bodyCenter + direction * Main.rand.NextFloat(6f, 24f) - halfFrame;
+            float reachSpeed = DeathSmokeReachPixels / Gores.NitoDeathSmoke.TravelPerStartSpeed;
+            Vector2 smokeVelocity = direction * reachSpeed * Main.rand.NextFloat(0.35f, 1f);
+            float smokeScale = Main.rand.NextFloat(0.3f, 0.45f) * Gores.NitoDeathSmoke.SizeScale;
+            Gore.NewGorePerfect(NPC.GetSource_Death(), spawnPosition, smokeVelocity, smokeType, smokeScale);
+        }
+
+        // One white / gold / cyan mote from across the 20x42 body, flung outward at up to maxSpeed px/tick.
+        private void SpawnDeathMote(Vector2 bodyCenter, float maxSpeed)
+        {
+            Vector2 offset = new Vector2(Main.rand.NextFloat(-14f, 14f), Main.rand.NextFloat(-26f, 26f));
+            Vector2 moteVelocity = offset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(1.5f, maxSpeed);
+            int moteType = DustID.WhiteTorch;
+            Color moteTint = Color.White;
+            int roll = Main.rand.Next(3);
+            if (roll == 1)
+            {
+                moteType = DustID.GoldFlame;
+                moteTint = new Color(255, 225, 95);
+            }
+            else if (roll == 2)
+            {
+                moteType = DustID.Electric;
+                moteTint = Color.Cyan;
+            }
+
+            Dust mote = Dust.NewDustPerfect(bodyCenter + offset, moteType, moteVelocity, 20, moteTint, Main.rand.NextFloat(1.0f, 1.6f));
+            mote.noGravity = true;
         }
 
         public override void HitEffect(NPC.HitInfo hit)

@@ -913,8 +913,8 @@ Mods: {
 				CapUnlocked: Предел улучшения оружия у костра повышен до +{0}!
 				CapUnlockedRadiant: Сияющие угли открыты! Предел улучшения оружия у костра повышен до +{0}!
 				TooltipBadge: "[c/e8c168:Легендарное оружие — улучшается у костров (+{0} / +{1})]"
-				TooltipPerkActive: "[c/90f0a0:+{0} Эффект активен: {1}]"
-				TooltipPerkLocked: "[c/a09a92:+{0} Эффект: {1}]"
+				TooltipPerkActive: +{0} Эффект активен: {1}
+				TooltipPerkLocked: +{0} Эффект: {1}
 			}
 		}
 
@@ -6608,6 +6608,8 @@ Mods: {
 			FreezeBolt: {
 				DisplayName: Замораживающий снаряд
 				Tooltip: Создаёт быстро движущийся ледяной снаряд
+				ReinforcementPerk4: Ледяные снаряды летят значительно быстрее
+				ReinforcementPerk6: Выпускает сверхбыстрые ледяные разряды с наносящим урон водным шлейфом
 			}
 
 			FreezeBolt2: {
@@ -7020,6 +7022,7 @@ Mods: {
 
 			AncientFireAxe: {
 				DisplayName: Секира Филина
+				ReinforcementPerk3: Заряженные атаки готовятся на {0}% быстрее, а удары в ближнем бою накладывают Адское пламя
 				Tooltip:
 					'''
 					Лезвие ударяет мощным магическим пламенем.
@@ -7033,9 +7036,10 @@ Mods: {
 				/* Tooltip:
 					'''
 					The blade hits with a powerful magic flame.
-					Spawns a bouncy fireball on-hit, which explodes for each enemy hit and when bouncing.
-					Hold attack for {0} second(s), then release to hurl the axe, dealing {1}% more damage
-					The axe bursts into a {2}-tile-wide blast of flame on the first thing it hits, setting foes ablaze for {3} seconds
+					Spawns a bouncy fireball on-hit that explodes on each hit and bounce.
+					Hold attack for {0} second(s), then release to hurl the axe ({1}% more damage)
+					Bursts into a {2}-tile-wide blast of flame on first impact,
+					setting foes ablaze for {3} seconds
 					It then sticks where it lands; walk over it to pick it back up
 					Right click to switch to the long axe
 					''' */
@@ -7078,9 +7082,12 @@ Mods: {
 				/* Tooltip:
 					'''
 					The abyss-forged great axe-maul of the Grand Occultist
-					Every {0}rd swing is an overhead Dark Judgment slam dealing {1}% more damage and unleashing an abyssal shockwave
-					Tap Right-Click to hurl the axe, erupting Destined Death flames on impact and sticking into the ground until retrieved with an underhand catch swing
-					Hold Right-Click ({2} mana) to channel Staff-Axe Weave, firing fans of {3} homing magic Oolacile dark bolts
+					Every {0}rd swing is an overhead Dark Judgment slam dealing {1}% more damage
+					and unleashing an abyssal shockwave
+					Tap Right-Click to hurl the axe, erupting Destined Death flames on impact
+					and sticking into the ground until retrieved with an underhand catch swing
+					Hold Right-Click ({2} mana) to channel Staff-Axe Weave,
+					firing fans of {3} homing magic Oolacile dark bolts
 					''' */
 			}
 
@@ -7115,6 +7122,9 @@ Mods: {
 					Alternating overhead and rising cuts, opening opposite your last swing, build into a crushing slam
 					The slam deals {0}x damage
 					''' */
+				ReinforcementPerk2: Каждый {0}-й удар вызывает алый могильный меч из-под земли под врагом с наибольшим запасом здоровья в радиусе {1} блоков
+				ReinforcementPerk5: Призыв из-под земли создаёт {0} клинка, распределяя их по ближайшим врагам или выстраивая в ряд под одной целью
+				ReinforcementPerk6: Удерживайте ПКМ (до {0} с), чтобы поднять меч и призвать воздушные могильные клинки ({1} маны за каждый), затем отпустите для удара о землю и запуска клинков во врагов
 			}
 
 			RoyalGreatsword: {
@@ -7432,13 +7442,18 @@ Mods: {
 
 			SerpentsFangItem: {
 				// DisplayName: Serpent's Fang
-				// ReinforcementPerk2: After a Lunge lands, right-click again for a Venom Rush that dashes through enemies, striking each, invincible for {0:0.##}s
+				/* ReinforcementPerk2:
+					'''
+					After a Lunge lands, right-click again for a Venom Rush that
+					dashes through enemies, striking each, invincible for {0:0.##}s
+					''' */
 				// ReinforcementPerk3: Thrusts inflict Acid Venom; Lunge costs {0} stamina
 				// ReinforcementPerk6: Lunges erupt {0} venom droplets and deal +{1}% crit damage
 				/* Tooltip:
 					'''
 					Left-click steps forward into a fast piercing thrust that poisons for {1}s
-					Right-click spends {0} stamina for a coiled lunge that always crits and inflicts Acid Venom for {2}s
+					Right-click spends {0} stamina for a coiled lunge that always crits
+					and inflicts Acid Venom for {2}s
 					Stops cleanly on impact so you do not slide into enemies
 					''' */
 			}
@@ -7648,6 +7663,17 @@ Mods: {
 
 			ArtemisBow: {
 				DisplayName: Лук Артемиды
+				ReinforcementPerk3:
+					'''
+					Удерживайте ПКМ на земле ({0} маны), чтобы упереться ногами (+{1} защиты,
+					иммунитет к отбрасыванию) и перетянуть бронебойную великую стрелу (+{2} пробивания брони)
+					'''
+				ReinforcementPerk4:
+					'''
+					Выстрел сразу после полного натяжения — идеальный выстрел:
+					гарантированный крит и +{0} пробивания брони
+					'''
+				ReinforcementPerk6: Стрелы полного натяжения и перетяжки получают +{0} к пробиванию врагов
 				Tooltip:
 					'''
 					Лук, выкованный для уничтожения демонов-богов.
@@ -7723,11 +7749,13 @@ Mods: {
 				Tooltip:
 					'''
 					Выпускает 2 стрелы
-					Удерживайте СТРЕЛЬБУ чтобы зарядить лук
+					Удерживайте СТРЕЛЬБУ чтобы зарядить лук; натяжение в воздухе приостанавливает падение и отбрасывает назад при выстреле
 					Стрелы летят быстрее и точнее, когда лук заряжен
 					Выстрелы при полном натяжении наносят на {0}% больше урона и пробивают на {1} врага больше
+					Стрелы полного натяжения в воздухе рикошетят от твёрдых блоков в сторону ближайшего врага
 					Быстрый выстрел без натяжения всё равно наносит не менее {2}% урона, а стрела летит не медленнее {3}% скорости
 					Быстрый выстрел расходует всего {4}% выносливости полного натяжения
+					ПКМ: акробатический прыжок с {7} кадрами неуязвимости ({5} маны, {6} выносливости)
 					'''
 			}
 
@@ -13058,6 +13086,12 @@ Mods: {
 			// KhaiosStormArc.DisplayName: Khaios Storm Arc
 			// KhaiosStormLattice.DisplayName: Khaios Storm Lattice
 			// KhaiosStormOrb.DisplayName: Khaios Storm Orb
+			// KhaiosCometBlast.DisplayName: Khaios Comet Blast
+			// KhaiosDeathFlame.DisplayName: Khaios Death Flame
+			// OssricsAerialSword.DisplayName: Ossrics Aerial Sword
+			// OssricsGroundSword.DisplayName: Ossrics Ground Sword
+			// OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
+			// ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 		}
 
 		NPCs: {

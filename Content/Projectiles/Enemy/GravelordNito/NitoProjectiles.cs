@@ -396,6 +396,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
         const float ExpandSpeed = 10.5f;
+        // Accelerating novas (ai[1] = -1, Quietus) start a little slower and gain speed each tick:
+        // 9 px/tick rising by 0.08 px/tick, so an 840px ring lands in ~63 ticks ending near 14 px/tick.
+        const float AccelStartSpeed = 9f;
+        const float AccelPerTick = 0.08f;
         internal const float RingHalfThickness = 28f; // also read by NitoGraveHand to size its blast dust
         internal const int HandBlastVisualTicks = 90;
         internal const int HandBlastPulseCount = 5;
@@ -407,6 +411,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         bool GraveHandDetonation => Projectile.ai[1] > 0.5f;
         // ai[1] = 2: the same Destined Death blast drawn as a harmless visual (Quietus body burst).
         bool VisualOnly => Projectile.ai[1] > 1.5f;
+        bool Accelerating => Projectile.ai[1] < -0.5f;
         float Radius => Projectile.localAI[0];
         int DamageTicks => (int)(MaxRadius / ExpandSpeed) + 3;
         float CollisionHalfThickness => GraveHandDetonation ? RingHalfThickness * 1.25f : RingHalfThickness;
@@ -427,6 +432,18 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
         {
             Projectile.timeLeft = DamageTicks;
+            if (Accelerating)
+            {
+                // Count the ticks the accelerating ring needs to reach MaxRadius, plus the same 3-tick tail.
+                float simulatedRadius = 0f;
+                int ticksToEdge = 0;
+                while (simulatedRadius < MaxRadius)
+                {
+                    simulatedRadius += AccelStartSpeed + AccelPerTick * ticksToEdge;
+                    ticksToEdge++;
+                }
+                Projectile.timeLeft = ticksToEdge + 3;
+            }
             if (GraveHandDetonation)
             {
                 Projectile.timeLeft = System.Math.Max(1, HandBlastVisualTicks - Age);
@@ -454,7 +471,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         {
             Projectile.velocity = Vector2.Zero;
             Projectile.ai[2]++;
-            Projectile.localAI[0] += ExpandSpeed;
+            float expandStep = ExpandSpeed;
+            if (Accelerating)
+            {
+                // Age was just incremented, so the first tick uses the start speed exactly.
+                expandStep = AccelStartSpeed + AccelPerTick * (Age - 1);
+            }
+            Projectile.localAI[0] += expandStep;
 
             if (!Main.dedServ)
             {
@@ -628,6 +651,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         public override void SetDefaults()
         {
             Projectile.hostile = true;
+            // hide = true is what makes DrawBehind take effect: without it vanilla also draws the projectile in
+            // the normal pass, so it showed up twice, once behind the tiles and once on top of them.
+            Projectile.hide = true;
             Projectile.width = 26;
             Projectile.height = 54;
             Projectile.tileCollide = false;
@@ -816,6 +842,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         public override void SetDefaults()
         {
             Projectile.hostile = true;
+            // hide = true is what makes DrawBehind take effect: without it vanilla also draws the projectile in
+            // the normal pass, so it showed up twice, once behind the tiles and once on top of them.
+            Projectile.hide = true;
             // DOUBLED (was 86x78) on request — the grasping hand reads as a set piece now, not a prop.
             // This is the one deliberate gameplay change in the shader pass: the grab area doubles with
             // it, so visual and hitbox stay in parity. Halve these two numbers to revert.
@@ -1181,6 +1210,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         public override void SetDefaults()
         {
             Projectile.hostile = true;
+            // hide = true is what makes DrawBehind take effect: without it vanilla also draws the projectile in
+            // the normal pass, so it showed up twice, once behind the tiles and once on top of them.
+            Projectile.hide = true;
             Projectile.width = 110;
             Projectile.height = 70;
             Projectile.tileCollide = false;
@@ -1428,6 +1460,18 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         // surface even when Nito's terrain sink put his feet a little below it.
         const float FloorCatchMargin = 48f;
 
+        // The void the spike drops from: drawn at 50% opacity, and after release it stays where it opened
+        // and fades out over PortalFadeTicks instead of vanishing.
+        const float PortalOpacity = 0.50f;
+        // ai[2] = 1: draw no portal (a neighbouring spike's portal covers this one, e.g. Sword Line Dance).
+        bool PortalHidden => Projectile.ai[2] > 0.5f;
+        const int PortalFadeTicks = 30;
+        // Set on the first tick from the spawn position (synced), so every machine holds the same spot.
+        Vector2 portalCenter;
+        // A spike that lands before the fade is done stops, stops hurting and hides, living on only so
+        // the void can finish fading. Set from tile collision, which every machine runs.
+        bool landed;
+
         public override void SetDefaults()
         {
             Projectile.hostile = true;
@@ -1440,13 +1484,22 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
             Projectile.aiStyle = 0;
         }
 
-        public override bool ShouldUpdatePosition() => Timer > DelayTicks;
+        public override bool ShouldUpdatePosition() => Timer > DelayTicks && !landed;
 
-        public override bool? CanDamage() => Timer > DelayTicks;
+        public override bool? CanDamage() => Timer > DelayTicks && !landed;
 
         public override void AI()
         {
             Projectile.localAI[0]++;
+            if (Timer == 1)
+            {
+                portalCenter = Projectile.Center;
+            }
+            if (landed)
+            {
+                Projectile.velocity = Vector2.Zero;
+                return;
+            }
             Projectile.rotation = Projectile.velocity.ToRotation() + MathHelper.PiOver2; // sprite points down at rest
 
             // Falls through ceilings, ledges and blocks above the fight, then lands on the arena floor.
@@ -1492,14 +1545,48 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
             }
         }
 
+        // Landing before the void has faded: shatter now, then idle invisibly for the rest of the fade
+        // instead of dying, so the void above does not pop off.
+        public override bool OnTileCollide(Vector2 oldVelocity)
+        {
+            int fadeTicksLeft = DelayTicks + PortalFadeTicks - Timer;
+            if (fadeTicksLeft <= 0)
+            {
+                return true;
+            }
+
+            PlayShatter();
+            landed = true;
+            Projectile.velocity = Vector2.Zero;
+            Projectile.tileCollide = false;
+            Projectile.timeLeft = fadeTicksLeft;
+            return false;
+        }
+
         public override bool PreDraw(ref Color lightColor)
         {
-            if (Timer <= DelayTicks && DelayTicks > 0)
+            int ticksSinceRelease = Timer - DelayTicks;
+            if (DelayTicks > 0 && ticksSinceRelease < PortalFadeTicks && !PortalHidden)
             {
                 float progress = MathHelper.Clamp(Timer / (float)DelayTicks, 0f, 1f);
-                NitoVFX.DrawRainPortal(Projectile.Center, new Vector2(118f, 54f), progress, 0.92f);
+                float fade = 1f;
+                if (ticksSinceRelease > 0)
+                {
+                    fade = 1f - ticksSinceRelease / (float)PortalFadeTicks;
+                }
+                Vector2 voidCenter = portalCenter;
+                if (Timer <= 1)
+                {
+                    voidCenter = Projectile.Center;
+                }
+                NitoVFX.DrawRainPortal(voidCenter, new Vector2(118f, 54f), progress, PortalOpacity * fade);
             }
-            else
+
+            if (landed)
+            {
+                return false;
+            }
+            if (Timer > DelayTicks)
             {
                 Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitY);
                 NitoVFX.DrawSoulTrail(Projectile.Center - direction * 28f, direction.ToRotation(),
@@ -1509,6 +1596,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
         }
 
         public override void OnKill(int timeLeft)
+        {
+            // A landed spike already shattered when it hit the floor.
+            if (!landed)
+            {
+                PlayShatter();
+            }
+        }
+
+        void PlayShatter()
         {
             if (Main.dedServ)
             {
@@ -1625,7 +1721,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.GravelordNito
             return true;
         }
 
-        public const int MiasmaBuildupPerHit = 35;
+        public const int MiasmaBuildupPerHit = 25;
 
         // Runs on the hit player's machine; MiasmaBuildup.Apply reports the gain to the server, which owns the meter.
         public override void OnHitPlayer(Player target, Player.HurtInfo info)

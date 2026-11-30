@@ -47,6 +47,48 @@ namespace tsorcRevamp.NPCs
         const float MaxFallbackDescendSpeed = 3f;
 
         const float GroundFollowLerp = 0.25f;
+        const float PathVelocityLerp = 0.2f;       //path-follow: fraction of the gap to the desired velocity closed per tick
+
+        //-- Run-down: a player running away gets chased down, not escorted --
+        //The pursuit cap was 5.2 px/tick (up to ~8.6 only 40+ tiles out), so any run speed past ~6 simply outpaced it.
+        const float FleeSpeedThreshold = 1.5f;     //px/tick of the player's velocity straight away from the head = fleeing
+        const float RunDownOvertakeMargin = 2.5f;  //chase at the player's flee speed plus this, so it always gains
+        const float RunDownMaxSpeedMultiplier = 2.4f; //hard cap: base max speed x this (5.2 -> ~12.5 px/tick)
+        const float RunDownBiteMinTiles = 5f;      //the run-down bite fires from this far ...
+        const int RunDownBiteTriggerRoll = 3;      //... at a 1-in-3 roll per tick instead of 1-in-10, once AttackCooldown is up
+        const float RunDownPounceTiles = 18f;      //beyond this the run-down strike is a Pounce (longer, faster lunge) instead
+        const int LungeMaxLeadTicks = 18;          //lunges aim where a moving player will be, up to this many ticks ahead
+
+        ///<summary>How fast the player is moving straight away from the head (px/tick, negative = toward it).</summary>
+        static float PlayerFleeSpeed(NPC npc, Player player)
+        {
+            Vector2 awayFromHead = player.Center - npc.Center;
+            if (awayFromHead.LengthSquared() < 1f)
+            {
+                return 0f;
+            }
+
+            awayFromHead.Normalize();
+            float fleeSpeed = Vector2.Dot(player.velocity, awayFromHead);
+            return fleeSpeed;
+        }
+
+        ///<summary>Pursuit speed with the run-down rule applied: when the player is fleeing, at least their flee speed plus
+        ///RunDownOvertakeMargin, capped at maxSpeed x RunDownMaxSpeedMultiplier. Otherwise `normalSpeed` unchanged.</summary>
+        static float RunDownSpeed(NPC npc, Player player, float normalSpeed, float maxSpeed)
+        {
+            float fleeSpeed = PlayerFleeSpeed(npc, player);
+            if (fleeSpeed < FleeSpeedThreshold)
+            {
+                return normalSpeed;
+            }
+
+            float overtakeSpeed = fleeSpeed + RunDownOvertakeMargin;
+            float runDownCap = maxSpeed * RunDownMaxSpeedMultiplier;
+            float chaseSpeed = Math.Min(Math.Max(normalSpeed, overtakeSpeed), runDownCap);
+            return chaseSpeed;
+        }
+        const float PathClimbSpeedFactor = 0.75f;  //path-follow: climbing a wall/shaft runs at this fraction of pursuit speed
         const float ClimbRiseSpeed = 1.8f;
         const float WallClimbSpeed = 3.4f;   //px/tick it scales a sheer wall to reach a player on a ledge above
         const float FarSpeedBoostRangeTiles = 32f; //distance past kite range at which the speed boost maxes out
@@ -74,6 +116,21 @@ namespace tsorcRevamp.NPCs
         ///they are solved by SerpentChain.SolveLink, which holds a thickness-based comfort bend between neighbours instead.
         ///</summary>
         const float JointMaxTurnRadians = 0.05f;
+
+        //The head's TERRAIN footprint, smaller than its 50x64 hitbox: bottom-aligned (so ground-snap rests it on the
+        //floor exactly as before) and centred horizontally. 40 px tall fits a 3-tile (player-sized) tunnel with slack for
+        //the ground-snap's sub-tile float; 28 px wide fits a 2-tile shaft. The sprite overhang draws behind tiles.
+        //HeadClearanceRows is what the nav graph demands above a floor so it never routes through a gap this can't fit.
+        internal const int HeadTerrainWidth = 28;
+        internal const int HeadTerrainHeight = 40;
+        internal const int HeadClearanceRows = 3;
+
+        internal static Vector2 HeadTerrainBoxTopLeft(Vector2 npcPosition, int npcWidth, int npcHeight)
+        {
+            float boxLeft = npcPosition.X + (npcWidth - HeadTerrainWidth) * 0.5f;
+            float boxTop = npcPosition.Y + npcHeight - HeadTerrainHeight;
+            return new Vector2(boxLeft, boxTop);
+        }
 
         //-- Anti-stuck failsafe --
         //NEVER phases through terrain (a prior version, Unstick, did -- removed per feedback: the serpent must
@@ -135,6 +192,7 @@ namespace tsorcRevamp.NPCs
         const int ChargeMinDistanceTiles = 16;
         const int ChargeTriggerRoll = 40;
         const int ChargeContactDamage = 55;
+        const float ChargeMaxHeightDifferenceTiles = 4f; //only charge a player within this many tiles of the head's height
 
         //-- Idle ripple --
         const int RippleIdleCooldownTicks = 180;      // 3s, per design
@@ -204,14 +262,9 @@ namespace tsorcRevamp.NPCs
             //Flip sprite so it's always facing the right way (verbatim from AIWorm).
             if (npc.type == headType)
             {
-                if (npc.velocity.X < 0f || Math.Abs(npc.velocity.X) < 0.1f)
-                {
-                    npc.spriteDirection = 1;
-                }
-                else if (npc.velocity.X > 0f)
-                {
-                    npc.spriteDirection = -1;
-                }
+                //Mirror from the rotation (as AimHead does) so a branch that never calls AimHead can't leave the sprite
+                //mirrored against its own rotation. Velocity-based flipping here flickered whenever velocity.X crossed zero.
+                MirrorHeadToSnout(npc);
             }
             else
             {
@@ -483,15 +536,35 @@ namespace tsorcRevamp.NPCs
         //Terrain probe for body pieces: sized so a segment sinking into a floor or wall trips the probe before
         //the sprite visually clips into solid terrain.
         const int BodyProbeSize = 18;
-        static readonly Func<Vector2, bool> BodyTerrainProbe = IsBodyCenterInsideTerrain;
-        static readonly Func<int, int, bool> HeadSupportProbe = IsSolidTile;
 
+        //Anti-wiggle (see RunBodyFollow): a joint turn that reverses last tick's direction keeps only this fraction.
+        const float WiggleReversalDamping = 0.35f;
+        const float WiggleReversalMinRadians = 0.03f; //smaller reversals are just settling noise, left alone
+        static readonly Func<Vector2, bool> BodyTerrainProbe = IsBodyCenterInsideTerrain;
+        static readonly Func<int, int, bool> HeadSupportProbe = IsSerpentFloorTile;
+
+        //Same tile rule as the head (IsSerpentBlockingTile), so the body follows the head through thin grass instead of
+        //bending around it. Edges minus a hair so a probe resting on a tile boundary doesn't count the tile it touches.
         static bool IsBodyCenterInsideTerrain(Vector2 center)
         {
-            Vector2 probeTopLeft = center - new Vector2(BodyProbeSize / 2f, BodyProbeSize / 2f);
-            bool inside = Collision.SolidCollision(probeTopLeft, BodyProbeSize, BodyProbeSize);
+            float halfProbe = BodyProbeSize / 2f;
+            int leftColumn = (int)Math.Floor((center.X - halfProbe) / TileSize);
+            int rightColumn = (int)Math.Floor((center.X + halfProbe - 0.01f) / TileSize);
+            int topRow = (int)Math.Floor((center.Y - halfProbe) / TileSize);
+            int bottomRow = (int)Math.Floor((center.Y + halfProbe - 0.01f) / TileSize);
 
-            return inside;
+            for (int tileX = leftColumn; tileX <= rightColumn; tileX++)
+            {
+                for (int tileY = topRow; tileY <= bottomRow; tileY++)
+                {
+                    if (IsSerpentBlockingTile(tileX, tileY))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         ///<summary>
@@ -609,6 +682,31 @@ namespace tsorcRevamp.NPCs
                 npc.Center, npc.height, npc.width, npc.rotation - MathHelper.PiOver2,
                 (int)npc.ai[2], flexibility, curling, curlJointRadians, groundCenterY, BodyTerrainProbe, out newCenter, movementBudget);
 
+            //Anti-wiggle: a joint whose turn REVERSES direction from last tick (left, right, left...) is what reads as violent
+            //wiggling -- in tight terrain the solver's escape search can pick opposite sides on alternate ticks. Each reversal
+            //only gets WiggleReversalDamping of its turn, provided the damped spot is clear of terrain and within this tick's
+            //motion budget; steady turning (same sign as last tick) is untouched. localAI[3] holds last tick's applied turn.
+            float currentHeading = npc.rotation - MathHelper.PiOver2;
+            float solvedTurn = MathHelper.WrapAngle(newHeading - currentHeading);
+            float lastTurn = npc.localAI[3];
+            bool reversal = solvedTurn * lastTurn < 0f && Math.Abs(solvedTurn) > WiggleReversalMinRadians;
+            if (reversal)
+            {
+                float dampedHeading = currentHeading + solvedTurn * WiggleReversalDamping;
+                float linkLength = Vector2.Distance(ahead.Center, newCenter);
+                Vector2 dampedCenter = ahead.Center - SerpentChain.HeadingToDirection(dampedHeading) * linkLength;
+                bool dampedClear = !IsBodyCenterInsideTerrain(dampedCenter);
+                bool dampedWithinBudget = Vector2.Distance(dampedCenter, npc.Center) <= movementBudget + 0.5f;
+                if (dampedClear && dampedWithinBudget)
+                {
+                    newHeading = dampedHeading;
+                    newCenter = dampedCenter;
+                    solvedTurn *= WiggleReversalDamping;
+                }
+            }
+
+            npc.localAI[3] = solvedTurn;
+
             float targetRotation = newHeading + MathHelper.PiOver2;
 
             // At rest on a slope, suppress sub-pixel / sub-degree hunting between quantized tile heights and link angles.
@@ -633,8 +731,15 @@ namespace tsorcRevamp.NPCs
                     headData.DebugBodyMaxStepTick = Main.GameUpdateCount;
                 }
 
+                //The collapsed (usually invisible) tail spins freely while it's tucked into the piece ahead, so it's left
+                //out of the turn stat -- it was masking the visible body's numbers.
+                bool isTailPiece = (int)npc.ai[2] >= GreatSerpentHead.BodySegmentCount;
                 float actualTurn = Math.Abs(MathHelper.WrapAngle(targetRotation - npc.rotation));
-                headData.DebugBodyMaxTurn = Math.Max(headData.DebugBodyMaxTurn, actualTurn);
+                if (!isTailPiece && actualTurn > headData.DebugBodyMaxTurn)
+                {
+                    headData.DebugBodyMaxTurn = actualTurn;
+                    headData.DebugBodyMaxTurnIndex = (int)npc.ai[2];
+                }
             }
 
             npc.rotation = targetRotation;
@@ -647,12 +752,17 @@ namespace tsorcRevamp.NPCs
         ///walls), and locomotion also writes velocity from many branches, so this runs once after all of them: if the
         ///head's end-of-tick box would sit inside terrain, it is swept from where it started and slides along whichever
         ///axes are free. A head that already starts embedded is left alone so it can leave.
+        ///<para/>
+        ///Collision uses the head's terrain box (HeadTerrainWidth x HeadTerrainHeight, see HeadTerrainBoxTopLeft), not the
+        ///50x64 hitbox, and the serpent's own tile rule (IsSerpentBlockingTile), so it fits player-sized tunnels and
+        ///pushes through one-tile-thick grass.
         ///</summary>
         static void BlockHeadAtTerrain(NPC npc, Vector2 positionBefore)
         {
             Vector2 intendedEnd = npc.position + npc.velocity;
             Vector2 intendedMove = intendedEnd - positionBefore;
-            bool startedInside = Collision.SolidCollision(positionBefore, npc.width, npc.height);
+            Vector2 boxBefore = HeadTerrainBoxTopLeft(positionBefore, npc.width, npc.height);
+            bool startedInside = HeadTerrainBoxBlocked(boxBefore);
 
             if (!startedInside)
             {
@@ -661,12 +771,54 @@ namespace tsorcRevamp.NPCs
                     return;
                 }
 
-                // Always sweep TileCollision rather than only checking the endpoint so fast lunges cannot tunnel
-                // through thin walls or slopes.
-                Vector2 allowedMove = Collision.TileCollision(positionBefore, intendedMove, npc.width, npc.height, true, true);
-                if (Collision.SolidCollision(positionBefore + allowedMove, npc.width, npc.height))
+                // Sweep in sub-steps no longer than half a tile so fast lunges cannot tunnel through a wall. Each
+                // sub-step tries the full move, then X alone, then Y alone, so the head slides along whatever it hits.
+                const float SweepStepPixels = 8f;
+                int subSteps = (int)Math.Ceiling(intendedMove.Length() / SweepStepPixels);
+                Vector2 stepMove = intendedMove / subSteps;
+                Vector2 allowedMove = Vector2.Zero;
+                bool blockedX = false;
+                bool blockedY = false;
+
+                for (int step = 0; step < subSteps; step++)
                 {
-                    allowedMove = Vector2.Zero;
+                    Vector2 tryX = Vector2.Zero;
+                    Vector2 tryY = Vector2.Zero;
+
+                    if (!blockedX)
+                    {
+                        tryX = new Vector2(stepMove.X, 0f);
+                    }
+
+                    if (!blockedY)
+                    {
+                        tryY = new Vector2(0f, stepMove.Y);
+                    }
+
+                    Vector2 fullCandidate = boxBefore + allowedMove + tryX + tryY;
+                    if (!HeadTerrainBoxBlocked(fullCandidate))
+                    {
+                        allowedMove += tryX + tryY;
+                        continue;
+                    }
+
+                    Vector2 xCandidate = boxBefore + allowedMove + tryX;
+                    if (tryX != Vector2.Zero && !HeadTerrainBoxBlocked(xCandidate))
+                    {
+                        allowedMove += tryX;
+                        blockedY = true;
+                        continue;
+                    }
+
+                    Vector2 yCandidate = boxBefore + allowedMove + tryY;
+                    if (tryY != Vector2.Zero && !HeadTerrainBoxBlocked(yCandidate))
+                    {
+                        allowedMove += tryY;
+                        blockedX = true;
+                        continue;
+                    }
+
+                    break;
                 }
 
                 npc.position = positionBefore;
@@ -676,7 +828,8 @@ namespace tsorcRevamp.NPCs
 
             // Already overlapping solid terrain (e.g. a slope seam): allow any move that leaves solid tiles cleanly,
             // otherwise push out toward the nearest open space instead of letting a dash bury the head underground.
-            if (!Collision.SolidCollision(intendedEnd, npc.width, npc.height))
+            Vector2 boxIntendedEnd = HeadTerrainBoxTopLeft(intendedEnd, npc.width, npc.height);
+            if (!HeadTerrainBoxBlocked(boxIntendedEnd))
             {
                 return;
             }
@@ -686,7 +839,7 @@ namespace tsorcRevamp.NPCs
             for (int tilesUp = 1; tilesUp <= 8; tilesUp++)
             {
                 Vector2 candidate = positionBefore + new Vector2(0f, -tilesUp * TileSize);
-                if (!Collision.SolidCollision(candidate, npc.width, npc.height))
+                if (!HeadTerrainBoxBlocked(HeadTerrainBoxTopLeft(candidate, npc.width, npc.height)))
                 {
                     escapePos = candidate;
                     foundEscape = true;
@@ -699,7 +852,7 @@ namespace tsorcRevamp.NPCs
                 for (int tilesSide = 1; tilesSide <= 6 && !foundEscape; tilesSide++)
                 {
                     Vector2 rightCandidate = positionBefore + new Vector2(tilesSide * TileSize, 0f);
-                    if (!Collision.SolidCollision(rightCandidate, npc.width, npc.height))
+                    if (!HeadTerrainBoxBlocked(HeadTerrainBoxTopLeft(rightCandidate, npc.width, npc.height)))
                     {
                         escapePos = rightCandidate;
                         foundEscape = true;
@@ -707,7 +860,7 @@ namespace tsorcRevamp.NPCs
                     }
 
                     Vector2 leftCandidate = positionBefore + new Vector2(-tilesSide * TileSize, 0f);
-                    if (!Collision.SolidCollision(leftCandidate, npc.width, npc.height))
+                    if (!HeadTerrainBoxBlocked(HeadTerrainBoxTopLeft(leftCandidate, npc.width, npc.height)))
                     {
                         escapePos = leftCandidate;
                         foundEscape = true;
@@ -1005,9 +1158,10 @@ namespace tsorcRevamp.NPCs
         ///</summary>
         static void UpdateStuckDetector(NPC npc, GreatSerpentHead data, Player player)
         {
-            //Legitimately holding station: in kite range with a clear line to the player = not stuck, just waiting.
-            bool engaged = Math.Abs(player.Center.X - npc.Center.X) <= KiteRangeTiles * TileSize
-                && Math.Abs(player.Center.Y - npc.Center.Y) <= KiteRangeTiles * TileSize
+            //Legitimately holding station: a clear line to the player within bite range = not stuck, it can attack from
+            //here. (Was kite range, 9 tiles: holding at a wall 10-28 tiles out with LOS armed the 180-tick forced wander,
+            //during which it never attacks -- a chunk of the long gaps between attacks in the log.)
+            bool engaged = Vector2.Distance(player.Center, npc.Center) <= BiteRangeTiles * TileSize
                 && Collision.CanHit(npc.position, npc.width, npc.height, player.position, player.width, player.height);
 
             if (engaged || Vector2.Distance(npc.Center, data.StuckCheckPos) > StuckMoveThreshold)
@@ -1037,23 +1191,47 @@ namespace tsorcRevamp.NPCs
             data.LastAction = "wander";
             int feetTileY = (int)((npc.position.Y + npc.height) / TileSize);
             int centerTileX = (int)(npc.Center.X / TileSize);
-            int headTileY = (int)(npc.position.Y / TileSize);
-            bool hasHeadroom = !IsSolidTile(centerTileX, headTileY - 1) && !IsSolidTile(centerTileX, headTileY - 2);
+            int headTileY = (int)(HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height).Y / TileSize);
+            bool hasHeadroom = !IsSerpentBlockingTile(centerTileX, headTileY - 1) && !IsSerpentBlockingTile(centerTileX, headTileY - 2);
 
-            int obsNear = GetObstacleHeightAhead(centerTileX + data.WanderDir, feetTileY, MaxClimbHeightTiles + 2);
-            int obsFar = GetObstacleHeightAhead(centerTileX + data.WanderDir * SmallStepTiles, feetTileY, MaxClimbHeightTiles + 2);
-            int obstacleHeight = Math.Max(obsNear, obsFar);
-            int aheadGround = FindGroundSurfaceTileYSmoothed(centerTileX + data.WanderDir * 2, feetTileY - GroundSnapToleranceTiles, GroundSnapToleranceTiles * 3);
-
-            bool canClimb = obstacleHeight >= 1 && obstacleHeight <= MaxClimbHeightTiles && hasHeadroom && data.ClimbBudget > 0;
-            if ((obstacleHeight > 0 && !canClimb) || aheadGround < 0)
+            //Try the current direction, then the reverse. Turn around only if the reverse is actually open; boxed in
+            //on both sides (a pocket), hold still facing the same way. Flipping every tick there was the head's
+            //left-right mirror flicker in the log (face=+1/-1 alternating for 180 ticks).
+            bool canClimb = false;
+            bool boxedIn = true;
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                data.WanderDir = -data.WanderDir;
+                int tryDir = data.WanderDir;
+                if (attempt == 1)
+                {
+                    tryDir = -data.WanderDir;
+                }
+
+                int obsNear = GetObstacleHeightAhead(centerTileX + tryDir, feetTileY, MaxClimbHeightTiles + 2);
+                int obsFar = GetObstacleHeightAhead(centerTileX + tryDir * SmallStepTiles, feetTileY, MaxClimbHeightTiles + 2);
+                int obstacleHeight = Math.Max(obsNear, obsFar);
+                int aheadGround = FindGroundSurfaceTileYSmoothed(centerTileX + tryDir * 2, feetTileY - GroundSnapToleranceTiles, GroundSnapToleranceTiles * 3);
+
+                bool climbable = obstacleHeight >= 1 && obstacleHeight <= MaxClimbHeightTiles && hasHeadroom && data.ClimbBudget > 0;
+                bool blocked = (obstacleHeight > 0 && !climbable) || aheadGround < 0;
+                if (!blocked)
+                {
+                    data.WanderDir = tryDir;
+                    canClimb = climbable;
+                    boxedIn = false;
+                    break;
+                }
             }
 
             data.Facing = data.WanderDir;
             npc.direction = data.WanderDir;
-            npc.velocity.X = MathHelper.Lerp(npc.velocity.X, data.WanderDir * maxSpeed * WanderSpeedMul, 0.08f);
+            float wanderSpeedX = data.WanderDir * maxSpeed * WanderSpeedMul;
+            if (boxedIn)
+            {
+                wanderSpeedX = 0f;
+            }
+
+            npc.velocity.X = MathHelper.Lerp(npc.velocity.X, wanderSpeedX, 0.08f);
 
             if (canClimb)
             {
@@ -1450,8 +1628,18 @@ namespace tsorcRevamp.NPCs
                 npc.direction = player.Center.X >= npc.Center.X ? 1 : -1;
             }
             SnapHeadToGround(npc, GroundFollowLerp);
-            //Face the player horizontally, level (not rotation 0, which points the head straight up).
-            AimHead(npc, player.Center.X - npc.Center.X, 0f);
+
+            //Face the player horizontally, level, with the same deadzone as npc.direction above: a player standing near
+            //the head's X (common while the tail is up) otherwise flips the look target every few frames, and each flip
+            //sends the head into an over-the-top turn-around.
+            float lookX = -npc.spriteDirection;
+            float playerDx = player.Center.X - npc.Center.X;
+            if (Math.Abs(playerDx) > DirDeadzoneTiles * TileSize)
+            {
+                lookX = playerDx;
+            }
+
+            AimHead(npc, lookX, 0f);
         }
 
         static void RunGroundMovement(NPC npc, GreatSerpentHead data, Player player, float maxSpeed)
@@ -1470,10 +1658,10 @@ namespace tsorcRevamp.NPCs
                 horizontalLerp = 0.16f;
             }
 
-            //SmartSerpent4AI plan layer: when the player isn't directly engageable (no LOS, or a different
-            //room/floor), an A* plan over the span graph picks the next waypoint and the reactive logic below
-            //steers at THAT instead of the raw player position. With no plan this whole method behaves exactly
-            //as it did before planning existed (steerTarget == player.Center). See NPCs/SmartSerpent4AI.cs.
+            //SmartSerpent4AI plan layer: unless the player is close and in sight, an A* path over head cells gives a
+            //waypoint and the path-follow branch below steers the head straight at it (the obstacle/climb reflexes are
+            //skipped -- the path already went round them). With no plan, steerTarget == player.Center and the reactive
+            //close-quarters logic runs as before. See NPCs/SmartSerpent4AI.cs.
             bool hasPlanStep = SmartSerpent4AI.UpdateAndSteer(npc, data, player, out Vector2 steerTarget, out SmartSerpent4AI.StepKind stepKind);
             if (!hasPlanStep)
             {
@@ -1546,7 +1734,8 @@ namespace tsorcRevamp.NPCs
                 //Closing distance: scales up to activeFarBoostMax extra speed (much stronger below 50% HP).
                 float extraTiles = MathHelper.Clamp(absTargetDx / TileSize - activeKiteRange, 0f, FarSpeedBoostRangeTiles);
                 float boost = 1f + (extraTiles / FarSpeedBoostRangeTiles) * activeFarBoostMax;
-                desiredX = data.Facing * effectiveMaxSpeed * boost;
+                float closingSpeed = RunDownSpeed(npc, player, effectiveMaxSpeed * boost, maxSpeed);
+                desiredX = data.Facing * closingSpeed;
             }
 
             int moveDir = data.Facing;
@@ -1555,12 +1744,14 @@ namespace tsorcRevamp.NPCs
                 moveDir = Math.Sign(desiredX);
             }
 
+            //Tile columns/rows of the head's terrain box (the footprint BlockHeadAtTerrain collides with), not the hitbox.
+            Vector2 terrainBox = HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height);
             int feetTileY = (int)((npc.position.Y + npc.height) / TileSize);
             int centerTileX = (int)(npc.Center.X / TileSize);
-            int leftTileX = (int)((npc.position.X + 1f) / TileSize);
-            int rightTileX = (int)((npc.position.X + npc.width - 1f) / TileSize);
+            int leftTileX = (int)((terrainBox.X + 1f) / TileSize);
+            int rightTileX = (int)((terrainBox.X + HeadTerrainWidth - 1f) / TileSize);
             int leadTileX = moveDir > 0 ? rightTileX : leftTileX;
-            int headTileY = (int)(npc.position.Y / TileSize);
+            int headTileY = (int)(terrainBox.Y / TileSize);
 
             //Obstacle handling only matters when actually advancing. Check both 1 and 2 tiles ahead so a 50px-wide
             //head never hits a 1-2 tile step undetected.
@@ -1582,15 +1773,14 @@ namespace tsorcRevamp.NPCs
                 //Overhang lip check: after backing out from under a lip, the column directly ahead of the head's
                 //leading edge has air at feetTileY but solid tiles up near headTileY. Detect that lip when we are
                 //climbing toward a higher target so SnapHeadToGround does not pull us back down underneath it.
-                bool aimingHigher = (hasPlanStep && (stepKind == SmartSerpent4AI.StepKind.Climb || stepKind == SmartSerpent4AI.StepKind.WallScale))
-                    || steerTarget.Y < npc.Center.Y - 2 * TileSize;
+                bool aimingHigher = steerTarget.Y < npc.Center.Y - 2 * TileSize;
                 if (obstacleHeight == 0 && aimingHigher)
                 {
                     int aheadColumn = leadTileX + moveDir;
                     int lipRow = -1;
                     for (int row = feetTileY - 1; row >= headTileY - 1; row--)
                     {
-                        if (IsSolidTile(aheadColumn, row))
+                        if (IsSerpentBlockingTile(aheadColumn, row))
                         {
                             lipRow = row;
                             break;
@@ -1601,7 +1791,7 @@ namespace tsorcRevamp.NPCs
                     {
                         int topSolidRow = lipRow;
                         int minScanRow = feetTileY - (MaxClimbHeightTiles + 2);
-                        while (topSolidRow - 1 >= minScanRow && IsSolidTile(aheadColumn, topSolidRow - 1))
+                        while (topSolidRow - 1 >= minScanRow && IsSerpentBlockingTile(aheadColumn, topSolidRow - 1))
                         {
                             topSolidRow--;
                         }
@@ -1616,7 +1806,7 @@ namespace tsorcRevamp.NPCs
             bool ceilingBlocked = false;
             for (int tileX = leftTileX; tileX <= rightTileX; tileX++)
             {
-                if (IsSolidTile(tileX, headTileY - 1))
+                if (IsSerpentBlockingTile(tileX, headTileY - 1))
                 {
                     ceilingBlocked = true;
                     break;
@@ -1636,7 +1826,7 @@ namespace tsorcRevamp.NPCs
                     bool backBlocked = false;
                     for (int row = headTileY; row < feetTileY; row++)
                     {
-                        if (IsSolidTile(trailEdgeX, row))
+                        if (IsSerpentBlockingTile(trailEdgeX, row))
                         {
                             backBlocked = true;
                             break;
@@ -1651,7 +1841,7 @@ namespace tsorcRevamp.NPCs
                     bool shiftedCeilingClear = true;
                     for (int tileX = leftTileX + backDir * shift; tileX <= rightTileX + backDir * shift; tileX++)
                     {
-                        if (IsSolidTile(tileX, headTileY - 1))
+                        if (IsSerpentBlockingTile(tileX, headTileY - 1))
                         {
                             shiftedCeilingClear = false;
                             break;
@@ -1667,10 +1857,45 @@ namespace tsorcRevamp.NPCs
             }
 
             bool hasHeadroom = !ceilingBlocked;
-            bool lipOverHead = desiredX != 0f && IsSolidTile(leadTileX + moveDir, headTileY - 1);
+            bool lipOverHead = desiredX != 0f && IsSerpentBlockingTile(leadTileX + moveDir, headTileY - 1);
             bool isSmallStep = desiredX != 0f && obstacleHeight >= 1 && obstacleHeight <= SmallStepTiles && hasHeadroom;
 
-            if (isSmallStep)
+            if (hasPlanStep)
+            {
+                //Path-follow: steer the head straight at the planner's lookahead waypoint in 2D. Every path cell fits the
+                //head box and is wall/floor-supported (it clings), so there's no ground-snap or climb reflex here -- those
+                //snagged on every lump. Speed matches the far pursuit boost; a climb runs at PathClimbSpeedFactor of it.
+                float playerDistanceTiles = Vector2.Distance(player.Center, npc.Center) / TileSize;
+                float extraTiles = MathHelper.Clamp(playerDistanceTiles - activeKiteRange, 0f, FarSpeedBoostRangeTiles);
+                float farBoost = 1f + (extraTiles / FarSpeedBoostRangeTiles) * activeFarBoostMax;
+                float pathSpeed = RunDownSpeed(npc, player, effectiveMaxSpeed * farBoost, maxSpeed);
+                if (stepKind == SmartSerpent4AI.StepKind.Climb)
+                {
+                    pathSpeed *= PathClimbSpeedFactor;
+                }
+
+                Vector2 toWaypoint = steerTarget - npc.Center;
+                float waypointDistance = toWaypoint.Length();
+                Vector2 desiredVelocity = Vector2.Zero;
+                if (waypointDistance > 1f)
+                {
+                    float approachSpeed = Math.Min(pathSpeed, waypointDistance);
+                    desiredVelocity = toWaypoint / waypointDistance * approachSpeed;
+                }
+
+                npc.velocity = Vector2.Lerp(npc.velocity, desiredVelocity, PathVelocityLerp);
+
+                //Face the way it is actually travelling (the waypoint can be only a few tiles off, inside the deadzone).
+                if (Math.Abs(npc.velocity.X) > 1f)
+                {
+                    data.Facing = Math.Sign(npc.velocity.X);
+                    npc.direction = data.Facing;
+                }
+
+                data.ClimbBudget = ClimbBudgetTicks;
+                data.LastAction = "path-" + stepKind.ToString().ToLowerInvariant();
+            }
+            else if (isSmallStep)
             {
                 //Step smoothly up over 1-2 tile steps so BlockHeadAtTerrain never wedges horizontal motion.
                 npc.velocity.X = MathHelper.Lerp(npc.velocity.X, desiredX, horizontalLerp);
@@ -1715,7 +1940,7 @@ namespace tsorcRevamp.NPCs
 
                 npc.velocity.X = MathHelper.Lerp(npc.velocity.X, wallDesiredX, 0.12f);
                 npc.velocity.Y = -WallClimbSpeed;
-                bool wallStillAtHead = IsSolidTile(leadTileX + moveDir, headTileY) || IsSolidTile(leadTileX + moveDir, headTileY + 1);
+                bool wallStillAtHead = IsSerpentBlockingTile(leadTileX + moveDir, headTileY) || IsSerpentBlockingTile(leadTileX + moveDir, headTileY + 1);
                 if (!wallStillAtHead && !lipOverHead)
                 {
                     npc.velocity.X = moveDir * effectiveMaxSpeed; //cleared the lip -> move onto the ledge
@@ -1731,15 +1956,6 @@ namespace tsorcRevamp.NPCs
                 SnapHeadToGround(npc, GroundFollowLerp);
                 data.LastAction = hasHeadroom ? "blocked-tall" : "blocked-ceiling";
             }
-            else if (hasPlanStep && stepKind == SmartSerpent4AI.StepKind.SpanGap)
-            {
-                //SpanGap: bridge the gap with the body -- advance LEVEL toward the far span instead of
-                //ground-snapping.
-                npc.velocity.X = MathHelper.Lerp(npc.velocity.X, desiredX, horizontalLerp);
-                npc.velocity.Y = MathHelper.Clamp((steerTarget.Y - npc.Center.Y) * 0.08f, -2f, 2f);
-                data.ClimbBudget = ClimbBudgetTicks;
-                data.LastAction = "spangap";
-            }
             else
             {
                 npc.velocity.X = MathHelper.Lerp(npc.velocity.X, desiredX, horizontalLerp);
@@ -1749,10 +1965,6 @@ namespace tsorcRevamp.NPCs
                 if (desiredX == 0f)
                 {
                     data.LastAction = data.CrossingOver ? "cross" : "kite";
-                }
-                else if (hasPlanStep)
-                {
-                    data.LastAction = "plan-" + stepKind.ToString().ToLowerInvariant();
                 }
                 else
                 {
@@ -1801,8 +2013,12 @@ namespace tsorcRevamp.NPCs
             float playerAbsDx = Math.Abs(player.Center.X - npc.Center.X);
             int activeChargeRoll = isLowHealth ? ChargeTriggerRoll / 2 : ChargeTriggerRoll;
 
-            //Charge: from medium-far range when not mid-plan or crossing over.
-            if (!hasPlanStep && !data.CrossingOver && data.ChargeCooldown <= 0
+            //Charge: from medium-far range when not mid-plan or crossing over. It's a flat horizontal ram, so only when the
+            //player is roughly level and in sight -- a player up on a ledge got rammed into the cliff below them for the
+            //whole 70-tick dash (log: charge frozen against the wall, x unchanged).
+            bool chargeLaneOpen = Math.Abs(player.Center.Y - npc.Center.Y) <= ChargeMaxHeightDifferenceTiles * TileSize
+                && Collision.CanHit(npc.position, npc.width, npc.height, player.position, player.width, player.height);
+            if (!hasPlanStep && !data.CrossingOver && data.ChargeCooldown <= 0 && chargeLaneOpen
                 && distanceToPlayer >= ChargeMinDistanceTiles * TileSize && Main.rand.NextBool(activeChargeRoll)
                 && Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -1814,8 +2030,10 @@ namespace tsorcRevamp.NPCs
 
             //Tail attack: uses 50% of the body to curve toward the player so the tail can get in range.
             int activeTailRoll = isLowHealth ? Math.Max(8, TailStabTriggerRoll / 2) : TailStabTriggerRoll;
+            //Gated on AttackCooldown too: it used to ignore it and fire ~25 ticks after every head attack, which made it
+            //37% of all attack starts and chained long tail sequences straight onto other attacks.
             if (data.TailStab == GreatSerpentHead.TailStabState.None && data.Attack == GreatSerpentHead.AttackState.None
-                && data.TailStabCooldown <= 0 && Main.rand.NextBool(activeTailRoll)
+                && data.TailStabCooldown <= 0 && data.AttackCooldown <= 0 && Main.rand.NextBool(activeTailRoll)
                 && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 NPC anchorSeg = FindTailAnchor(npc);
@@ -1888,20 +2106,60 @@ namespace tsorcRevamp.NPCs
         static void AimHead(NPC npc, float lookX, float lookY)
         {
             int face = Math.Abs(lookX) > 0.05f ? (lookX >= 0f ? 1 : -1) : (npc.spriteDirection == 1 ? -1 : 1);
-            npc.spriteDirection = -face; //worm-head convention: facing right -> spriteDirection -1
             float xMag = Math.Max(Math.Abs(lookX), 1f);
             float maxRise = xMag * (float)Math.Tan(MaxHeadTilt);
             float cy = MathHelper.Clamp(lookY, -maxRise, maxRise);
             Vector2 heading = new Vector2(face * xMag, cy);
-            npc.rotation = RotateTowardsAngle(npc.rotation, heading.ToRotation() + 1.57f, JointMaxTurnRadians);
+            float targetRotation = heading.ToRotation() + 1.57f;
+
+            //Turning around: swing the snout UP over the top (rotation 0 = pointing straight up), never the shortest way,
+            //which for a level head is a coin flip and half the time sweeps it down through the ground. forwardX is the
+            //snout's current horizontal direction (HeadForward.X = sin(rotation)).
+            float forwardX = (float)Math.Sin(npc.rotation);
+            bool turningAround = forwardX * face < 0f;
+            if (turningAround)
+            {
+                float overTheTopStep = JointMaxTurnRadians;
+                if (forwardX > 0f)
+                {
+                    overTheTopStep = -JointMaxTurnRadians; //facing right: decreasing rotation lifts the snout toward up
+                }
+
+                npc.rotation += overTheTopStep;
+            }
+            else
+            {
+                npc.rotation = RotateTowardsAngle(npc.rotation, targetRotation, JointMaxTurnRadians);
+            }
+
+            //Mirror from where the snout actually points, not the requested facing, so the flip lands at the top of
+            //the swing (head vertical, flip invisible) instead of snapping the sprite the instant facing changes.
+            MirrorHeadToSnout(npc);
+        }
+
+        ///<summary>Sets the head's spriteDirection from where its snout points (HeadForward.X = sin(rotation)).
+        ///Worm-head convention: snout pointing right -> spriteDirection -1. Exactly vertical keeps the current mirror.</summary>
+        static void MirrorHeadToSnout(NPC npc)
+        {
+            float snoutX = (float)Math.Sin(npc.rotation);
+            if (snoutX > 0.001f)
+            {
+                npc.spriteDirection = -1;
+            }
+            else if (snoutX < -0.001f)
+            {
+                npc.spriteDirection = 1;
+            }
         }
 
         //Support the complete collision footprint, not only its center. Otherwise clearing a step
         //switches to the lower floor too early and alternates climb-up with a downward correction.
+        //Columns come from the head's terrain box (HeadTerrainWidth), the same footprint BlockHeadAtTerrain collides with.
         static void SnapHeadToGround(NPC npc, float lerp)
         {
-            int leftColumn = (int)((npc.position.X + 1f) / TileSize);
-            int rightColumn = (int)((npc.position.X + npc.width - 1f) / TileSize);
+            Vector2 terrainBox = HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height);
+            int leftColumn = (int)((terrainBox.X + 1f) / TileSize);
+            int rightColumn = (int)((terrainBox.X + HeadTerrainWidth - 1f) / TileSize);
             int feetRow = (int)((npc.position.Y + npc.height) / TileSize);
             int startRow = feetRow - GroundSnapToleranceTiles;
             int searchRows = FarGroundSearchTiles + GroundSnapToleranceTiles;
@@ -2012,13 +2270,17 @@ namespace tsorcRevamp.NPCs
         //The head holds on the ground (HoldGround) while the rear 50% of the body (24 body segments + tail)
         //curves from the grounded anchor to the driven tail tip. Coil -> Aim -> Stab -> (Recover -> Aim)* -> Retract.
 
-        const int TailStabCoilTicks = 120;     //slow rise into one stable arch
-        const int TailStabAimTicks = 66;       //36 ticks tracking/perching, then 30 ticks locked & vibrating before launch
+        //Pacing: a full 3-sting combo used to hold the head still for ~690 ticks (11.5s) around 3 x 18-tick strikes; now ~464.
+        const int TailStabCoilTicks = 80;      //rise into one stable arch (was 120)
+        const int TailStabAimTicks = 66;       //first sting: 36 ticks tracking/perching, then 30 ticks locked & vibrating before launch
+        const int TailStabFollowUpAimTicks = 48; //later stings: 18 ticks tracking + the same 30-tick lock (the tail is already up)
         const int TailStabLockTicks = 30;
         const int TailStabStabTicks = 18;      //fast, decisive thrust through the target
         const int TailStabLiveTicks = 15;      //three harmless acceleration ticks, then the blade's arrival
-        const int TailStabRecoverTicks = 66;   //unhurried return to the perch between stings
-        const int TailStabRetractTicks = 120;  //lower back to the original tail position
+        const int TailStabRecoverTicks = 36;   //return to the perch between stings (was 66)
+        const int TailStabRetractTicks = 60;   //lower back to the original tail position (was 120)
+        const float TailStabRetractLerp = 0.09f; //faster tip lerp while lowering so the shorter retract still lands (~99.6% in 60t)
+        const int TailStabEndAttackGapTicks = 30; //after the tail lowers, the next head attack may follow this soon (+0-20 random)
         const int TailStabMaxCombo = 3;
         const int TailStabCooldownTicks = 240;
         const int TailStabTriggerRoll = 25;
@@ -2086,21 +2348,16 @@ namespace tsorcRevamp.NPCs
             }
 
             data.TailStab = GreatSerpentHead.TailStabState.Coiling;
-            if (singleFeint)
+            if (singleFeint || data.TailStabMode == GreatSerpentHead.TailStabKind.TailWhip)
             {
-                data.TailStabTimer = TailFeintCoilTicks;
-                data.TailStabCombo = TailStabMaxCombo - 1;
-            }
-            else if (data.TailStabMode == GreatSerpentHead.TailStabKind.TailWhip)
-            {
-                data.TailStabTimer = TailWhipCoilTicks;
-                data.TailStabCombo = TailStabMaxCombo - 1; //TailWhip is a single wide sweeping lash, not a 3x poke
+                data.TailStabCombo = TailStabMaxCombo - 1; //Feint follow-up and TailWhip are single strikes, not a 3x poke
             }
             else
             {
-                data.TailStabTimer = TailStabCoilTicks;
                 data.TailStabCombo = 0;
             }
+
+            data.TailStabTimer = TailStabCoilDuration(data);
 
             data.TailStabDamaging = false;
             data.RippleTimer = 0;
@@ -2111,6 +2368,25 @@ namespace tsorcRevamp.NPCs
             Vector2 perch = TailStabPerch(npc, data, player);
             data.TailStabPerchOffset = perch - data.TailStabAnchor;
             npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+        }
+
+        ///<summary>How long this tail attack's Coiling phase lasts: TailWhip and the single Feint follow-up (both start at
+        ///the last combo index) coil faster than the full stab. The arch-raise envelope in PoseTailStabArc divides by this
+        ///same number; dividing by the full 120-tick coil instead made those shorter coils start with the arch already
+        ///33% (whip) / 70% (feint) raised, a visible pop.</summary>
+        static int TailStabCoilDuration(GreatSerpentHead data)
+        {
+            if (data.TailStabMode == GreatSerpentHead.TailStabKind.TailWhip)
+            {
+                return TailWhipCoilTicks;
+            }
+
+            if (data.TailStabCombo == TailStabMaxCombo - 1)
+            {
+                return TailFeintCoilTicks;
+            }
+
+            return TailStabCoilTicks;
         }
 
         ///<summary>True if there's `tiles` of open (non-solid) space straight above the head -- room for the C.</summary>
@@ -2180,8 +2456,17 @@ namespace tsorcRevamp.NPCs
             float distanceToPlayer = Vector2.Distance(anchor, player.Center);
             if (authoritative && cancellable && distanceToPlayer > (TailStabReachTiles + 1f) * TileSize)
             {
+                //Cancelled mid-coil, the arch is only partly raised: start the lower from that same height (the retract
+                //envelope is remaining/RetractTicks) instead of snapping it to full height and lowering from there.
+                int retractTicks = TailStabRetractTicks;
+                if (data.TailStab == GreatSerpentHead.TailStabState.Coiling)
+                {
+                    float raiseProgress = 1f - data.TailStabTimer / (float)TailStabCoilDuration(data);
+                    retractTicks = Math.Max(1, (int)Math.Ceiling(TailStabRetractTicks * raiseProgress));
+                }
+
                 data.TailStab = GreatSerpentHead.TailStabState.Retracting;
-                data.TailStabTimer = TailStabRetractTicks;
+                data.TailStabTimer = retractTicks;
             }
 
             switch (data.TailStab)
@@ -2396,7 +2681,7 @@ namespace tsorcRevamp.NPCs
                         if (data.TailStabCombo < TailStabMaxCombo)
                         {
                             data.TailStab = GreatSerpentHead.TailStabState.Aiming;
-                            data.TailStabTimer = TailStabAimTicks;
+                            data.TailStabTimer = TailStabFollowUpAimTicks;
                             if (authoritative)
                             {
                                 data.TailStabTarget = player.Center;
@@ -2415,6 +2700,7 @@ namespace tsorcRevamp.NPCs
                 case GreatSerpentHead.TailStabState.Retracting:
                 {
                     tipTarget = anchor + data.TailStabRestOffset;
+                    tipLerp = TailStabRetractLerp;
                     if (data.TailStabTimer <= 0)
                     {
                         data.TailStab = GreatSerpentHead.TailStabState.None;
@@ -2422,6 +2708,13 @@ namespace tsorcRevamp.NPCs
                         if (npc.life <= npc.lifeMax / 2)
                         {
                             data.TailStabCooldown = (int)(TailStabCooldownTicks * 0.65f);
+                        }
+
+                        //The tail stab shares the head attacks' cooldown (it can't start while AttackCooldown runs), so
+                        //set a short one here: the next head attack follows promptly instead of after a full gap.
+                        if (authoritative)
+                        {
+                            data.AttackCooldown = TailStabEndAttackGapTicks + Main.rand.Next(21);
                         }
                     }
 
@@ -2529,7 +2822,7 @@ namespace tsorcRevamp.NPCs
             float archEnvelope = 1f;
             if (data.TailStab == GreatSerpentHead.TailStabState.Coiling)
             {
-                float raiseProgress = 1f - data.TailStabTimer / (float)TailStabCoilTicks;
+                float raiseProgress = 1f - data.TailStabTimer / (float)TailStabCoilDuration(data);
                 archEnvelope = MathHelper.SmoothStep(0f, 1f, raiseProgress);
             }
             else if (data.TailStab == GreatSerpentHead.TailStabState.Retracting)
@@ -2708,6 +3001,27 @@ namespace tsorcRevamp.NPCs
                 data.ChargeTimer--;
                 npc.damage = ChargeContactDamage; //the charge is a telegraphed ram -> contact hurts during the dash
                 SnapHeadToGround(npc, GroundFollowLerp);
+
+                //End the dash at a wall instead of grinding the face into it for the rest of the timer. A step of up to
+                //SmallStepTiles in the lane is fine (ground-snap rides it); anything taller blocks every lifted try.
+                Vector2 boxTopLeft = HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height);
+                Vector2 dashStep = new Vector2(npc.velocity.X, 0f);
+                bool laneBlocked = true;
+                for (int liftTiles = 0; liftTiles <= SmallStepTiles; liftTiles++)
+                {
+                    Vector2 liftedStep = dashStep - new Vector2(0f, liftTiles * TileSize);
+                    if (!HeadTerrainBoxBlocked(boxTopLeft + liftedStep))
+                    {
+                        laneBlocked = false;
+                        break;
+                    }
+                }
+
+                if (laneBlocked)
+                {
+                    data.ChargeTimer = 0;
+                    npc.velocity.X *= 0.2f;
+                }
             }
 
             npc.direction = data.ChargeDirection.X >= 0 ? 1 : -1;
@@ -2861,6 +3175,12 @@ namespace tsorcRevamp.NPCs
         const int MortarMinRangeTiles = 14;
         const int MortarShellCount = 6;
         const int MortarShellInterval = 7;
+        //Ceiling awareness: each shell tries its full high arc, then lower apexes (launch vy, px/tick) until one clears the
+        //terrain (LobPathClear); with none clear -- a low cave roof -- it fires a direct shot at the player instead.
+        static readonly float[] MortarFallbackLaunchVy = { -11f, -9.5f, -8f, -6.5f };
+        const float MortarMaxLaunchVx = 14f;
+        const float MortarDirectSpreadDeg = 7f;    //direct shots alternate +-this so six aren't one stacked line
+        const int MortarLobRoomTiles = 9;          //open tiles above the head needed to rear up for a lob (pose only)
 
         //Feint Lunge -> single fast Tail Stab (below 50% HP): stops ~5 tiles short of player before whipping the tail.
         const int FeintTelegraphTicks = 50;
@@ -2896,8 +3216,12 @@ namespace tsorcRevamp.NPCs
         const float AcidPoolGroundOffset = 6f;
 
 
-        const int AttackCooldownBaseTicks = 75;
-        const int LowHealthAttackCooldownBaseTicks = 45;
+        //Gap after an attack's recovery before the next can start (+ the random spread in EndAttack, + the trigger roll).
+        //Was 75 (+0-44) / 45 (+0-29): on top of 42-60 tick recoveries that read as dead air between attacks.
+        const int AttackCooldownBaseTicks = 50;
+        const int AttackCooldownSpreadTicks = 35;
+        const int LowHealthAttackCooldownBaseTicks = 30;
+        const int LowHealthAttackCooldownSpreadTicks = 25;
         const int AttackTriggerRoll = 10;
         const int LowHealthAttackTriggerRoll = 6;
         const int BiteRangeTiles = 28;
@@ -2995,6 +3319,13 @@ namespace tsorcRevamp.NPCs
                 triggerRoll = LowHealthAttackTriggerRoll;
             }
 
+            //A fleeing player gets a fast follow-up roll; the strike itself is forced to a bite/pounce below.
+            bool playerFleeing = PlayerFleeSpeed(npc, player) >= FleeSpeedThreshold;
+            if (playerFleeing)
+            {
+                triggerRoll = Math.Min(triggerRoll, RunDownBiteTriggerRoll);
+            }
+
             if (data.AttackCooldown > 0 || !Main.rand.NextBool(triggerRoll))
             {
                 return;
@@ -3057,31 +3388,48 @@ namespace tsorcRevamp.NPCs
                 hasTailReach = Vector2.Distance(anchorSeg.Center, player.Center) <= TailStabReachTiles * TileSize;
             }
 
-            bool drewCard = data.AttackBag.TryDraw(card =>
+            //Run-down strike: a player running away inside bite range gets a bite (or, far out, a pounce) straight away,
+            //skipping the bag so the chase ends in the head reaching them rather than a breath or mortar from behind.
+            GreatSerpentHead.SerpentAttackCard chosenCard;
+            bool drewCard;
+            bool runDownStrike = playerFleeing && distTiles >= RunDownBiteMinTiles && distTiles <= BiteRangeTiles;
+            if (runDownStrike)
             {
-                switch (card)
+                chosenCard = GreatSerpentHead.SerpentAttackCard.Bite;
+                if (distTiles > RunDownPounceTiles)
                 {
-                    case GreatSerpentHead.SerpentAttackCard.Bite:
-                        return distTiles <= BiteRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.Pounce:
-                        return distTiles <= FarAttackRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.Breath:
-                        return distTiles <= FarAttackRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.Spit:
-                        return distTiles <= FarAttackRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.Mortar:
-                        return distTiles >= MortarMinRangeTiles && distTiles <= FarAttackRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.CoilBurst:
-                        return below75Hp && distTiles <= CoilRangeTiles;
-                    case GreatSerpentHead.SerpentAttackCard.FeintLunge:
-                        return isLowHealth && distTiles <= BiteRangeTiles && distTiles >= 6f
-                            && data.TailStabCooldown <= 0 && hasTailReach;
-                    case GreatSerpentHead.SerpentAttackCard.Fissure:
-                        return tsorcRevampWorld.SuperHardMode && distTiles <= FissureRangeTiles;
-                    default:
-                        return false;
+                    chosenCard = GreatSerpentHead.SerpentAttackCard.Pounce;
                 }
-            }, out GreatSerpentHead.SerpentAttackCard chosenCard);
+                drewCard = true;
+            }
+            else
+            {
+                drewCard = data.AttackBag.TryDraw(card =>
+                {
+                    switch (card)
+                    {
+                        case GreatSerpentHead.SerpentAttackCard.Bite:
+                            return distTiles <= BiteRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.Pounce:
+                            return distTiles <= FarAttackRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.Breath:
+                            return distTiles <= FarAttackRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.Spit:
+                            return distTiles <= FarAttackRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.Mortar:
+                            return distTiles >= MortarMinRangeTiles && distTiles <= FarAttackRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.CoilBurst:
+                            return below75Hp && distTiles <= CoilRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.FeintLunge:
+                            return isLowHealth && distTiles <= BiteRangeTiles && distTiles >= 6f
+                                && data.TailStabCooldown <= 0 && hasTailReach;
+                        case GreatSerpentHead.SerpentAttackCard.Fissure:
+                            return tsorcRevampWorld.SuperHardMode && distTiles <= FissureRangeTiles;
+                        default:
+                            return false;
+                    }
+                }, out chosenCard);
+            }
 
             if (!drewCard)
             {
@@ -3225,13 +3573,8 @@ namespace tsorcRevamp.NPCs
                 case GreatSerpentHead.AttackState.BiteLunge:
                 {
                     SetCommittedPoise(poise);
-                    Vector2 desiredLunge = data.LungeVelocity * (IsInWater(npc) ? WaterLungeMultiplier : 1f);
-                    Vector2 allowedLunge = Collision.TileCollision(npc.position, desiredLunge, npc.width, npc.height, true, true);
-                    bool hitTerrain = Vector2.DistanceSquared(allowedLunge, desiredLunge) > 1f
-                        || Collision.SolidCollision(npc.position + allowedLunge, npc.width, npc.height);
-                    npc.velocity = allowedLunge;
+                    bool hitTerrain = AdvanceLunge(npc, data);
                     npc.damage = BiteContactDamage; //head contact damage is ON only during the lunge
-                    AimHead(npc, desiredLunge.X, desiredLunge.Y);
                     if (hitTerrain || data.AttackTimer <= 0)
                     {
                         npc.velocity *= 0.25f;
@@ -3287,13 +3630,8 @@ namespace tsorcRevamp.NPCs
                 case GreatSerpentHead.AttackState.PounceLunge:
                 {
                     SetCommittedPoise(poise);
-                    Vector2 desiredLunge = data.LungeVelocity * (IsInWater(npc) ? WaterLungeMultiplier : 1f);
-                    Vector2 allowedLunge = Collision.TileCollision(npc.position, desiredLunge, npc.width, npc.height, true, true);
-                    bool hitTerrain = Vector2.DistanceSquared(allowedLunge, desiredLunge) > 1f
-                        || Collision.SolidCollision(npc.position + allowedLunge, npc.width, npc.height);
-                    npc.velocity = allowedLunge;
+                    bool hitTerrain = AdvanceLunge(npc, data);
                     npc.damage = PounceContactDamage; //ON every tick of the lunge (baseline is reset to 0 each tick)
-                    AimHead(npc, desiredLunge.X, desiredLunge.Y);
                     SpawnMouthVenomDust(npc);
                     if (hitTerrain || data.AttackTimer <= 0)
                     {
@@ -3611,7 +3949,16 @@ namespace tsorcRevamp.NPCs
                     SetTelegraphPoise(poise, data.AttackTimer);
                     HoldArch(npc, data, player, MortarArchPixels);
                     int facingDir = player.Center.X >= npc.Center.X ? 1 : -1;
-                    AimHead(npc, facingDir, -2.5f);
+
+                    //Rear up to lob when there's sky above; under a low roof the shells go direct, so aim the head at the player.
+                    if (HasOverheadClearance(npc, MortarLobRoomTiles))
+                    {
+                        AimHead(npc, facingDir, -2.5f);
+                    }
+                    else
+                    {
+                        AimHead(npc, player.Center.X - npc.Center.X, player.Center.Y - npc.Center.Y);
+                    }
 
                     if (!Main.dedServ)
                     {
@@ -3643,7 +3990,14 @@ namespace tsorcRevamp.NPCs
                     SetCommittedPoise(poise);
                     HoldArch(npc, data, player, MortarArchPixels);
                     int facingDir = player.Center.X >= npc.Center.X ? 1 : -1;
-                    AimHead(npc, facingDir, -2.5f);
+                    if (HasOverheadClearance(npc, MortarLobRoomTiles))
+                    {
+                        AimHead(npc, facingDir, -2.5f);
+                    }
+                    else
+                    {
+                        AimHead(npc, player.Center.X - npc.Center.X, player.Center.Y - npc.Center.Y);
+                    }
 
                     int elapsed = MortarVolleyTicks - data.AttackTimer;
                     if (elapsed % MortarShellInterval == 0)
@@ -3669,12 +4023,49 @@ namespace tsorcRevamp.NPCs
                                 float frac = shellIndex / (float)(MortarShellCount - 1);
                                 float landX = player.Center.X + facingDir * MathHelper.Lerp(-96f, 160f, frac);
                                 float dy = player.Center.Y - mouthPos.Y;
-                                float launchVy = -13f - shellIndex * 0.45f;
-                                float disc = launchVy * launchVy + 2f * SpitLobGravity * dy;
-                                float flightTicks = (-launchVy + (float)Math.Sqrt(Math.Max(16f, disc))) / SpitLobGravity;
-                                float launchVx = MathHelper.Clamp((landX - mouthPos.X) / Math.Max(20f, flightTicks), -14f, 14f);
-                                Vector2 mortarVel = new Vector2(launchVx, launchVy);
-                                Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, mortarVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, SpitLobGravity);
+
+                                //Candidate apexes, highest first: the shell's own staggered arc, then the lower fallbacks.
+                                //The first that keeps vx in range AND clears the terrain (no ceiling/overhang) is fired.
+                                float[] launchVyOptions = new float[MortarFallbackLaunchVy.Length + 1];
+                                launchVyOptions[0] = -13f - shellIndex * 0.45f;
+                                MortarFallbackLaunchVy.CopyTo(launchVyOptions, 1);
+
+                                bool firedLob = false;
+                                foreach (float launchVy in launchVyOptions)
+                                {
+                                    float disc = launchVy * launchVy + 2f * SpitLobGravity * dy;
+                                    if (disc < 0f)
+                                    {
+                                        continue; //this apex can't even get up to the player's height
+                                    }
+
+                                    float flightTicks = (-launchVy + (float)Math.Sqrt(disc)) / SpitLobGravity;
+                                    float launchVx = (landX - mouthPos.X) / Math.Max(20f, flightTicks);
+                                    if (Math.Abs(launchVx) > MortarMaxLaunchVx)
+                                    {
+                                        break; //can't reach that far at this apex; a lower apex flies shorter and needs even more vx
+                                    }
+
+                                    Vector2 mortarVel = new Vector2(launchVx, launchVy);
+                                    if (!LobPathClear(mouthPos, mortarVel, SpitLobGravity, player.Center.Y))
+                                    {
+                                        continue;
+                                    }
+
+                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, mortarVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, SpitLobGravity);
+                                    firedLob = true;
+                                    break;
+                                }
+
+                                //No arc fits under the roof: fire straight at the player instead, alternating a small spread.
+                                if (!firedLob)
+                                {
+                                    float spreadSign = shellIndex % 2 == 0 ? -1f : 1f;
+                                    float spreadRadians = MathHelper.ToRadians(MortarDirectSpreadDeg * spreadSign);
+                                    float directAngle = (player.Center - mouthPos).ToRotation() + spreadRadians;
+                                    Vector2 directVel = directAngle.ToRotationVector2() * SpitStraightSpeed;
+                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, directVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, 0f);
+                                }
                             }
                         }
                     }
@@ -3846,19 +4237,35 @@ namespace tsorcRevamp.NPCs
             AimHead(npc, player.Center.X - npc.Center.X, player.Center.Y - npc.Center.Y);
         }
 
-        //A lunge that started far away must still travel far enough to actually reach the player -- otherwise
-        //it visibly stops short and never connects (the reported "stops right before touching me at distance").
-        //Overshoot a little past the exact required distance (so the player isn't saved by rounding) and cap
-        //the extension so a lunge from very far away doesn't turn into an absurdly long committed dash.
-        const float LungeOvershoot = 1.15f;
+        //Lunge reach: aim THROUGH the player and stop LungeOvershootPixels past where they stood, so a lunge that's on
+        //time always connects and the answer is to dodge, never to wait it out. Duration is solved from that distance,
+        //capped so a lunge from very far away doesn't turn into an absurdly long committed dash.
+        const float LungeOvershootPixels = 112f; //7 tiles past the player's centre
+        const int MinLungeTicks = 10;
         const int MaxLungeExtraTicks = 60;
 
+        //When the lunge line runs into a floor or ceiling, the head slides along it at full speed (AdvanceLunge) as long
+        //as the line is at least this horizontal; a near-vertical lunge into the ground just ends.
+        const float LungeMinSlideFraction = 0.3f;
+        const float LungeStepUpPixels = 32f; //a 1-2 tile step in the slide lane is ridden over, not treated as a wall
+
         ///<summary>Locks a straight-line lunge at the player's CURRENT position (no homing -- dodge by moving off
-        ///the line), scaling how long the lunge runs so it actually covers the distance at launch. When
+        ///the line) and returns how many ticks it runs: long enough to reach LungeOvershootPixels past them. When
         ///stopShortPixels > 0 (Feint Lunge), caps duration to brake short of the player before chaining.</summary>
         static int StartLunge(NPC npc, GreatSerpentHead data, Player player, float speed, int baseDuration, float stopShortPixels = 0f)
         {
-            Vector2 toPlayer = player.Center - npc.Center;
+            //Lead a moving player: aim where they'll be after the lunge's travel time (capped at LungeMaxLeadTicks), still
+            //locked at launch. A standing player is aimed at directly; stopping, turning back or rolling dodges a lead.
+            //The feint deliberately aims at the player's current spot (it brakes short anyway).
+            Vector2 aimPoint = player.Center;
+            if (stopShortPixels <= 0f)
+            {
+                float directDistance = Vector2.Distance(player.Center, npc.Center);
+                float leadTicks = MathHelper.Clamp(directDistance / speed, 0f, LungeMaxLeadTicks);
+                aimPoint += player.velocity * leadTicks;
+            }
+
+            Vector2 toPlayer = aimPoint - npc.Center;
             float dist = toPlayer.Length();
             if (dist < 1f)
             {
@@ -3878,13 +4285,61 @@ namespace tsorcRevamp.NPCs
                 return Math.Clamp(feintTicks, 6, baseDuration + MaxLungeExtraTicks);
             }
 
-            float reach = speed * baseDuration;
-            if (dist <= reach)
+            //The old rule ran the full base duration whenever the player was inside it (and only 1.15x the distance
+            //beyond), but the lunge was also cancelled at the first floor contact, so most bites from the raised arch
+            //ended 2-6 tiles short (log: 9.5 of 15.4, 8.1 of 10.5 tiles travelled).
+            float travel = dist + LungeOvershootPixels;
+            int lungeTicks = (int)Math.Ceiling(travel / speed);
+            return Math.Clamp(lungeTicks, MinLungeTicks, baseDuration + MaxLungeExtraTicks);
+        }
+
+        ///<summary>
+        ///One tick of a Bite/Pounce lunge along the locked LungeVelocity. Collision uses the head's terrain box (the same
+        ///test BlockHeadAtTerrain runs afterwards). If the straight line is blocked by a floor or ceiling, the head
+        ///slides along it horizontally at full lunge speed, riding over a step of up to LungeStepUpPixels, so a strike
+        ///aimed down at a grounded player keeps its reach instead of stopping where the line meets the floor.
+        ///Returns true when it hit a real wall (or a near-vertical lunge met the ground) and the lunge should end.
+        ///</summary>
+        static bool AdvanceLunge(NPC npc, GreatSerpentHead data)
+        {
+            Vector2 desiredLunge = data.LungeVelocity;
+            if (IsInWater(npc))
             {
-                return baseDuration;
+                desiredLunge *= WaterLungeMultiplier;
             }
-            int extended = (int)Math.Ceiling(dist / speed * LungeOvershoot);
-            return Math.Min(extended, baseDuration + MaxLungeExtraTicks);
+
+            Vector2 boxTopLeft = HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height);
+            if (!HeadTerrainBoxBlocked(boxTopLeft + desiredLunge))
+            {
+                npc.velocity = desiredLunge;
+                AimHead(npc, desiredLunge.X, desiredLunge.Y);
+                return false;
+            }
+
+            float lungeSpeed = desiredLunge.Length();
+            float horizontalShare = Math.Abs(desiredLunge.X) / Math.Max(lungeSpeed, 0.001f);
+            if (horizontalShare < LungeMinSlideFraction)
+            {
+                npc.velocity = Vector2.Zero;
+                return true;
+            }
+
+            //Slide lane: full speed, horizontal. Try it flat, then lifted a half and a full step for a small rise.
+            Vector2 slide = new Vector2(Math.Sign(desiredLunge.X) * lungeSpeed, 0f);
+            float[] lifts = { 0f, LungeStepUpPixels * 0.5f, LungeStepUpPixels };
+            foreach (float lift in lifts)
+            {
+                Vector2 candidate = slide - new Vector2(0f, lift);
+                if (!HeadTerrainBoxBlocked(boxTopLeft + candidate))
+                {
+                    npc.velocity = candidate;
+                    AimHead(npc, slide.X, 0f);
+                    return false;
+                }
+            }
+
+            npc.velocity = Vector2.Zero;
+            return true;
         }
 
         static void RunRecovery(NPC npc)
@@ -3907,11 +4362,11 @@ namespace tsorcRevamp.NPCs
                 bool isLowHealth = npc.life < npc.lifeMax / 2;
                 if (isLowHealth)
                 {
-                    data.AttackCooldown = LowHealthAttackCooldownBaseTicks + Main.rand.Next(30);
+                    data.AttackCooldown = LowHealthAttackCooldownBaseTicks + Main.rand.Next(LowHealthAttackCooldownSpreadTicks);
                 }
                 else
                 {
-                    data.AttackCooldown = AttackCooldownBaseTicks + Main.rand.Next(45);
+                    data.AttackCooldown = AttackCooldownBaseTicks + Main.rand.Next(AttackCooldownSpreadTicks);
                 }
                 npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
             }
@@ -3930,6 +4385,42 @@ namespace tsorcRevamp.NPCs
             }
         }
 
+        //Lob path check, mirroring VenomSpit's physics: 15x15 box, gravity added to velocity.Y before the move, fall speed
+        //capped at 16. Stepped until the shell is falling and within LobLandingSlackPixels above the target's height --
+        //landing on the floor near the target is the point, so only a hit before that (a ceiling, an overhang, the
+        //lip of a ledge in the way) counts as blocked.
+        const int VenomSpitSize = 15;
+        const float VenomSpitMaxFallSpeed = 16f;
+        const float LobLandingSlackPixels = 48f;
+        const int LobSimulationMaxTicks = 300;
+
+        static bool LobPathClear(Vector2 launchCenter, Vector2 launchVelocity, float gravity, float targetY)
+        {
+            Vector2 boxTopLeft = launchCenter - new Vector2(VenomSpitSize * 0.5f);
+            Vector2 velocity = launchVelocity;
+
+            for (int tick = 0; tick < LobSimulationMaxTicks; tick++)
+            {
+                velocity.Y = Math.Min(velocity.Y + gravity, VenomSpitMaxFallSpeed);
+                boxTopLeft += velocity;
+
+                float shellCenterY = boxTopLeft.Y + VenomSpitSize * 0.5f;
+                bool falling = velocity.Y > 0f;
+                bool nearLanding = falling && shellCenterY >= targetY - LobLandingSlackPixels;
+                if (nearLanding)
+                {
+                    return true;
+                }
+
+                if (Collision.SolidCollision(boxTopLeft, VenomSpitSize, VenomSpitSize))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         static void FireSpitEvent(NPC npc, Player player, SpitEvent evt)
         {
             SpawnMouthVenomDust(npc);
@@ -3946,10 +4437,19 @@ namespace tsorcRevamp.NPCs
                 float fan = evt.Count > 1 ? MathHelper.Lerp(-evt.SpreadDeg, evt.SpreadDeg, i / (float)(evt.Count - 1)) : 0f;
                 Vector2 velocity;
                 float gravity;
+                Vector2 lobVelocity = Vector2.Zero;
+                bool lobClear = false;
                 if (evt.Lob)
                 {
                     Vector2 target = player.Center + new Vector2(fan * 8f, 0f); //spread lobs land a few tiles apart
-                    velocity = UsefulFunctions.BallisticTrajectory(mouth, target, SpitLobSpeed, SpitLobGravity, false, true);
+                    lobVelocity = UsefulFunctions.BallisticTrajectory(mouth, target, SpitLobSpeed, SpitLobGravity, false, true);
+                    lobClear = LobPathClear(mouth, lobVelocity, SpitLobGravity, player.Center.Y);
+                }
+
+                //A lob whose arc would hit the ceiling is fired as a straight shot instead (same rule as the mortar).
+                if (evt.Lob && lobClear)
+                {
+                    velocity = lobVelocity;
                     gravity = SpitLobGravity;
                 }
                 else
@@ -4064,7 +4564,7 @@ namespace tsorcRevamp.NPCs
                     + $" stab={data.TailStab}/{data.TailStabTimer} stabCD={data.TailStabCooldown} combo={data.TailStabCombo}"
                     + $" acid={data.AcidBodyTimer}"
                     + $" bodyMaxStep={data.DebugBodyMaxStep:F3}px@{data.DebugBodyMaxStepIndex}/t{data.DebugBodyMaxStepTick}"
-                    + $" bodyMaxTurn={MathHelper.ToDegrees(data.DebugBodyMaxTurn):F2}deg"
+                    + $" bodyMaxTurn={MathHelper.ToDegrees(data.DebugBodyMaxTurn):F2}deg@{data.DebugBodyMaxTurnIndex}"
                     + RearSegmentSample(npc)
                     + TailSample(npc);
                 System.IO.File.AppendAllText(path, line + Environment.NewLine);
@@ -4106,17 +4606,119 @@ namespace tsorcRevamp.NPCs
             return true;
         }
 
-        ///<summary>Height (in tiles) of the contiguous solid column at tileX, scanning up from feetTileY.</summary>
+        //-- Thin grass the serpent slithers straight through --
+        //A grass tile that is only one tile thick is not a wall to this boss: it pushes through it like long grass.
+        //"Thin wall" = open on both its left and right (a 1-wide pillar / fence). "Thin slab" = open above and below
+        //(a 1-thick floating ledge or overhang). Slabs still hold the serpent up as a floor; pillars do not.
+        static bool IsGrassTile(int tileX, int tileY)
+        {
+            if (!WorldGen.InWorld(tileX, tileY))
+            {
+                return false;
+            }
+
+            //Sets.Grass = forest/corrupt/crimson/hallowed/ash/golf grass; GrassSpecial adds jungle, mushroom and the
+            //corrupt/crimson jungle grasses, so "any grass" really is any.
+            Tile tile = Main.tile[tileX, tileY];
+            if (!tile.HasTile)
+            {
+                return false;
+            }
+
+            bool isGrass = TileID.Sets.Grass[tile.TileType] || TileID.Sets.GrassSpecial[tile.TileType];
+            return isGrass;
+        }
+
+        static bool IsThinGrassWall(int tileX, int tileY)
+        {
+            if (!IsGrassTile(tileX, tileY))
+            {
+                return false;
+            }
+
+            bool openLeft = !IsSolidTile(tileX - 1, tileY);
+            bool openRight = !IsSolidTile(tileX + 1, tileY);
+            return openLeft && openRight;
+        }
+
+        static bool IsThinGrassSlab(int tileX, int tileY)
+        {
+            if (!IsGrassTile(tileX, tileY))
+            {
+                return false;
+            }
+
+            bool openAbove = !IsSolidTile(tileX, tileY - 1);
+            bool openBelow = !IsSolidTile(tileX, tileY + 1);
+            return openAbove && openBelow;
+        }
+
+        ///<summary>A tile that stops the serpent's head and body moving into it: real solid terrain, except
+        ///one-tile-thick grass (see IsThinGrassWall / IsThinGrassSlab), which it pushes straight through.</summary>
+        internal static bool IsSerpentBlockingTile(int tileX, int tileY)
+        {
+            if (!IsSolidTile(tileX, tileY))
+            {
+                return false;
+            }
+
+            if (IsThinGrassWall(tileX, tileY) || IsThinGrassSlab(tileX, tileY))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        ///<summary>A tile the serpent can rest on: real solid terrain, including a thin grass slab (a floating
+        ///1-thick ledge still holds it up), but not a 1-wide grass pillar, which it passes through.</summary>
+        internal static bool IsSerpentFloorTile(int tileX, int tileY)
+        {
+            if (!IsSolidTile(tileX, tileY))
+            {
+                return false;
+            }
+
+            bool isPillar = IsThinGrassWall(tileX, tileY);
+            return !isPillar;
+        }
+
+        ///<summary>True when any tile under the head's terrain box (see HeadTerrainBoxTopLeft) blocks the serpent.
+        ///Columns/rows are taken from the box edges minus a hair, so a box resting exactly on a tile boundary
+        ///does not count the row or column it only touches.</summary>
+        internal static bool HeadTerrainBoxBlocked(Vector2 boxTopLeft)
+        {
+            int leftColumn = (int)Math.Floor(boxTopLeft.X / TileSize);
+            int rightColumn = (int)Math.Floor((boxTopLeft.X + HeadTerrainWidth - 0.01f) / TileSize);
+            int topRow = (int)Math.Floor(boxTopLeft.Y / TileSize);
+            int bottomRow = (int)Math.Floor((boxTopLeft.Y + HeadTerrainHeight - 0.01f) / TileSize);
+
+            for (int tileX = leftColumn; tileX <= rightColumn; tileX++)
+            {
+                for (int tileY = topRow; tileY <= bottomRow; tileY++)
+                {
+                    if (IsSerpentBlockingTile(tileX, tileY))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        ///<summary>Height (in tiles) of the contiguous blocking column at tileX, scanning up from feetTileY.
+        ///Thin grass does not count (the serpent pushes through it).</summary>
         internal static int GetObstacleHeightAhead(int tileX, int feetTileY, int maxUpTiles)
         {
-            if (!IsSolidTile(tileX, feetTileY))
+            if (!IsSerpentBlockingTile(tileX, feetTileY))
             {
                 return 0;
             }
             int height = 0;
             for (int h = 0; h < maxUpTiles; h++)
             {
-                if (IsSolidTile(tileX, feetTileY - h))
+                if (IsSerpentBlockingTile(tileX, feetTileY - h))
                 {
                     height = h + 1;
                 }
@@ -4128,13 +4730,13 @@ namespace tsorcRevamp.NPCs
             return height;
         }
 
-        ///<summary>First solid tile row found scanning down from startTileY, or -1 if none within maxDownTiles.</summary>
+        ///<summary>First floor tile row (IsSerpentFloorTile) found scanning down from startTileY, or -1 if none within maxDownTiles.</summary>
         internal static int FindGroundSurfaceTileY(int tileX, int startTileY, int maxDownTiles)
         {
             for (int d = 0; d <= maxDownTiles; d++)
             {
                 int y = startTileY + d;
-                if (IsSolidTile(tileX, y))
+                if (IsSerpentFloorTile(tileX, y))
                 {
                     return y;
                 }

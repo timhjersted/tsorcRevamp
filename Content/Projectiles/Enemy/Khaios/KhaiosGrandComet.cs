@@ -618,17 +618,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 int blastDamage = (int)(Projectile.damage * 0.85f);
                 int flameDamage = (int)(Projectile.damage * 0.78f);
 
-                // Central DarkExplosionX detonating immediately right at the meteor impact point.
+                // Central blue-white Descent-style blast (damages for its first 10 ticks) right at the impact point.
                 Projectile.NewProjectile(
                     Projectile.GetSource_FromThis(),
                     Projectile.Center,
                     Vector2.Zero,
-                    ModContent.ProjectileType<DarkExplosionX>(),
+                    ModContent.ProjectileType<KhaiosCometBlast>(),
                     blastDamage,
                     3f,
-                    Main.myPlayer,
-                    0f,
-                    1.68f);
+                    Main.myPlayer);
 
                 // 6 staggered DarkExplosionX blasts exploding in place spread throughout the initial blast radius.
                 const int clusterCount = 6;
@@ -653,15 +651,51 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         blastScale);
                 }
 
-                // 21 rotating AzureBlaze flames (was 6) popping upward across a wide fan (-158 to -22 deg) and arcing back
-                // down. Launch speed 6.5-12.5 px/t spreads where they land, so the shower covers ground instead of a
-                // clump. Each flame is penetrate 1 and players get 40t immunity per hit, so one shower can't stack hits.
-                const int blazeCount = 21;
+                // 23 rotating AzureBlaze flames arcing up and back down. The first 9 are the close fan (-158 to -22 deg,
+                // 6.5-12.5 px/t, landing within ~400px). The other 14, 7 per side, are lobbed far: each solves its launch
+                // speed for a landing distance spread evenly from 500px out to 1000px, ~30 tiles past the close fan.
+                // Range ~ v^2 sin(2a) / g with g = 0.24; x1.12 makes up for the 0.994/t horizontal drag.
+                // Each flame is penetrate 1 and players get 40t immunity per hit, so one shower can't stack hits.
+                const int nearBlazeCount = 9;
+                const int farBlazesPerSide = 7;
+                const float blazeGravity = 0.24f;
+                const float nearestFarLanding = 500f;
+                const float farthestFarLanding = 1000f;
+                int blazeCount = nearBlazeCount + farBlazesPerSide * 2;
                 for (int i = 0; i < blazeCount; i++)
                 {
-                    float fanProgress = i / (float)(blazeCount - 1);
-                    float spreadAngle = MathHelper.Lerp(-2.75f, -0.39f, fanProgress) + Main.rand.NextFloat(-0.06f, 0.06f);
-                    float launchSpeed = Main.rand.NextFloat(6.5f, 12.5f);
+                    float spreadAngle;
+                    float launchSpeed;
+
+                    if (i < nearBlazeCount)
+                    {
+                        float fanProgress = i / (float)(nearBlazeCount - 1);
+                        spreadAngle = MathHelper.Lerp(-2.75f, -0.39f, fanProgress) + Main.rand.NextFloat(-0.06f, 0.06f);
+                        launchSpeed = Main.rand.NextFloat(6.5f, 12.5f);
+                    }
+                    else
+                    {
+                        int farIndex = i - nearBlazeCount;
+                        int sideSign = 1;
+                        if (farIndex % 2 == 1)
+                        {
+                            sideSign = -1;
+                        }
+
+                        float farProgress = (farIndex / 2) / (float)(farBlazesPerSide - 1);
+                        float landingDistance = MathHelper.Lerp(nearestFarLanding, farthestFarLanding, farProgress) + Main.rand.NextFloat(-30f, 30f);
+                        float elevation = Main.rand.NextFloat(0.62f, 0.82f);
+                        float rangeSpeed = MathF.Sqrt(landingDistance * blazeGravity / MathF.Sin(2f * elevation));
+                        launchSpeed = rangeSpeed * 1.12f;
+
+                        // Elevation above level on the chosen side: right = -elevation, left = -(pi - elevation).
+                        spreadAngle = -elevation;
+                        if (sideSign < 0)
+                        {
+                            spreadAngle = -(MathHelper.Pi - elevation);
+                        }
+                    }
+
                     Vector2 blazeVelocity = spreadAngle.ToRotationVector2() * launchSpeed;
                     Vector2 launchPos = Projectile.Center + new Vector2(Main.rand.NextFloat(-40f, 40f), Main.rand.NextFloat(-14f, 8f));
                     float blazeScale = Main.rand.NextFloat(0.64f, 0.88f);
@@ -677,6 +711,264 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                         blazeScale);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Blue-white copy of Gwyn's Descent of the Sun impact (GwynDescentColumn impact mode) for the Grand Comet: smoke
+    /// flipbook, ground cracks + flare, nine light rays, the azure fire flipbook and the GwynSolarColumn shader rising
+    /// 760px from the impact, recoloured through the shader's colour parameters. Unlike Gwyn's, it deals damage: a
+    /// 220px circle around the impact for its first 10 ticks (the fireball draws ~25% wider than that).
+    /// </summary>
+    public class KhaiosCometBlast : ModProjectile
+    {
+        private const int Lifetime = 68;
+        private const int ColumnHeight = 760;
+        private const int DamageTicks = 10;
+        private const float HitRadius = 110f;
+        private const string TextureRoot = "tsorcRevamp/Textures/Noise/";
+
+        private static readonly Color DeepBlue = new Color(20, 70, 255);
+        private static readonly Color SkyBlue = new Color(90, 185, 255);
+        private static readonly Color IceWhite = new Color(225, 245, 255);
+
+        private static Asset<Effect> solarColumnEffect;
+        private static Asset<Texture2D> solarFlowNoise;
+        private static Asset<Texture2D> azureFireFlipbook;
+        private static Asset<Texture2D> smokeFlipbook;
+        private static Asset<Texture2D> impactFlare;
+        private static Asset<Texture2D> groundCracks;
+        private static Asset<Texture2D> windStreak;
+
+        private float Age => Projectile.localAI[0];
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetStaticDefaults()
+        {
+            ProjectileID.Sets.DrawScreenCheckFluff[Projectile.type] = 1600;
+        }
+
+        public override void SetDefaults()
+        {
+            // Broadphase box just encloses the 220px circle; Colliding does the real round test.
+            Projectile.width = (int)(HitRadius * 2f);
+            Projectile.height = (int)(HitRadius * 2f);
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.penetrate = -1;
+            Projectile.timeLeft = Lifetime;
+        }
+
+        public override bool ShouldUpdatePosition() => false;
+
+        // ai[0] = 1 marks a visual-only copy (Khaios's phase-one death), which never deals damage.
+        public override bool? CanDamage() => Age <= DamageTicks && Projectile.ai[0] == 0f;
+
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Vector2 nearestPoint = new Vector2(
+                MathHelper.Clamp(Projectile.Center.X, targetHitbox.Left, targetHitbox.Right),
+                MathHelper.Clamp(Projectile.Center.Y, targetHitbox.Top, targetHitbox.Bottom));
+            float distanceSquared = Vector2.DistanceSquared(Projectile.Center, nearestPoint);
+            return distanceSquared <= HitRadius * HitRadius;
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            target.AddBuff(BuffID.Frostburn2, 4 * 60);
+        }
+
+        public override void AI()
+        {
+            Projectile.localAI[0]++;
+            float columnFade = ColumnFade(Age);
+
+            for (int segment = 0; segment < 5; segment++)
+            {
+                Vector2 lightPosition = Projectile.Center - Vector2.UnitY * (ColumnHeight * (segment + 0.5f) / 5f);
+                Lighting.AddLight(lightPosition, 0.30f * columnFade, 0.70f * columnFade, 1.25f * columnFade);
+            }
+
+            if (Main.dedServ || Age >= 46f)
+            {
+                return;
+            }
+
+            // Rising embers off the blast (body), a white glint (sparks), tinted haze every 3rd tick (atmosphere).
+            for (int i = 0; i < 3; i++)
+            {
+                Vector2 emberPosition = Projectile.Center + new Vector2(Main.rand.NextFloat(-105f, 105f), Main.rand.NextFloat(-35f, 6f));
+                Vector2 emberVelocity = new Vector2(Main.rand.NextFloat(-2.4f, 2.4f), Main.rand.NextFloat(-8f, -3f));
+                int emberType = DustID.IceTorch;
+                if (i == 1)
+                {
+                    emberType = DustID.BlueTorch;
+                }
+
+                Dust ember = Dust.NewDustPerfect(emberPosition, emberType, emberVelocity, 40, Color.White, Main.rand.NextFloat(1.0f, 1.6f));
+                ember.noGravity = true;
+            }
+
+            Dust glint = Dust.NewDustPerfect(
+                Projectile.Center + Main.rand.NextVector2Circular(80f, 40f),
+                DustID.AncientLight,
+                new Vector2(Main.rand.NextFloat(-1.5f, 1.5f), Main.rand.NextFloat(-9f, -4f)),
+                0,
+                IceWhite,
+                Main.rand.NextFloat(0.6f, 0.95f));
+            glint.noGravity = true;
+
+            if ((int)Age % 3 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(
+                    Projectile.Center + Main.rand.NextVector2Circular(90f, 30f),
+                    DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-1f, 1f), Main.rand.NextFloat(-2.2f, -0.6f)),
+                    150,
+                    new Color(70, 110, 170),
+                    Main.rand.NextFloat(0.55f, 0.8f));
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.7f);
+                haze.noGravity = true;
+                haze.noLight = true; // dust-lint: ok (billowing background haze)
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            solarColumnEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/GwynSolarColumn", AssetRequestMode.ImmediateLoad);
+            solarFlowNoise ??= ModContent.Request<Texture2D>(TextureRoot + "T_CloudNoise_Tiled", AssetRequestMode.ImmediateLoad);
+            azureFireFlipbook ??= ModContent.Request<Texture2D>(TextureRoot + "T_fire_flipbook4_sm_Azure", AssetRequestMode.ImmediateLoad);
+            smokeFlipbook ??= ModContent.Request<Texture2D>(TextureRoot + "T_smoke41_flipbook", AssetRequestMode.ImmediateLoad);
+            impactFlare ??= ModContent.Request<Texture2D>(TextureRoot + "T_flare8_vfx", AssetRequestMode.ImmediateLoad);
+            groundCracks ??= ModContent.Request<Texture2D>(TextureRoot + "T_Cracks336", AssetRequestMode.ImmediateLoad);
+            windStreak ??= ModContent.Request<Texture2D>(TextureRoot + "T_Windstreak3", AssetRequestMode.ImmediateLoad);
+
+            float columnFade = ColumnFade(Age);
+            float smokeFade = MathHelper.Clamp(Age / 9f, 0f, 1f) * MathHelper.Clamp((68f - Age) / 24f, 0f, 1f);
+            Vector2 drawPosition = Projectile.Center - Main.screenPosition;
+
+            // ── Smoke (alpha-blended, under the emissive layers): 4 slate-blue flipbook puffs drifting up. 8x8 sheet.
+            if (smokeFade > 0f)
+            {
+                Texture2D smoke = smokeFlipbook.Value;
+                int smokeFrameWidth = smoke.Width / 8;
+                int smokeFrameHeight = smoke.Height / 8;
+                for (int i = 0; i < 4; i++)
+                {
+                    int frame = Math.Min(63, (int)(Age * 0.82f) + i * 5);
+                    Rectangle smokeSource = new Rectangle(frame % 8 * smokeFrameWidth, frame / 8 * smokeFrameHeight, smokeFrameWidth, smokeFrameHeight);
+                    float side = i - 1.5f;
+                    Vector2 smokePosition = drawPosition + new Vector2(side * 45f, -42f - Age * (1.0f + i * 0.08f));
+                    float smokeScale = 0.62f + i * 0.08f + Age * 0.006f;
+                    Color smokeColor = new Color(46, 64, 98, 205) * (smokeFade * 0.78f);
+                    SpriteEffects smokeFlip = SpriteEffects.None;
+                    if (i % 2 == 1)
+                    {
+                        smokeFlip = SpriteEffects.FlipHorizontally;
+                    }
+
+                    Main.EntitySpriteDraw(smoke, smokePosition, smokeSource, smokeColor, side * 0.055f,
+                        new Vector2(smokeFrameWidth, smokeFrameHeight) * 0.5f, smokeScale, smokeFlip, 0);
+                }
+            }
+
+            Main.spriteBatch.End();
+            Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Additive, SamplerState.LinearWrap,
+                DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
+
+            try
+            {
+                // ── Ground mark: cracks squashed flat + a flattened flare, both growing slowly.
+                float markScale = 1.05f + Age * 0.008f;
+                Texture2D cracks = groundCracks.Value;
+                Texture2D flare = impactFlare.Value;
+                Main.EntitySpriteDraw(cracks, drawPosition + new Vector2(0f, 3f), null, DeepBlue * (columnFade * 0.72f),
+                    0f, cracks.Size() * 0.5f, new Vector2(0.62f, 0.16f) * markScale, SpriteEffects.None, 0);
+                Main.EntitySpriteDraw(flare, drawPosition - new Vector2(0f, 12f), null, IceWhite * Math.Min(1f, columnFade),
+                    MathHelper.PiOver4, flare.Size() * 0.5f, new Vector2(0.68f, 0.25f) * markScale, SpriteEffects.None, 0);
+
+                // ── Nine light rays fanned +-1.25 rad, lengths varied by a sine so they don't read as a comb.
+                Texture2D rays = windStreak.Value;
+                Vector2 rayOrigin = new Vector2(rays.Width * 0.5f, rays.Height);
+                for (int i = 0; i < 9; i++)
+                {
+                    float rayRotation = MathHelper.Lerp(-1.25f, 1.25f, i / 8f);
+                    float rayLength = 0.58f + 0.28f * (float)Math.Sin((i + 1) * 2.17f);
+                    SpriteEffects rayFlip = SpriteEffects.None;
+                    if (i % 2 == 1)
+                    {
+                        rayFlip = SpriteEffects.FlipHorizontally;
+                    }
+
+                    Main.EntitySpriteDraw(rays, drawPosition - new Vector2(0f, 12f), null, SkyBlue * (columnFade * 0.42f),
+                        rayRotation, rayOrigin, new Vector2(0.32f, rayLength), rayFlip, 0);
+                }
+
+                // ── Azure fireball: 5x5 flipbook, first 50 ticks, centred on the impact and growing 1.8%/tick.
+                if (Age <= 50f && columnFade > 0f)
+                {
+                    Texture2D fire = azureFireFlipbook.Value;
+                    int fireFrameWidth = fire.Width / 5;
+                    int fireFrameHeight = fire.Height / 5;
+                    int fireFrame = Math.Min(24, (int)(Age * 0.52f));
+                    Rectangle fireSource = new Rectangle(fireFrame % 5 * fireFrameWidth, fireFrame / 5 * fireFrameHeight, fireFrameWidth, fireFrameHeight);
+                    float fireScale = 1.0f + Age * 0.018f;
+                    Main.EntitySpriteDraw(fire, drawPosition, fireSource, Color.White * Math.Min(1f, columnFade * 1.15f), 0f,
+                        new Vector2(fireFrameWidth, fireFrameHeight) * 0.5f, fireScale, SpriteEffects.None, 0);
+                }
+
+                // ── Solar column shader, blue-white: 255px wide, 760px tall, rotated to rise from the impact.
+                if (columnFade > 0f)
+                {
+                    Effect effect = solarColumnEffect.Value;
+                    Rectangle columnSource = new Rectangle(0, 0, ColumnHeight, 255);
+                    GraphicsDevice graphicsDevice = Main.instance.GraphicsDevice;
+                    Texture previousTexture = graphicsDevice.Textures[1];
+                    SamplerState previousSampler = graphicsDevice.SamplerStates[1];
+
+                    try
+                    {
+                        graphicsDevice.Textures[1] = solarFlowNoise.Value;
+                        graphicsDevice.SamplerStates[1] = SamplerState.LinearWrap;
+
+                        effect.Parameters["OuterColor"].SetValue(DeepBlue.ToVector3());
+                        effect.Parameters["MiddleColor"].SetValue(SkyBlue.ToVector3());
+                        effect.Parameters["CoreColor"].SetValue(IceWhite.ToVector3());
+                        effect.Parameters["Opacity"].SetValue(columnFade);
+                        effect.Parameters["Time"].SetValue(Main.GlobalTimeWrappedHourly);
+                        effect.Parameters["DrawSize"].SetValue(columnSource.Size());
+                        effect.Parameters["PrimaryTextureSize"].SetValue(tsorcRevamp.NoiseTurbulent.Size());
+                        effect.Parameters["EdgeTurbulence"].SetValue(0.62f);
+                        effect.Parameters["CoreStrength"].SetValue(1.45f);
+                        effect.CurrentTechnique.Passes[0].Apply();
+
+                        Main.EntitySpriteDraw(tsorcRevamp.NoiseTurbulent, drawPosition, columnSource, Color.White,
+                            -MathHelper.PiOver2, new Vector2(0f, columnSource.Height * 0.5f), 1f, SpriteEffects.None, 0);
+                    }
+                    finally
+                    {
+                        graphicsDevice.Textures[1] = previousTexture;
+                        graphicsDevice.SamplerStates[1] = previousSampler;
+                    }
+                }
+            }
+            finally
+            {
+                UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
+            }
+
+            return false;
+        }
+
+        // Fades in over 5 ticks and out over ticks 36-54 (same envelope as Gwyn's Descent column).
+        private static float ColumnFade(float age)
+        {
+            float fadeIn = MathHelper.Clamp(age / 5f, 0f, 1f);
+            float fadeOut = MathHelper.Clamp((54f - age) / 18f, 0f, 1f);
+            return fadeIn * fadeOut;
         }
     }
 }

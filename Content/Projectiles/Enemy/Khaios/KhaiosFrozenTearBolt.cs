@@ -264,9 +264,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             return false;
         }
 
+        // Frost meter gain per bolt hit (meter caps at 100), so three hits freeze.
+        public const int FrostBuildupPerHit = 35;
+
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
         {
             target.AddBuff(BuffID.Frostburn, 210);
+
+            // Runs on the hit player's machine; FrostBuildup.Apply routes through FrostPlayer's own sync.
+            Buffs.Debuffs.FrostBuildup.Apply(target, FrostBuildupPerHit);
             SpawnShatterBurst(Projectile.velocity);
             Projectile.Kill();
         }

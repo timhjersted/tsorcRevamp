@@ -157,6 +157,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
         AttackState LastAttack = AttackState.None;
         AttackState PreviousAttack = AttackState.None;
+        // Server-only rotation memory: how many attacks have started since each state last started. The
+        // picker multiplies an attack's weight by 1 + StalenessBoostPerPick per pick it has sat out (capped),
+        // so every eligible move comes up eventually instead of melee crowding out the breath and bones.
+        readonly int[] PicksSinceUsed = new int[byte.MaxValue + 1];
+        const float StalenessBoostPerPick = 0.25f;
+        const int StalenessPickCap = 12; // up to 4x after 12 picks unused
         int AttackTimer;
         int AttackCooldown = 90;
         int lockedDir = 1;
@@ -168,7 +174,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         // a row, instead of leaving kind 4 to only ever appear as a reactive vertical-read substitute.
         bool NextOverheadIsRising;
         // A full Miasma meter from Ossric's fog or breath drains for 1 minute (the standard proc is 2).
-        internal const int MiasmaProcTicks = 60 * 60;
+        internal const int MiasmaProcTicks = 30 * 60;
         bool DeathSequenceDone; // set the tick the death explosion fires, so CheckDead lets him die
         float ArenaFloorY; // world Y of his feet when last grounded; falling spikes start hitting tiles there
         bool DragRunLeapLaunched; // one-shot: has DraggingAdvance's rising-uppercut leap fired yet this attack?
@@ -213,6 +219,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         int SlashWindupEndTick;
         bool SlashWindupActive;
         int SlashActiveKind = -1; // kind of the most recently released slash this state; -1 = none fired yet
+        // 0..1 strength of the "another cut is coming" sword glow. Rebuilt every tick by RunSwordChain from
+        // AttackTimer and the synced combo script, so every machine draws the same glow with no extra sync.
+        float ComboContinueGlow;
         int SlashActiveStartTick; // AttackTimer at that release
         int SlashActiveDirection = 1; // facing locked at release; shared by sword, body, hitbox and shader
         int SlashActiveStyle;     // timing style (Style* below) of that slash; sword, hitbox and shader all read it
@@ -540,6 +549,21 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 ArrivalBurstPlayed = true;
                 PlayArrivalBurst();
             }
+            // Second smoke wave: one puff per tick (a few skipped) through the trailing window, so fresh puffs
+            // keep emerging as the first wave finishes its animation. Visual only, so each client runs its own.
+            if (ArrivalSmokeTick >= 0 && !Main.dedServ)
+            {
+                ArrivalSmokeTick++;
+                bool inTrailingWindow = ArrivalSmokeTick >= ArrivalTrailStartTick && ArrivalSmokeTick < ArrivalTrailEndTick;
+                if (inTrailingWindow && ArrivalSmokeTick % 12 != 0)
+                {
+                    SpawnArrivalSmoke(Main.rand.NextFloat(MathHelper.TwoPi));
+                }
+                if (ArrivalSmokeTick >= ArrivalTrailEndTick)
+                {
+                    ArrivalSmokeTick = -1;
+                }
+            }
             // Once dying, the death sequence owns him: the despawn handler would otherwise delete him
             // mid-explosion if the player died in the same moment.
             if (Main.netMode != NetmodeID.MultiplayerClient && State != AttackState.Dying)
@@ -612,9 +636,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 }
             }
 
-            if (!PhaseTwo && Main.netMode != NetmodeID.MultiplayerClient && NPC.life <= NPC.lifeMax / 2)
+            // Half HP starts the transition: a Death Nova channel. PhaseTwo itself (red aura, phase-two kit)
+            // only flips when that nova fires, inside RunDeathNova.
+            if (!PhaseTwo && State != AttackState.PhaseTransition && Main.netMode != NetmodeID.MultiplayerClient
+                && NPC.life <= NPC.lifeMax / 2)
             {
-                PhaseTwo = true;
                 StartAttack(AttackState.PhaseTransition, player);
             }
 
@@ -760,14 +786,16 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             AddAttackOption(pool, AttackState.BonePillarCage,
                 PhaseTwo && horizontal >= 140f && horizontal <= 620f,
                 ProximityWeight(dist, 340f, 360f, 9f));
-            AddAttackOption(pool, AttackState.GraveHands, horizontal >= 120f && horizontal <= 700f,
+            // Grave Hands temporarily pulled from the pool (eligibility forced false); restore by deleting "false &&".
+            AddAttackOption(pool, AttackState.GraveHands, false && horizontal >= 120f && horizontal <= 700f,
                 ProximityWeight(dist, 360f, 420f, 6f));
             AddAttackOption(pool, AttackState.QuietusCombo, PhaseTwo && horizontal <= 390f && sameLevel,
                 ProximityWeight(dist, 235f, 250f, 10f));
             AddAttackOption(pool, AttackState.CemeteryMarch,
                 horizontal >= 160f && horizontal <= 760f && sameLevel,
                 ProximityWeight(dist, 430f, 410f, PhaseTwo ? 6f : 4f));
-            AddAttackOption(pool, AttackState.HollowCommand, horizontal >= 200f && horizontal <= 560f,
+            // Hollow Command (it raises grave hands) temporarily pulled from the pool; restore by deleting "false &&".
+            AddAttackOption(pool, AttackState.HollowCommand, false && horizontal >= 200f && horizontal <= 560f,
                 ProximityWeight(dist, 300f, 330f, 5f));
             AddAttackOption(pool, AttackState.GravelordJudgment,
                 PhaseTwo && (vertical > 110f || horizontal >= 300f),
@@ -844,6 +872,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             {
                 weight *= 0.68f;
             }
+
+            // Rotation: the longer an eligible attack has gone unused, the likelier it gets.
+            int picksUnused = Math.Min(PicksSinceUsed[(int)state], StalenessPickCap);
+            float stalenessBoost = 1f + StalenessBoostPerPick * picksUnused;
+            weight *= stalenessBoost;
             return weight;
         }
 
@@ -1048,7 +1081,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     break;
 
                 case AttackState.DeathNova:
-                    RunDeathNova(globalNPC);
+                    RunDeathNova(globalNPC, player);
                     break;
 
                 case AttackState.MiasmaBreath:
@@ -1092,7 +1125,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     break;
 
                 case AttackState.PhaseTransition:
-                    RunPhaseTransition(globalNPC, player);
+                    RunDeathNova(globalNPC, player);
                     break;
 
                 case AttackState.ComboRecovery:
@@ -1230,7 +1263,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         ///
         ///TIMELINE (ticks): tell = Telegraph(base); cut n releases at cursor; its tail ends
         ///cursor + style ticks; the next cut releases `hold` ticks later (chained windup from the
-        ///end pose). Flow cut 33t + hold 10 = 43t period; Fast cut 31t + hold 8 = 39t; the finisher is
+        ///end pose). Flow cut 33t + hold 14 = 47t period; Fast cut 31t + hold 12 = 43t; the finisher is
         ///Heavy (44t tail). Fairness (attack-timing-design 2): live windows are ~11-18t (< the 22t
         ///roll); the next cut's blade doesn't reach the player until 6-12t after its release, i.e.
         ///more than 30t after the previous live window closed, so a late roller has their next roll.
@@ -1242,7 +1275,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         void RunSwordChain(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             int baseTelegraph = 28;
-            int hold = 8;
+            // RecockExtraHoldTicks lengthens every held beat so the exaggerated re-cock (ResolveSwordPose)
+            // has time to read; it also pushes the next live window further from the last one.
+            int hold = 8 + RecockExtraHoldTicks;
 
             if (State == AttackState.ReaperWeave)
             {
@@ -1251,7 +1286,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             else if (State == AttackState.ReapersPendulum)
             {
                 baseTelegraph = 26;
-                hold = 6;
+                hold = 6 + RecockExtraHoldTicks;
             }
 
             int telegraphTicks = Telegraph(baseTelegraph);
@@ -1278,6 +1313,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             // client needs no extra state to follow it.
             int cursor = telegraphTicks;
             int lastTailEnd = 0;
+            ComboContinueGlow = 0f;
             for (int step = 0; step < stepCount; step++)
             {
                 // lastStep = the last cut actually thrown (the server may cut the chain short);
@@ -1298,6 +1334,17 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
                 int tailEnd = cursor + SlashStyleTicks(style);
                 int nextRelease = tailEnd + hold;
+
+                // Combo-continues glow: only on cuts that have another cut after them. It builds over this
+                // cut's follow-through, holds full through the held beat, and drops off over the first 6
+                // ticks of the next cut. A server cut-short makes this step the last, so the glow stops.
+                if (!lastStep && AttackTimer >= cursor && AttackTimer < nextRelease + 6)
+                {
+                    float buildUp = MathHelper.Clamp((AttackTimer - cursor) / (float)Math.Max(1, tailEnd - cursor), 0f, 1f);
+                    float dropOff = MathHelper.Clamp((nextRelease + 6 - AttackTimer) / 6f, 0f, 1f);
+                    float stepGlow = Math.Min(buildUp, dropOff);
+                    ComboContinueGlow = Math.Max(ComboContinueGlow, stepGlow);
+                }
 
                 if (AttackTimer == cursor)
                 {
@@ -1690,12 +1737,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         ///side of the player toward Nito. Purpose: punish standing off at range by herding the target
         ///toward him (the follow-up is always melee pressure).
         ///
-        ///Spec card: rows 2 (phase 1) / 3 (phase 2), 60t apart. Each row = 6 columns, 72px apart, first
+        ///Spec card: rows 2 (phase 1) / 3 (phase 2), 42t apart. Each row = 6 columns, 102px apart, first
         ///column 300px BEHIND the player (the outside edge), marching inward toward Nito, so the row
-        ///covers +300 -> -60px around the player's position at the row's spawn. Each column = 2 spikes
-        ///at +-18px (a ~50px block with ~22px gaps: too tight to stand in). Column n lands 24 + 9n ticks
-        ///after its row spawns, so the wave front travels 72/9 = 8 px/tick: about a player's run speed,
-        ///i.e. you can stay ahead of it by walking toward Nito but not by standing still. Every spike
+        ///covers +300 -> -210px around the player's position at the row's spawn (510px wide). Each column
+        ///= 3 spikes 34px apart (even spacing across columns too: 20px gaps, too tight for a 20px player),
+        ///and only the middle spike draws a portal, so the voids sit a clean 102px apart. Column n lands 18 + 7n ticks after its
+        ///row spawns, so the wave front travels 102/7 = ~14.6 px/tick. Every spike
         ///owns its portal telegraph (NitoCeilingSpike delay, 24t minimum) directly above where it falls,
         ///so the tell is exactly the danger column. Each row is re-anchored on the player's NEW position
         ///and away-from-Nito side, so row 2 pushes again from wherever they retreated to. Per-player: the
@@ -1704,9 +1751,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         void RunSwordLineDance(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             const int ColumnsPerRow = 6;
-            const float ColumnSpacing = 72f;
+            const float ColumnSpacing = 102f; // was 72: +30px per gap widens the row from 360 to 510px
             const float OutsideMargin = 300f;
-            const float SpikeSpread = 18f;
+            const float SpikeSpread = 34f; // ColumnSpacing / 3, so spikes are evenly spaced across columns
             const int ColumnStagger = 7;
             const int ColumnPortalTicks = 18;
             const int RowGap = 42;
@@ -1781,11 +1828,17 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                             continue;
                         }
 
-                        for (int side = -1; side <= 1; side += 2)
+                        // side 0 is the middle spike and owns the column's portal; ai[2] = 1 hides the outer two's.
+                        for (int side = -1; side <= 1; side++)
                         {
                             Vector2 spawnPosition = new Vector2(columnX + side * SpikeSpread, target.Center.Y - spawnHeight);
+                            float hidePortal = 1f;
+                            if (side == 0)
+                            {
+                                hidePortal = 0f;
+                            }
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, new Vector2(0f, 8.5f),
-                                ModContent.ProjectileType<NitoCeilingSpike>(), BoneDamage, 1f, Main.myPlayer, delay, ArenaFloorY);
+                                ModContent.ProjectileType<NitoCeilingSpike>(), BoneDamage, 1f, Main.myPlayer, delay, ArenaFloorY, hidePortal);
                         }
                     }
                 }
@@ -1949,13 +2002,21 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
         }
 
-        void RunDeathNova(tsorcRevampGlobalNPC globalNPC)
+        // Also runs the phase-two transition (State == PhaseTransition): same channel and nova, but it
+        // roars, can't be staggered, flips PhaseTwo the tick the first nova fires (so the red aura and the
+        // red second pulse arrive with it), raises the pyres, and opens phase two with a queued attack.
+        void RunDeathNova(tsorcRevampGlobalNPC globalNPC, Player player)
         {
+            bool transition = State == AttackState.PhaseTransition;
             int secondPulseTick = LongChannelTicks + DeathNovaSecondPulseDelay;
             int secondCueTick = secondPulseTick - 14;
             int endTick = LongChannelTicks + (PhaseTwo ? DeathNovaSecondPulseDelay + 36 : 42);
 
-            if (AttackTimer <= LongChannelStaggerTicks)
+            if (transition)
+            {
+                globalNPC.AttackCommitted = AttackTimer <= secondPulseTick;
+            }
+            else if (AttackTimer <= LongChannelStaggerTicks)
             {
                 globalNPC.AttackTelegraphing = true;
             }
@@ -1968,6 +2029,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             if (AttackTimer == 1)
             {
                 TelegraphCue(new Color(120, 90, 160));
+                if (transition && !Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Roar with { Volume = 0.7f, Pitch = -0.45f }, NPC.Center);
+                    UsefulFunctions.ScreenShake(NPC.Center, 6f, 18);
+                }
             }
             if (AttackTimer == LongChannelStaggerTicks + 1)
             {
@@ -2022,6 +2088,25 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 {
                     UsefulFunctions.ScreenShake(NPC.Center, 8f, 18);
                 }
+
+                // Transition: phase two begins with the nova. Every machine flips it here from the synced
+                // timeline, so the aura turns red the same tick everywhere; the pyres are server spawns.
+                if (transition)
+                {
+                    PhaseTwo = true;
+                    NPC.netUpdate = true;
+                    if (!Main.dedServ)
+                    {
+                        NitoVFX.PyreBurst(NPC.Bottom, 54, 5.2f, 1.3f, 170f, 28f);
+                    }
+                    if (Main.netMode != NetmodeID.MultiplayerClient)
+                    {
+                        SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(-180f, 0f), DeathDamage / 2);
+                        SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(-90f, 0f), DeathDamage / 2);
+                        SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(90f, 0f), DeathDamage / 2);
+                        SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(180f, 0f), DeathDamage / 2);
+                    }
+                }
             }
 
             // Phase 2 second shockwave ring 42 ticks later (cleanly rollable past 30t roll cd and 40t post-hit i-frames).
@@ -2067,6 +2152,24 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
             if (AttackTimer >= endTick)
             {
+                if (transition)
+                {
+                    // Open phase two: Quietus up close and level, Bone Pillar Cage at mid range, else Judgment.
+                    float horizontal = Math.Abs(player.Center.X - NPC.Center.X);
+                    float vertical = Math.Abs(player.Center.Y - NPC.Center.Y);
+                    AttackState opener = AttackState.GravelordJudgment;
+                    if (horizontal <= 410f && vertical < 135f)
+                    {
+                        opener = AttackState.QuietusCombo;
+                    }
+                    else if (horizontal >= 120f && horizontal <= 650f)
+                    {
+                        opener = AttackState.BonePillarCage;
+                    }
+                    QueueFollowUp(opener, player);
+                    EndAttack(75);
+                    return;
+                }
                 EndAttack(90);
             }
         }
@@ -2367,11 +2470,11 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
 
             // Body explosion: a 90-tick charge after the overhead lands. The charge is not committed,
-            // so a stagger during it cancels the blast. A shrinking dust ring collapses from the 420px
+            // so a stagger during it cancels the blast. A shrinking dust ring collapses from the 840px
             // boundary ring to his centre so the player can read both the timing and the doubled reach.
             const int NovaChargeStart = 60;
             const int NovaChargeTicks = 90;
-            const float QuietusNovaRadius = 420f;
+            const float QuietusNovaRadius = 840f; // doubled from 420: the ring now takes ~80 ticks to expand at 10.5 px/tick
             int novaTick = NovaChargeStart + NovaChargeTicks;
             if (AttackTimer == NovaChargeStart + 1)
             {
@@ -2387,7 +2490,7 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                        ModContent.ProjectileType<NitoDeathNova>(), DeathDamage, 5f, Main.myPlayer, QuietusNovaRadius);
+                        ModContent.ProjectileType<NitoDeathNova>(), DeathDamage, 5f, Main.myPlayer, QuietusNovaRadius, -1f); // ai[1] = -1: accelerating ring
                 }
                 if (!Main.dedServ)
                 {
@@ -2557,46 +2660,6 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
         }
 
-        void RunPhaseTransition(tsorcRevampGlobalNPC globalNPC, Player player)
-        {
-            NPC.velocity.X *= 0.7f;
-            globalNPC.AttackCommitted = AttackTimer <= 80;
-            if (AttackTimer == 1)
-            {
-                SoundEngine.PlaySound(SoundID.Roar with { Volume = 0.7f, Pitch = -0.45f }, NPC.Center);
-                UsefulFunctions.ScreenShake(NPC.Center, 6f, 18);
-            }
-            if (AttackTimer % 3 == 0)
-            {
-                Dust dust = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(110f, 130f), DustID.Shadowflame, Main.rand.NextVector2Circular(2f, 2f), 80, default, 1.3f);
-                dust.noGravity = true;
-            }
-            if (AttackTimer == 80)
-            {
-                NitoVFX.PyreBurst(NPC.Bottom, 54, 5.2f, 1.3f, 170f, 28f);
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<NitoDeathNova>(), DeathDamage, 5f, Main.myPlayer, 180f);
-                    SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(-180f, 0f), DeathDamage / 2);
-                    SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(-90f, 0f), DeathDamage / 2);
-                    SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(90f, 0f), DeathDamage / 2);
-                    SpawnPhaseTwoPyre(NPC.Bottom + new Vector2(180f, 0f), DeathDamage / 2);
-                }
-            }
-            if (AttackTimer >= 125)
-            {
-                float horizontal = Math.Abs(player.Center.X - NPC.Center.X);
-                float vertical = Math.Abs(player.Center.Y - NPC.Center.Y);
-                AttackState opener = horizontal <= 410f && vertical < 135f
-                    ? AttackState.QuietusCombo
-                    : horizontal >= 120f && horizontal <= 650f
-                        ? AttackState.BonePillarCage
-                        : AttackState.GravelordJudgment;
-                QueueFollowUp(opener, player);
-                EndAttack(75);
-            }
-        }
-
         void RunComboRecovery()
         {
             NPC.velocity.X *= 0.75f;
@@ -2620,6 +2683,15 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
         void StartAttack(AttackState state, Player player)
         {
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                for (int i = 0; i < PicksSinceUsed.Length; i++)
+                {
+                    PicksSinceUsed[i]++;
+                }
+                PicksSinceUsed[(int)state] = 0;
+            }
+
             State = state;
             AttackTimer = 0;
             lockedDir = player.Center.X >= NPC.Center.X ? 1 : -1;
@@ -2707,8 +2779,9 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 // A random chain that alternates poles. From the UP-BACK pole the next cut may be a side
                 // sweep (0) or an overhead cleave (1); from the DOWN-FORWARD pole it may be a backhand (3)
                 // or a rising cut (4). Any of those starts exactly where the last one ended, so the blade
-                // never snaps. Phase 1 runs 2-3 cuts, phase 2 runs 4-5 (the finisher is always the heavy).
-                ComboLength = PhaseTwo ? Main.rand.Next(4, 6) : Main.rand.Next(2, 4);
+                // never snaps. Always 4 cuts in both phases, so players can learn the count (the finisher is
+                // always the heavy).
+                ComboLength = 4;
                 ComboEndStep = ComboLength - 1;
                 bool atUpBackPole = Main.rand.NextBool();
                 ComboKinds = 0;
@@ -3030,6 +3103,14 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
         ///<summary>Arms the loose sword's windup: it lerps from the idle pose toward this kind's
         ///swing-start pose over [windupStartTick, releaseTick]. Call once per slash, at (or just
         ///before) the tick the windup should visibly begin.</summary>
+        // Exaggerated re-cock between chained cuts: the blade is pulled RecockOvershootRadians past the next
+        // cut's start pose (further back, away from where it just ended), held there, then dropped onto the
+        // start pose right at the release, so "another cut is loading" reads from the pose alone.
+        const float RecockOvershootRadians = 0.4f;
+        const int RecockExtraHoldTicks = 6;
+        const float RecockPullFraction = 0.6f;  // share of the hold spent pulling back to the overshoot
+        const float RecockDropFraction = 0.25f; // final share spent dropping onto the start pose
+
         void ArmSlashWindup(int kind, int windupStartTick, int releaseTick, bool chained = false)
         {
             SlashWindupKind = kind;
@@ -3120,8 +3201,43 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     fromReach = SlashReach(SlashActiveKind, endProgress);
                 }
 
-                phi = MathHelper.Lerp(fromPhi, SlashPhi(SlashWindupKind, 0f), windupEase);
-                reach = MathHelper.Lerp(fromReach, SlashReach(SlashWindupKind, 0f), windupEase);
+                float startPhi = SlashPhi(SlashWindupKind, 0f);
+                float startReach = SlashReach(SlashWindupKind, 0f);
+
+                if (!SlashWindupChained)
+                {
+                    phi = MathHelper.Lerp(fromPhi, startPhi, windupEase);
+                    reach = MathHelper.Lerp(fromReach, startReach, windupEase);
+                    return;
+                }
+
+                // Chained re-cock in three beats: pull back past the start pose, hold, drop onto it.
+                // The overshoot continues the way the blade is travelling (from the last end pose toward
+                // the next start), so it always reads as "further back", never as a reversal.
+                float recockDirection = Math.Sign(startPhi - fromPhi);
+                float overshootPhi = startPhi + recockDirection * RecockOvershootRadians;
+                float dropStart = 1f - RecockDropFraction;
+
+                if (windupProgress < RecockPullFraction)
+                {
+                    float pull = windupProgress / RecockPullFraction;
+                    float pullSmoothed = pull * pull * (3f - 2f * pull);
+                    float pullEase = 1f - (float)Math.Pow(1f - pullSmoothed, 2.6f);
+                    phi = MathHelper.Lerp(fromPhi, overshootPhi, pullEase);
+                    reach = MathHelper.Lerp(fromReach, startReach, pullEase);
+                }
+                else if (windupProgress < dropStart)
+                {
+                    phi = overshootPhi;
+                    reach = startReach;
+                }
+                else
+                {
+                    float drop = (windupProgress - dropStart) / RecockDropFraction;
+                    float dropSmoothed = drop * drop * (3f - 2f * drop);
+                    phi = MathHelper.Lerp(overshootPhi, startPhi, dropSmoothed);
+                    reach = startReach;
+                }
                 return;
             }
 
@@ -3640,7 +3756,8 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     judgment ? 0.24f : 0.18f);
             }
 
-            if (State == AttackState.DeathNova && AttackTimer > 0 && AttackTimer <= LongChannelTicks)
+            bool novaCharging = State == AttackState.DeathNova || State == AttackState.PhaseTransition;
+            if (novaCharging && AttackTimer > 0 && AttackTimer <= LongChannelTicks)
             {
                 float chargeProgress = MathHelper.Clamp(AttackTimer / (float)LongChannelTicks, 0f, 1f);
                 float chargeRadius = MathHelper.Lerp(220f, 38f, chargeProgress);
@@ -3733,6 +3850,50 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             // away from the grip or imply a larger damage shape because every copy shares the pose.
             Vector2 swordDrawPosition = handPivot - screenPos;
             Vector2 swordScale = new Vector2(lengthScale, 1f) * NPC.scale;
+
+            // A drawn sprite is tinted by its own pixels, so a dark blade can't be lit up by colour alone.
+            // Build a premultiplied-white copy of the sword (same alpha) once; the combo glow and the dash
+            // flash both tint it.
+            if (swordSilhouette == null || swordSilhouette.IsDisposed)
+            {
+                Color[] silhouettePixels = new Color[sword.Width * sword.Height];
+                sword.GetData(silhouettePixels);
+
+                for (int i = 0; i < silhouettePixels.Length; i++)
+                {
+                    int alpha = silhouettePixels[i].A;
+                    silhouettePixels[i] = new Color(alpha, alpha, alpha, alpha);
+                }
+
+                swordSilhouette = new Texture2D(Main.graphics.GraphicsDevice, sword.Width, sword.Height);
+                swordSilhouette.SetData(silhouettePixels);
+            }
+
+            // Combo-continues tell: a strong glow wraps the blade only while another cut is coming (bone
+            // white in phase 1, burning crimson in phase 2), so a finished chain reads as finished. Behind
+            // the sword: a wide soft halo, then 8 copies 4px out for a hard rim. Alpha 0 = additive.
+            bool chainState = State == AttackState.ReaperWeave || State == AttackState.ReapersPendulum
+                || State == AttackState.TripleReaperCombo;
+            if (chainState && ComboContinueGlow > 0f)
+            {
+                Color continueColor = new Color(225, 220, 255, 0);
+                if (PhaseTwo)
+                {
+                    continueColor = new Color(255, 70, 45, 0);
+                }
+                float continuePulse = 0.85f + 0.15f * (float)Math.Sin(Main.GlobalTimeWrappedHourly * 14f);
+                float continueStrength = ComboContinueGlow * continuePulse * deathFadeOpacity;
+
+                Vector2 continueHaloScale = new Vector2(swordScale.X * 1.06f, swordScale.Y * 2.1f);
+                spriteBatch.Draw(swordSilhouette, swordDrawPosition, null, continueColor * (continueStrength * 0.45f),
+                    swordRotation, swordOrigin, continueHaloScale, swordEffects, 0f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector2 rimOffset = (MathHelper.PiOver4 * i).ToRotationVector2() * 4f;
+                    spriteBatch.Draw(swordSilhouette, swordDrawPosition + rimOffset, null, continueColor * (continueStrength * 0.5f),
+                        swordRotation, swordOrigin, swordScale, swordEffects, 0f);
+                }
+            }
             if (PhaseTwo)
             {
                 float glowPulse = 0.4f + 0.08f * (float)Math.Sin(Main.GlobalTimeWrappedHourly * 8f);
@@ -3756,23 +3917,6 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 float flashFade = 1f - flashTick / (float)ThrustFlashTicks;
                 float flashRamp = Math.Min(1f, (flashTick + 1) / 2f);
                 float flashIntensity = flashRamp * flashFade * flashFade;
-
-                // A drawn sprite is tinted by its own pixels, so a dark blade can't be flashed white by
-                // colour alone. Build a premultiplied-white copy of the sword (same alpha) once.
-                if (swordSilhouette == null || swordSilhouette.IsDisposed)
-                {
-                    Color[] silhouettePixels = new Color[sword.Width * sword.Height];
-                    sword.GetData(silhouettePixels);
-
-                    for (int i = 0; i < silhouettePixels.Length; i++)
-                    {
-                        int alpha = silhouettePixels[i].A;
-                        silhouettePixels[i] = new Color(alpha, alpha, alpha, alpha);
-                    }
-
-                    swordSilhouette = new Texture2D(Main.graphics.GraphicsDevice, sword.Width, sword.Height);
-                    swordSilhouette.SetData(silhouettePixels);
-                }
 
                 // Alpha 0 = additive under Terraria's premultiplied blend (the phase-2 glow above uses
                 // the same trick). Second, wider pass at lower strength is the halo around the blade.
@@ -3839,17 +3983,18 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                     // Grows in quickly (ease-out over SplotchGrowTicks) then keeps swelling slowly until the burst.
                     float growProgress = MathHelper.Clamp(splotchAge / SplotchGrowTicks, 0f, 1f);
                     float easedGrow = 1f - (1f - growProgress) * (1f - growProgress);
-                    float maxScale = 0.16f + 0.12f * HashToUnit(seedIndex + 3); // 32-55px across at full grow
+                    float maxScale = (0.16f + 0.12f * HashToUnit(seedIndex + 3)) * Gores.NitoDeathSmoke.SizeScale; // 31-54px across at full grow
                     float splotchScale = maxScale * (easedGrow + splotchAge * 0.004f);
 
-                    float spinDirection = 1f;
+                    // Never rotated: the smoke is pixel art and only reads as smoke upright. A hashed
+                    // horizontal mirror gives the splotches variety instead.
+                    SpriteEffects splotchFlip = SpriteEffects.None;
                     if (HashToUnit(seedIndex + 4) < 0.5f)
                     {
-                        spinDirection = -1f;
+                        splotchFlip = SpriteEffects.FlipHorizontally;
                     }
-                    float splotchRotation = HashToUnit(seedIndex + 5) * MathHelper.TwoPi + spinDirection * splotchAge * 0.03f;
 
-                    // Frames 0-3 are the full splash shapes; 4-6 are the broken-up tail of the animation.
+                    // Frames 0-3 are the solid smoke shapes; 4-5 are the broken-up wisps at the end.
                     int splotchFrame = (int)(HashToUnit(seedIndex + 6) * 4f);
                     if (splotchFrame > 3)
                     {
@@ -3859,8 +4004,8 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                         Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight);
                     // Full brightness: the sprite's own pixels are black/dark violet and must read in a dark arena.
                     Color splotchColor = Color.White * easedGrow;
-                    spriteBatch.Draw(splash, splotchCenter - screenPos, splotchSource, splotchColor, splotchRotation,
-                        splashOrigin, splotchScale, SpriteEffects.None, 0f);
+                    spriteBatch.Draw(splash, splotchCenter - screenPos, splotchSource, splotchColor, 0f,
+                        splashOrigin, splotchScale, splotchFlip, 0f);
                 }
             }
             return false;
@@ -3944,15 +4089,16 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
         // One black splash cloud thrown out along angle, starting just off his body. Gores are positioned by
         // their top-left corner, so subtracting half the splash frame (unscaled) puts the cloud's centre there.
-        // Scale 0.4-0.6 keeps the 198px splash frame at roughly 80-120px across.
+        // Scale 0.4-0.6 x SizeScale keeps the 96px smoke frame at roughly 80-115px across. Speed is spread
+        // 0.35-1x of the 20-tile speed so puffs fill the whole area instead of forming one ring.
         void SpawnDeathSmoke(Vector2 bodyCenter, float angle, int smokeType)
         {
             Vector2 direction = angle.ToRotationVector2();
             Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
             Vector2 spawnPosition = bodyCenter + direction * Main.rand.NextFloat(10f, 60f) - halfFrame;
-            Vector2 smokeVelocity = direction * Gores.NitoDeathSmoke.SpeedFor20Tiles * Main.rand.NextFloat(0.8f, 1f);
-            Gore smoke = Gore.NewGorePerfect(NPC.GetSource_Death(), spawnPosition, smokeVelocity, smokeType, Main.rand.NextFloat(0.4f, 0.6f));
-            smoke.rotation = Main.rand.NextFloat(MathHelper.TwoPi);
+            Vector2 smokeVelocity = direction * Gores.NitoDeathSmoke.SpeedFor20Tiles * Main.rand.NextFloat(0.35f, 1f);
+            float smokeScale = Main.rand.NextFloat(0.4f, 0.6f) * Gores.NitoDeathSmoke.SizeScale;
+            Gore.NewGorePerfect(NPC.GetSource_Death(), spawnPosition, smokeVelocity, smokeType, smokeScale);
         }
 
         // One black mote from somewhere across his whole body, flung outward. Scale 2.2-3.4.
@@ -3968,6 +4114,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
 
         // Visual-only and per machine on purpose: each client plays the arrival burst on the first tick it sees him.
         bool ArrivalBurstPlayed;
+        // Counts up from 0 after the arrival burst while the trailing smoke wave plays; -1 when idle.
+        int ArrivalSmokeTick = -1;
+        // The trailing wave starts as the first wave's puffs reach their last two frames and runs one more
+        // puff lifetime, so the smoke keeps rolling for about two lifetimes in total (~44 + ~44 puffs).
+        const int ArrivalTrailStartTick = 32;
+        const int ArrivalTrailEndTick = ArrivalTrailStartTick + 48;
 
         // His idle art is about 214x250px, centred 22px above NPC.Center (measured off the sheet). The arrival
         // burst packs that silhouette with dark dust, then blows it out to twice that size.
@@ -4054,21 +4206,34 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 ring.noGravity = true;
             }
 
-            // Smoke: 18 black splash clouds (the death-smoke gore) pushed out to about the 2x outline.
-            // That gore keeps 0.96 of its speed per tick, so it travels about 24.4x its starting speed.
-            int smokeType = ModContent.GoreType<Gores.NitoDeathSmoke>();
-            Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
-            for (int i = 0; i < 18; i++)
+            // Smoke, first wave: 44 black puffs evenly round him. A second wave follows from AI() as these
+            // finish their animation (ArrivalSmokeTick).
+            const int ArrivalSmokeCount = 44;
+            for (int i = 0; i < ArrivalSmokeCount; i++)
             {
-                float smokeAngle = MathHelper.TwoPi * i / 18f + Main.rand.NextFloat(-0.15f, 0.15f);
-                Vector2 smokeDirection = smokeAngle.ToRotationVector2();
-                Vector2 smokeStart = new Vector2(smokeDirection.X * ArrivalHalfWidth, smokeDirection.Y * ArrivalHalfHeight) * 0.4f;
-                Vector2 smokeTarget = new Vector2(smokeDirection.X * reachHalfWidth, smokeDirection.Y * reachHalfHeight) * 0.85f;
-                Vector2 smokeVelocity = (smokeTarget - smokeStart) / 24.4f;
-                Gore smoke = Gore.NewGorePerfect(NPC.GetSource_FromThis(), spriteCenter + smokeStart - halfFrame, smokeVelocity,
-                    smokeType, Main.rand.NextFloat(0.45f, 0.65f));
-                smoke.rotation = Main.rand.NextFloat(MathHelper.TwoPi);
+                float smokeAngle = MathHelper.TwoPi * i / ArrivalSmokeCount + Main.rand.NextFloat(-0.15f, 0.15f);
+                SpawnArrivalSmoke(smokeAngle);
             }
+            ArrivalSmokeTick = 0;
+        }
+
+        // One arrival smoke puff (the death-smoke gore) thrown out along angle from inside his body, landing at
+        // 0.45-0.9x of the 2x outline so the puffs fill it. Speed = distance / the gore's travel factor.
+        void SpawnArrivalSmoke(float angle)
+        {
+            Vector2 spriteCenter = NPC.Center + new Vector2(0f, -22f);
+            float reachHalfWidth = ArrivalHalfWidth * ArrivalReachMultiplier;
+            float reachHalfHeight = ArrivalHalfHeight * ArrivalReachMultiplier;
+            Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+
+            Vector2 smokeDirection = angle.ToRotationVector2();
+            Vector2 smokeStart = new Vector2(smokeDirection.X * ArrivalHalfWidth, smokeDirection.Y * ArrivalHalfHeight) * 0.4f;
+            float reachFraction = Main.rand.NextFloat(0.45f, 0.9f);
+            Vector2 smokeTarget = new Vector2(smokeDirection.X * reachHalfWidth, smokeDirection.Y * reachHalfHeight) * reachFraction;
+            Vector2 smokeVelocity = (smokeTarget - smokeStart) / Gores.NitoDeathSmoke.TravelPerStartSpeed;
+            float smokeScale = Main.rand.NextFloat(0.45f, 0.65f) * Gores.NitoDeathSmoke.SizeScale;
+            Gore.NewGorePerfect(NPC.GetSource_FromThis(), spriteCenter + smokeStart - halfFrame, smokeVelocity,
+                ModContent.GoreType<Gores.NitoDeathSmoke>(), smokeScale);
         }
 
         ///<summary>The killing blow does not kill him outright: CheckDead parks him at 1 HP in the Dying
@@ -4106,11 +4271,12 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
                 UsefulFunctions.ScreenShake(NPC.Center, 12f, 30);
                 SoundEngine.PlaySound(SoundID.Item14 with { Volume = 1f, Pitch = -0.45f }, NPC.Center);
 
-                // 20 dark smoke clouds evenly round him, ~20 tiles out over 90 ticks
-                // (NitoDeathSmoke handles drag, spin, fade and tile pass-through).
-                for (int i = 0; i < 20; i++)
+                // 96 black smoke puffs evenly round him, 7-20 tiles out over one 48-tick puff life
+                // (NitoDeathSmoke handles drag, rise, swell, fade and tile pass-through).
+                const int BurstSmokeCount = 96;
+                for (int i = 0; i < BurstSmokeCount; i++)
                 {
-                    float angle = MathHelper.TwoPi * i / 20f + Main.rand.NextFloat(-0.12f, 0.12f);
+                    float angle = MathHelper.TwoPi * i / BurstSmokeCount + Main.rand.NextFloat(-0.12f, 0.12f);
                     SpawnDeathSmoke(bodyCenter, angle, smokeType);
                 }
 
@@ -4122,11 +4288,14 @@ namespace tsorcRevamp.NPCs.Bosses.GravelordNito
             }
             if (AttackTimer > burstTick && AttackTimer <= streamEndTick && !Main.dedServ)
             {
-                // 50 clouds over the 60 ticks: one on 5 of every 6 ticks, random directions.
+                // 220 puffs over the 60 ticks: four on 11 of every 12 ticks, random directions.
                 int streamTick = AttackTimer - burstTick;
-                if (streamTick % 6 != 0)
+                if (streamTick % 12 != 0)
                 {
-                    SpawnDeathSmoke(bodyCenter, Main.rand.NextFloat(MathHelper.TwoPi), smokeType);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        SpawnDeathSmoke(bodyCenter, Main.rand.NextFloat(MathHelper.TwoPi), smokeType);
+                    }
                 }
                 for (int i = 0; i < 5; i++)
                 {

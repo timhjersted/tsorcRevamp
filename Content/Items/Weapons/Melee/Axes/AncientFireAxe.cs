@@ -11,6 +11,7 @@ using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords.BroadswordRework.Commo
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords.BroadswordRework.Utilities._Extensions;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
 using tsorcRevamp.Content.Projectiles.Melee.Axes;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
 {
@@ -23,6 +24,9 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
     /// </summary>
     public abstract class AncientFireAxeForm : ModItem
     {
+        public const byte HellfireChargePerkLevel = 3;
+        public const int ChargeReductionPercent = 25;
+
         // Cursor this close to a choppable tile = the player is felling a tree, so no charging.
         private const float ChopCheckRange = 10f * 16f;
         // Quick underhand flourish when the thrown short axe is picked up while held.
@@ -140,11 +144,17 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
             {
                 Item heldItem = player.inventory[player.selectedItem];
                 int prefix = heldItem.prefix;
+                byte upgradesEarned = WeaponReinforcement.GetUpgradesEarned(heldItem);
                 heldItem.ChangeItemType(OtherFormType);
 
                 if (prefix != 0)
                 {
                     heldItem.Prefix(prefix);
+                }
+
+                if (upgradesEarned > 0)
+                {
+                    heldItem.GetGlobalItem<WeaponReinforcementGlobalItem>().UpgradesEarned = upgradesEarned;
                 }
 
                 SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.5f, Pitch = 0.3f }, player.Center);
@@ -178,6 +188,26 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
             }
 
             heldState = HeldAttackState.Charging;
+        }
+
+        protected int GetEffectiveChargeTicks()
+        {
+            if (WeaponReinforcement.Enabled && WeaponReinforcement.GetDisplayedLevel(Item) >= HellfireChargePerkLevel)
+            {
+                return (int)Math.Round(ChargeTicksRequired * (1f - ChargeReductionPercent / 100f));
+            }
+
+            return ChargeTicksRequired;
+        }
+
+        protected int GetMeleeBurnBuffId()
+        {
+            if (WeaponReinforcement.Enabled && WeaponReinforcement.GetDisplayedLevel(Item) >= HellfireChargePerkLevel)
+            {
+                return BuffID.OnFire3;
+            }
+
+            return BuffID.OnFire;
         }
 
         // Runs after vanilla has decremented itemAnimation and before the use style / melee hit code,
@@ -235,12 +265,14 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
                 return;
             }
 
+            int requiredChargeTicks = GetEffectiveChargeTicks();
+
             if (!player.controlUseItem)
             {
                 // The swing is live from this tick (noMelee was set above while still Charging).
                 Item.noMelee = handEmpty;
 
-                if (chargeTicks >= ChargeTicksRequired)
+                if (chargeTicks >= requiredChargeTicks)
                 {
                     OnChargeReleased(player, isOwner);
                 }
@@ -273,7 +305,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
             }
 
             // Axe-head glow that builds with the charge, so the player can read the timing.
-            float chargeProgress = MathHelper.Clamp(chargeTicks / (float)ChargeTicksRequired, 0f, 1f);
+            float chargeProgress = MathHelper.Clamp(chargeTicks / (float)requiredChargeTicks, 0f, 1f);
             int glowDustType = ChargeFuelled(player) ? DustID.Torch : DustID.Smoke;
 
             if (Main.rand.NextFloat() < 0.25f + chargeProgress * 0.6f)
@@ -285,7 +317,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
             }
 
             // Fully charged cue: chime + a flare off the axe head.
-            if (chargeTicks == ChargeTicksRequired)
+            if (chargeTicks == requiredChargeTicks)
             {
                 SoundEngine.PlaySound(SoundID.MaxMana with { Pitch = -0.3f }, player.Center);
                 Vector2 flareCenter = AxeHeadPosition(player);
@@ -678,7 +710,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
 
         public override void OnHitNPC(Player player, NPC target, NPC.HitInfo hit, int damageDone)
         {
-            target.AddBuff(BuffID.OnFire, MeleeOnFireTicks, false);
+            target.AddBuff(GetMeleeBurnBuffId(), MeleeOnFireTicks, false);
         }
     }
 
@@ -778,8 +810,10 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
 
         public override void OnHitNPC(Player player, NPC target, NPC.HitInfo hit, int damageDone)
         {
-            target.AddBuff(BuffID.OnFire, AncientFireAxe.MeleeOnFireTicks, false);
-            Projectile.NewProjectileDirect(Projectile.InheritSource(Item), player.Center, UsefulFunctions.Aim(player.Center, Main.MouseWorld, 7.5f), ModContent.ProjectileType<AncientFireAxeFireball>(), (int)player.GetTotalDamage(DamageClass.Melee).ApplyTo(Item.damage), player.GetTotalKnockback(DamageClass.Melee).ApplyTo(Item.knockBack), Main.myPlayer, Item.crit + player.GetTotalCritChance(DamageClass.Melee));
+            target.AddBuff(GetMeleeBurnBuffId(), AncientFireAxe.MeleeOnFireTicks, false);
+            int fireballDamage = player.GetWeaponDamage(Item);
+            float fireballKnockback = player.GetTotalKnockback(DamageClass.Melee).ApplyTo(Item.knockBack);
+            Projectile.NewProjectileDirect(Projectile.InheritSource(Item), player.Center, UsefulFunctions.Aim(player.Center, Main.MouseWorld, 7.5f), ModContent.ProjectileType<AncientFireAxeFireball>(), fireballDamage, fireballKnockback, Main.myPlayer, Item.crit + player.GetTotalCritChance(DamageClass.Melee));
         }
     }
 }

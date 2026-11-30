@@ -116,6 +116,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int HeadArmorItemType => ItemID.SpookyHelmet;
         protected override int BodyArmorItemType => ItemID.VortexBreastplate;
         protected override int LegsArmorItemType => ItemID.JimsLeggings;
+        // Near-black jade skin, as Red Knight does: during the Estus drink the armour has been seen drawing
+        // see-through, and the default orange skin under it read as a bare body.
+        protected override Color PuppetSkinColor => new Color(14, 26, 20);
         protected override int HeadArmorDyeItemType => ItemID.GreenandBlackDye;
         protected override int BodyArmorDyeItemType => ItemID.GreenandBlackDye;
         protected override int LegsArmorDyeItemType => ItemID.GreenandBlackDye;
@@ -190,22 +193,35 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override float LogicalWindupSettleFraction => 0.45f;
         protected override float ComboTelegraphMultiplier => 1f;
         protected override int MinComboTelegraphTicks => 20;
-        protected override float ComboTelegraphAdvanceSpeedMult => 0.85f;
+        protected override float ComboTelegraphAdvanceSpeedMult => 1.0f;
         protected override float ComboTelegraphAdvanceStopDistance => MeleeRange * 0.60f;
         protected override float LeapLandingStandoff => 24f;
+
+        // Quicker leaps: 8.6 launch (base 9.5) cuts flat-ground airtime 63t -> 57t, while the faster TopSpeed
+        // keeps the max leap range (launch speed x forward cap) at the old ~440px.
+        protected override float LeapAttackUpSpeed => 8.6f;
+        protected override float AerialLeapDiveSpeed => 10.5f;
+
+        // Teleport: 30t telegraph + the 10t hidden reveal set in SetDefaults = 40t total (was 90 + 30).
+        protected override int TeleportTelegraphTicks => 30;
+        public override bool TeleportIllusionUsesSmokeSprite => true;
+
+        // Gale Dive homes on the player until ~200px out (135 strike range + 64), then commits: 10.5 px/t leaves
+        // ~19t of fixed line to read and roll.
+        protected override float AerialLeapDiveTrackingStrength => 0.16f;
         protected override float LeapAttackForwardSpeed => TopSpeed * 2.15f;
         protected override float LeapAttackTargetLeadTicks => 10f;
         protected override float LeapAttackAscentTrackingStrength => 0.10f;
         protected override int MeleeComboChance => 100;
-        protected override int RangedStartMeleeComboChance => 65;
-        protected override int MeleeRecoveryTicks => 22;
+        protected override int RangedStartMeleeComboChance => 85;
+        protected override int MeleeRecoveryTicks => 18;
         protected override int CasualStrollChance => 0;
         protected override bool CanStab => false;
         protected override bool HasSlashVFX => true;
         protected override Color SlashVFXColor => new Color(75, 255, 130);
         protected override float SlashVFXOpacity => 0.55f;
 
-        protected override float TopSpeed => 3.25f;
+        protected override float TopSpeed => 3.6f;
         protected override float Acceleration => 0.12f;
         protected override int MeleeTelegraphTicks => 30;
         protected override bool SlowDownBeforeMelee => false;
@@ -300,8 +316,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 75,
                 Preferred = ComboRangeBand.Close,
                 InitialFlashColor = new Color(80, 255, 130),
-                CooldownAfterUse = 65,
-                RecoveryTicks = 22,
+                CooldownAfterUse = 42,
+                RecoveryTicks = 18,
                 MoveBrake = 0.18f,
                 RuntimeV2Clip = EmeraldCutClip,
                 Steps = new[]
@@ -315,8 +331,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 95,
                 Preferred = ComboRangeBand.Close,
                 InitialFlashColor = new Color(60, 240, 145),
-                CooldownAfterUse = 125,
-                RecoveryTicks = 26,
+                CooldownAfterUse = 80,
+                RecoveryTicks = 22,
                 MoveBrake = 0.14f,
                 Steps = new[]
                 {
@@ -330,8 +346,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 70,
                 Preferred = ComboRangeBand.Mid,
                 InitialFlashColor = new Color(90, 255, 165),
-                CooldownAfterUse = 155,
-                RecoveryTicks = 28,
+                CooldownAfterUse = 100,
+                RecoveryTicks = 24,
                 MoveBrake = 0.08f,
                 Steps = new[]
                 {
@@ -345,10 +361,10 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 58,
                 Preferred = ComboRangeBand.Close,
                 InitialFlashColor = new Color(110, 255, 200),
-                CooldownAfterUse = 195,
+                CooldownAfterUse = 125,
                 HeavyCommit = true,
                 HyperArmor = true,
-                RecoveryTicks = 30,
+                RecoveryTicks = 26,
                 MoveBrake = 0f,
                 Steps = new[]
                 {
@@ -374,11 +390,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 85,
                 Preferred = ComboRangeBand.Mid,
                 InitialFlashColor = new Color(70, 255, 130),
-                CooldownAfterUse = 145,
+                CooldownAfterUse = 95,
                 HeavyCommit = true,
                 HyperArmor = true,
                 RangedStartOnly = true,
-                RecoveryTicks = 24,
+                RecoveryTicks = 20,
                 MoveBrake = 0.06f,
                 Steps = new[]
                 {
@@ -404,11 +420,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 BaseWeight = 100,
                 Preferred = ComboRangeBand.Any,
                 InitialFlashColor = new Color(100, 255, 170),
-                CooldownAfterUse = 270,
+                CooldownAfterUse = 175,
                 HeavyCommit = true,
                 HyperArmor = true,
                 AirborneStartOnly = true,
-                RecoveryTicks = 26,
+                RecoveryTicks = 22,
                 MoveBrake = 0f,
                 Steps = new[]
                 {
@@ -478,6 +494,10 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.npcSlots = 10f;
             Music = MusicID.Boss5;
 
+            // Full 0.3 gravity even in the space layer: vanilla scales NPC gravity down to 0.25x up there, which made
+            // every leap float and overshoot, since the leap solver assumes 0.3. SetDefaults resets this flag.
+            NPC.GravityIgnoresSpace = true;
+
             tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             globalNPC.PoiseMax = 75f;
             globalNPC.PoiseStaggerResetsAI = true;
@@ -491,6 +511,7 @@ namespace tsorcRevamp.NPCs.Invaders
             globalNPC.CanTeleport = true;
             globalNPC.TeleportStyle = TeleportStyle.Aggressive;
             globalNPC.TeleportVisualStyle = TeleportVisualStyle.MagicIllusion;
+            globalNPC.TeleportAppearanceDelay = 10;
             globalNPC.TeleportMaxCharges = -1;
             globalNPC.PatrolMode = PatrolMode.ReturnToSpawn;
             globalNPC.RouteReaggroRange = 60f * 16f;
@@ -1268,6 +1289,172 @@ namespace tsorcRevamp.NPCs.Invaders
                     (int)NPC.Center.X,
                     (int)NPC.Center.Y,
                     ModContent.NPCType<KhaiosTransitionOrb>());
+
+                // Death explosion: a harmless copy of the Grand Comet's blue solar blast (ai[0] = 1 disables its damage).
+                Projectile.NewProjectile(
+                    NPC.GetSource_Death(),
+                    NPC.Center,
+                    Vector2.Zero,
+                    ModContent.ProjectileType<KhaiosCometBlast>(),
+                    0,
+                    0f,
+                    Main.myPlayer,
+                    1f);
+
+                // 20 azure flames in 4 waves of 5, one wave every 10 ticks. Each wave is 72 deg apart and the next wave is
+                // turned 18 deg, so the four waves fill 20 evenly spaced directions.
+                float waveTurn = MathHelper.TwoPi / KhaiosDeathFlame.FlameCount;
+                for (int flame = 0; flame < KhaiosDeathFlame.FlameCount; flame++)
+                {
+                    int wave = flame / KhaiosDeathFlame.FlamesPerWave;
+                    int slot = flame % KhaiosDeathFlame.FlamesPerWave;
+                    float angle = slot * MathHelper.TwoPi / KhaiosDeathFlame.FlamesPerWave + wave * waveTurn - MathHelper.PiOver2;
+                    float delayTicks = wave * KhaiosDeathFlame.WaveIntervalTicks;
+                    float waveLeader = 0f;
+                    if (slot == 0)
+                    {
+                        waveLeader = 1f;
+                    }
+
+                    Projectile.NewProjectile(
+                        NPC.GetSource_Death(),
+                        NPC.Center,
+                        Vector2.Zero,
+                        ModContent.ProjectileType<KhaiosDeathFlame>(),
+                        0,
+                        0f,
+                        Main.myPlayer,
+                        delayTicks,
+                        angle,
+                        waveLeader);
+                }
+            }
+        }
+
+        // Phase-one death explosion, every client (HitEffect runs everywhere; OnKill only on the server). Five layers,
+        // ~520 motes: emerald/gold body blast, fast white sparks, a jade double ring, billowing haze, then a converging
+        // ring that streams back into the death point, where KhaiosTransitionOrb begins its gather for the Spirit's intro.
+        public override void HitEffect(NPC.HitInfo hit)
+        {
+            base.HitEffect(hit);
+
+            if (NPC.life > 0 || Main.dedServ || NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().IsTeleportIllusion)
+            {
+                return;
+            }
+
+            Vector2 center = NPC.Center;
+            SoundEngine.PlaySound(SoundID.DD2_ExplosiveTrapExplode with { Volume = 0.8f, Pitch = -0.25f }, center);
+            SoundEngine.PlaySound(
+                new SoundStyle("tsorcRevamp/Sounds/DarkSouls/explosion-wind-tail") with { Volume = 0.7f, Pitch = -0.2f },
+                center);
+            UsefulFunctions.ScreenShake(center, 12f, 34, distanceFalloff: 1100f);
+
+            // Body (200): emerald and gold, two hues alternating with a minority of cursed-green.
+            for (int i = 0; i < 200; i++)
+            {
+                Vector2 direction = Main.rand.NextVector2Unit();
+                int bodyType = DustID.GreenTorch;
+                Color bodyTint = new Color(70, 255, 140);
+                if (i % 3 == 0)
+                {
+                    bodyType = DustID.GoldFlame;
+                    bodyTint = new Color(255, 225, 110);
+                }
+                else if (i % 5 == 0)
+                {
+                    bodyType = DustID.CursedTorch;
+                    bodyTint = Color.White;
+                }
+
+                Dust body = Dust.NewDustPerfect(
+                    center + direction * Main.rand.NextFloat(4f, 60f),
+                    bodyType,
+                    direction * Main.rand.NextFloat(2.5f, 13f),
+                    40,
+                    bodyTint,
+                    Main.rand.NextFloat(1.0f, 1.6f));
+                body.noGravity = true;
+            }
+
+            // Sparks (110): small, fastest, near-opaque white and electric cyan; the explosion's leading edge.
+            for (int i = 0; i < 110; i++)
+            {
+                Vector2 direction = Main.rand.NextVector2Unit();
+                int sparkType = DustID.AncientLight;
+                Color sparkTint = Color.White;
+                if (i % 2 == 0)
+                {
+                    sparkType = DustID.Electric;
+                    sparkTint = new Color(160, 255, 220);
+                }
+
+                Dust spark = Dust.NewDustPerfect(
+                    center + direction * Main.rand.NextFloat(0f, 20f),
+                    sparkType,
+                    direction * Main.rand.NextFloat(12f, 22f),
+                    0,
+                    sparkTint,
+                    Main.rand.NextFloat(0.55f, 0.95f));
+                spark.noGravity = true;
+            }
+
+            // Double ring (2 x 48): the second ring is offset half a step and runs slower/smaller, filling the gaps.
+            for (int ring = 0; ring < 2; ring++)
+            {
+                float ringSpeed = 14f - ring * 4.5f;
+                float ringPhase = ring * (MathHelper.Pi / 48f) + 0.13f;
+                for (int i = 0; i < 48; i++)
+                {
+                    Vector2 direction = (MathHelper.TwoPi * i / 48f + ringPhase).ToRotationVector2();
+                    int ringType = DustID.GreenTorch;
+                    if (ring == 1)
+                    {
+                        ringType = DustID.GoldFlame;
+                    }
+
+                    Dust ringMote = Dust.NewDustPerfect(center + direction * 24f, ringType, direction * ringSpeed, 20, Color.White, 1.35f - ring * 0.2f);
+                    ringMote.noGravity = true;
+                }
+            }
+
+            // Haze (50): green-grey smoke that billows (spawn small, fadeIn grows it) and outlasts the fire.
+            for (int i = 0; i < 50; i++)
+            {
+                Dust haze = Dust.NewDustPerfect(
+                    center + Main.rand.NextVector2Circular(70f, 70f),
+                    DustID.Smoke,
+                    Main.rand.NextVector2Circular(3.2f, 3.2f),
+                    150,
+                    new Color(60, 110, 80),
+                    Main.rand.NextFloat(0.55f, 0.85f));
+                haze.fadeIn = Main.rand.NextFloat(1.35f, 1.75f);
+                haze.noGravity = true;
+                haze.noLight = true; // dust-lint: ok (billowing background haze)
+            }
+
+            // Converge (64): motes spawned 220-340px out, streaming inward to the centre. They read as the scattered soul
+            // being pulled back together, handing off to the transition orb's gather. noGravity torch dust keeps 92% of
+            // its speed per tick, so it coasts speed/0.08 px in total: speed = distance * 0.085 stops just at the centre.
+            for (int i = 0; i < 64; i++)
+            {
+                Vector2 direction = Main.rand.NextVector2Unit();
+                float startDistance = Main.rand.NextFloat(220f, 340f);
+                float inwardSpeed = startDistance * 0.085f;
+                int convergeType = DustID.GoldFlame;
+                if (i % 2 == 0)
+                {
+                    convergeType = DustID.GreenTorch;
+                }
+
+                Dust converge = Dust.NewDustPerfect(
+                    center + direction * startDistance,
+                    convergeType,
+                    -direction * inwardSpeed,
+                    30,
+                    Color.White,
+                    Main.rand.NextFloat(1.1f, 1.5f));
+                converge.noGravity = true;
             }
         }
 

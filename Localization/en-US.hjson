@@ -914,8 +914,8 @@ Mods: {
 				CapUnlocked: Bonfire Weapon Reinforcement cap has risen to +{0}!
 				CapUnlockedRadiant: Radiant Embers unlocked! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				TooltipBadge: "[c/e8c168:Iconic Weapon — Reinforceable at Bonfires (+{0} / +{1})]"
-				TooltipPerkActive: "[c/90f0a0:+{0} Perk Active: {1}]"
-				TooltipPerkLocked: "[c/a09a92:+{0} Perk: {1}]"
+				TooltipPerkActive: +{0} Perk Active: {1}
+				TooltipPerkLocked: +{0} Perk: {1}
 			}
 		}
 
@@ -6592,6 +6592,8 @@ Mods: {
 			FreezeBolt: {
 				DisplayName: Frozen Tear
 				Tooltip: Casts a fast-moving bolt of ice
+				ReinforcementPerk4: Ice bolts travel significantly faster
+				ReinforcementPerk6: Fires super-fast ribbon bolts of ice with a damaging water trail
 			}
 
 			FreezeBolt2: {
@@ -6994,15 +6996,18 @@ Mods: {
 
 			AncientFireAxe: {
 				DisplayName: Owl's Greataxe
+				ReinforcementPerk3: Charge attacks ready {0}% faster and melee hits inflict Hellfire
 				Tooltip:
 					'''
 					The blade hits with a powerful magic flame.
-					Knocks back foes with a force that also sets them ablaze, doing damage over time.
-					Hold attack on the ground for {0} second(s), then release for a heavy swing that sends a fire wave {4} tiles along the ground
+					Knocks back foes with a force that also sets them ablaze over time.
+					Hold attack on the ground for {0} second(s), then release for a heavy swing
+					that sends a fire wave {4} tiles along the ground
 					Underhand held swings also lift you {6} tiles into the air
-					Hold attack in the air: an overhand swing plunges into a slam that erupts the fire wave on landing, an underhand swing carries you upward
+					Hold attack in the air: an overhand swing plunges into a slam that erupts
+					the fire wave on landing; an underhand swing carries you upward
 					Held attacks cost {1} mana and deal {2}% more damage
-					Without enough mana they still deal {3}% more damage, but release no fire wave
+					Without enough mana they still deal {3}% more damage, with no fire wave
 					The fire wave sets foes ablaze for {5} seconds
 					Right click to switch to the short axe
 					'''
@@ -7013,9 +7018,10 @@ Mods: {
 				Tooltip:
 					'''
 					The blade hits with a powerful magic flame.
-					Spawns a bouncy fireball on-hit, which explodes for each enemy hit and when bouncing.
-					Hold attack for {0} second(s), then release to hurl the axe, dealing {1}% more damage
-					The axe bursts into a {2}-tile-wide blast of flame on the first thing it hits, setting foes ablaze for {3} seconds
+					Spawns a bouncy fireball on-hit that explodes on each hit and bounce.
+					Hold attack for {0} second(s), then release to hurl the axe ({1}% more damage)
+					Bursts into a {2}-tile-wide blast of flame on first impact,
+					setting foes ablaze for {3} seconds
 					It then sticks where it lands; walk over it to pick it back up
 					Right click to switch to the long axe
 					'''
@@ -7058,9 +7064,12 @@ Mods: {
 				Tooltip:
 					'''
 					The abyss-forged great axe-maul of the Grand Occultist
-					Every {0}rd swing is an overhead Dark Judgment slam dealing {1}% more damage and unleashing an abyssal shockwave
-					Tap Right-Click to hurl the axe, erupting Destined Death flames on impact and sticking into the ground until retrieved with an underhand catch swing
-					Hold Right-Click ({2} mana) to channel Staff-Axe Weave, firing fans of {3} homing magic Oolacile dark bolts
+					Every {0}rd swing is an overhead Dark Judgment slam dealing {1}% more damage
+					and unleashing an abyssal shockwave
+					Tap Right-Click to hurl the axe, erupting Destined Death flames on impact
+					and sticking into the ground until retrieved with an underhand catch swing
+					Hold Right-Click ({2} mana) to channel Staff-Axe Weave,
+					firing fans of {3} homing magic Oolacile dark bolts
 					'''
 			}
 
@@ -7094,6 +7103,21 @@ Mods: {
 					'''
 					Alternating overhead and rising cuts, opening opposite your last swing, build into a crushing slam
 					The slam deals {0}x damage
+					'''
+				ReinforcementPerk2:
+					'''
+					Every {0}rd hit erupts a crimson grave sword beneath
+					the highest-HP foe within {1} tiles
+					'''
+				ReinforcementPerk5:
+					'''
+					Grave sword eruptions summon {0} blades, spreading across
+					nearby foes or lining up beneath a single target
+					'''
+				ReinforcementPerk6:
+					'''
+					Hold Right-Click (up to {0}s) to raise the sword and conjure aerial
+					grave swords ({1} mana each), then release to slam and launch them
 					'''
 			}
 
@@ -7414,13 +7438,18 @@ Mods: {
 
 			SerpentsFangItem: {
 				DisplayName: Serpent's Fang
-				ReinforcementPerk2: After a Lunge lands, right-click again for a Venom Rush that dashes through enemies, striking each, invincible for {0:0.##}s
+				ReinforcementPerk2:
+					'''
+					After a Lunge lands, right-click again for a Venom Rush that
+					dashes through enemies, striking each, invincible for {0:0.##}s
+					'''
 				ReinforcementPerk3: Thrusts inflict Acid Venom; Lunge costs {0} stamina
 				ReinforcementPerk6: Lunges erupt {0} venom droplets and deal +{1}% crit damage
 				Tooltip:
 					'''
 					Left-click steps forward into a fast piercing thrust that poisons for {1}s
-					Right-click spends {0} stamina for a coiled lunge that always crits and inflicts Acid Venom for {2}s
+					Right-click spends {0} stamina for a coiled lunge that always crits
+					and inflicts Acid Venom for {2}s
 					Stops cleanly on impact so you do not slide into enemies
 					'''
 			}
@@ -7630,6 +7659,17 @@ Mods: {
 
 			ArtemisBow: {
 				DisplayName: Artemis Bow
+				ReinforcementPerk3:
+					'''
+					Hold Right-Click on the ground ({0} mana) to plant your feet (+{1} defense,
+					knockback immunity) and overdraw an armor-piercing Greatarrow (+{2} armor pen)
+					'''
+				ReinforcementPerk4:
+					'''
+					Releasing right after full draw triggers a Perfect Release:
+					guaranteed crit and +{0} armor penetration
+					'''
+				ReinforcementPerk6: Full-draw and overdrawn arrows gain +{0} penetration
 				Tooltip:
 					'''
 					A bow forged to slay demon-gods.
@@ -7705,11 +7745,13 @@ Mods: {
 				Tooltip:
 					'''
 					Fires two arrows
-					Hold FIRE to charge
+					Hold FIRE to charge; charging in mid-air suspends your fall and kicks you backward on release
 					Arrows are faster and more accurate when the bow is charged
 					Fully drawn shots deal {0}% more damage and pierce {1} more enemy
+					Full-draw aerial arrows ricochet off solid tiles toward the nearest enemy
 					Quick releases still loose a usable arrow with at least {2}% damage and {3}% speed
 					Quick releases cost as little as {4}% of the draw's stamina
+					Right-Click to vault into the air with {7} i-frames ({5} mana, {6} stamina)
 					'''
 			}
 
@@ -13051,6 +13093,12 @@ Mods: {
 			KhaiosStormArc.DisplayName: Khaios Storm Arc
 			KhaiosStormLattice.DisplayName: Khaios Storm Lattice
 			KhaiosStormOrb.DisplayName: Khaios Storm Orb
+			KhaiosCometBlast.DisplayName: Khaios Comet Blast
+			KhaiosDeathFlame.DisplayName: Khaios Death Flame
+			OssricsAerialSword.DisplayName: Ossrics Aerial Sword
+			OssricsGroundSword.DisplayName: Ossrics Ground Sword
+			OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
+			ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 		}
 
 		NPCs: {

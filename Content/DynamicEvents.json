@@ -3995,9 +3995,9 @@
   },
   {
     "EventID": "8fa2728d-34f1-4b1d-a001-afa1fe7ede75",
-    "CenterX": 4910.0,
-    "CenterY": 859.0,
-    "Radius": 102400.0,
+    "CenterX": 5159.0,
+    "CenterY": 848.0,
+    "Radius": 640000.0,
     "Square": false,
     "TriggerDust": 61,
     "VisibleRing": false,
@@ -4008,11 +4008,12 @@
     "MapCondition": "",
     "CustomAction": null,
     "SingleNpcMarker": true,
+    "ReplacedScriptedEvents": [],
     "Npcs": [
       {
         "NpcName": "Owl",
-        "SpawnX": 4910.0,
-        "SpawnY": 859.0,
+        "SpawnX": 5159.0,
+        "SpawnY": 848.0,
         "CustomHealth": null,
         "CustomDamage": null,
         "CustomDefense": null,

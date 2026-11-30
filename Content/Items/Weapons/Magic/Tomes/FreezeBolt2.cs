@@ -4,6 +4,7 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
 {
@@ -42,6 +43,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
             recipe.AddIngredient(ItemID.SoulofMight, 1);
             recipe.AddIngredient(ModContent.ItemType<DarkSoulItem>(), 60000);
             recipe.AddTile(TileID.DemonAltar);
+            // Superseded by reinforcing Frozen Tear to +4 when Weapon Reinforcement is enabled.
+            recipe.AddCondition(new Condition("", () => !WeaponReinforcement.Enabled));
 
             recipe.Register();
         }

@@ -5,6 +5,7 @@ using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Items.Materials.Titanite;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
 {
@@ -44,6 +45,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
             recipe.AddIngredient(ModContent.ItemType<BlueTitanite>(), 10);
             recipe.AddIngredient(ModContent.ItemType<DarkSoulItem>(), 90000);
             recipe.AddTile(TileID.DemonAltar);
+            // Superseded by reinforcing Frozen Tear to +6 when Weapon Reinforcement is enabled.
+            recipe.AddCondition(new Condition("", () => !WeaponReinforcement.Enabled));
 
             recipe.Register();
         }

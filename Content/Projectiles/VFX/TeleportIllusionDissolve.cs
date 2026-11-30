@@ -6,9 +6,17 @@ using Terraria.ModLoader;
 
 namespace tsorcRevamp.Content.Projectiles.VFX
 {
-    /// <summary>Networked one-shot visual used when a teleport illusion expires.</summary>
+    /// <summary>Networked one-shot visual used when a teleport illusion expires.
+    /// ai[0] = SmokeSpriteStyle swaps the falling cloud gores for KhaiosDeathSmoke puffs (Gores/Smoke.png), which drift,
+    /// rise and end on their animation's last frame.</summary>
     public class TeleportIllusionDissolve : ModProjectile
     {
+        public const float SmokeSpriteStyle = 1f;
+
+        // Smoke-sprite style: 8 puffs round the body reaching ~3 tiles (scale 0.25-0.35 x SizeScale = 48-67px clouds).
+        private const int SmokePuffCount = 8;
+        private const float SmokeReachPixels = 3f * 16f;
+
         private const int GoreHoldTicks = 30;
         private const int GoreFadeTicks = 30;
         private const int TotalLifetimeTicks = GoreHoldTicks + GoreFadeTicks + 4;
@@ -41,7 +49,25 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             {
                 Projectile.localAI[0] = 1f;
 
-                for (int i = 0; i < 3; i++)
+                bool smokeSprite = Projectile.ai[0] == SmokeSpriteStyle;
+                if (smokeSprite)
+                {
+                    // Gores sit by their top-left corner, so half the 96px frame is subtracted to centre each puff.
+                    int smokeType = ModContent.GoreType<Gores.KhaiosDeathSmoke>();
+                    Vector2 halfFrame = new Vector2(Gores.NitoDeathSmoke.FrameWidth, Gores.NitoDeathSmoke.FrameHeight) * 0.5f;
+                    float reachSpeed = SmokeReachPixels / Gores.NitoDeathSmoke.TravelPerStartSpeed;
+                    for (int i = 0; i < SmokePuffCount; i++)
+                    {
+                        float angle = MathHelper.TwoPi * i / SmokePuffCount + Main.rand.NextFloat(-0.3f, 0.3f);
+                        Vector2 direction = angle.ToRotationVector2();
+                        Vector2 spawnPosition = Projectile.Center + direction * Main.rand.NextFloat(4f, 14f) - halfFrame;
+                        Vector2 smokeVelocity = direction * reachSpeed * Main.rand.NextFloat(0.4f, 1f);
+                        float smokeScale = Main.rand.NextFloat(0.25f, 0.35f) * Gores.NitoDeathSmoke.SizeScale;
+                        Gore.NewGorePerfect(Projectile.GetSource_FromThis(), spawnPosition, smokeVelocity, smokeType, smokeScale);
+                    }
+                }
+
+                for (int i = 0; i < 3 && !smokeSprite; i++)
                 {
                     int goreType = Mod.Find<ModGore>($"Cloud Gore {i + 1}").Type;
                     Vector2 goreVelocity = Main.rand.NextVector2Circular(2.2f, 2.2f) + new Vector2(0f, -1.5f);

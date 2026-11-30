@@ -82,6 +82,23 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float BreathStandoffEasePixelsPerTick = 2.5f;
         private const float BreathBackoffSpeed = 3.4f;
 
+        // Breath facing is locked for the tell + sweep (the dragon faces the player from its flank side). The aim is
+        // clamped to that hemisphere: centre within 1.2 rad of level, swept line within 1.35, so the flame never points
+        // behind the head. A player who gets under or behind it simply escapes the cone.
+        private const float BreathMaxAimPitch = 1.2f;
+        private const float BreathMaxSweepPitch = 1.35f;
+
+        // Station hover. Within 280px of its anchor the dragon drifts straight at it (forwards or backwards) while the
+        // body keeps facing the target with up to 0.35 rad of look pitch. It only turns around by flying a loop: heading
+        // swings 0.045 rad/t at 3 px/t, a ~67px-radius arc over the top (or under, if already above its station), ~62t.
+        // 56px of horizontal hysteresis stops a player standing under the dragon from flipping it back and forth.
+        private const float StationRangePixels = 280f;
+        private const float StationLookPitchMax = 0.35f;
+        private const float FacingTurnRadPerTick = 0.045f;
+        private const float FacingTurnArcSpeed = 3.0f;
+        private const float FacingHysteresisPixels = 56f;
+        private const float FacingLoopUnderHeightPixels = 70f;
+
         private static readonly string StarForgerTextureBase = UsefulFunctions.RefactorableFilepath(typeof(StarForger));
         private static readonly string SoundBase = UsefulFunctions.RefactorableFilepath(typeof(CenterOfTheUniverseSound));
 
@@ -100,6 +117,10 @@ namespace tsorcRevamp.NPCs.Invaders
         private int stateTimer;
         private int attackCooldown = 90;
         private int flankSide = 1;
+        // Facing the dragon is turning toward (1 right, -1 left) and the direction of the loop doing it (-1/1 rad
+        // sign, 0 = not turning). Both are server-picked and synced; every machine flies the same arc from them.
+        private int desiredFacing = 1;
+        private int turnSign;
         private float headingAngle;
         private float breathAngle;
         private float breathCenterAngle;
@@ -226,6 +247,8 @@ namespace tsorcRevamp.NPCs.Invaders
             writer.WriteVector2(cometTargetPos);
             writer.Write(activeCometZoneIndex);
             writer.Write(lastAttackWasComet);
+            writer.Write((sbyte)desiredFacing);
+            writer.Write((sbyte)turnSign);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -243,6 +266,8 @@ namespace tsorcRevamp.NPCs.Invaders
             cometTargetPos = reader.ReadVector2();
             activeCometZoneIndex = reader.ReadInt32();
             lastAttackWasComet = reader.ReadBoolean();
+            desiredFacing = reader.ReadSByte();
+            turnSign = reader.ReadSByte();
         }
 
         public override void AI()
@@ -414,7 +439,7 @@ namespace tsorcRevamp.NPCs.Invaders
             float guardSide = target != null && target.Center.X >= owner.Center.X ? -1f : 1f;
             Vector2 desiredPos = owner.Center + new Vector2(guardSide * 170f, -155f + bobY);
 
-            SteerWithGentleCurve(desiredPos, HoverStrafeSpeed, DriftCruiseSpeed, 1f);
+            SteerWithGentleCurve(desiredPos, target, HoverStrafeSpeed, DriftCruiseSpeed, 1f);
 
             if (Main.netMode != NetmodeID.MultiplayerClient && target != null)
             {
@@ -444,7 +469,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             float bobY = MathF.Sin(Main.GlobalTimeWrappedHourly * 1.6f) * 28f;
             Vector2 flankAnchor = target.Center + new Vector2(flankSide * 310f, -135f + bobY);
-            SteerWithGentleCurve(flankAnchor, HoverStrafeSpeed, DriftCruiseSpeed, 1f);
+            SteerWithGentleCurve(flankAnchor, target, HoverStrafeSpeed, DriftCruiseSpeed, 1f);
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -492,10 +517,16 @@ namespace tsorcRevamp.NPCs.Invaders
             breathCenterAngle = (target.Center - origin).SafeNormalize(Vector2.UnitX).ToRotation();
             breathSweepDirection = Main.rand.NextBool() ? 1f : -1f;
             flankSide = NPC.Center.X >= target.Center.X ? 1 : -1;
+
+            // Face the player from the flank side for the whole breath; any loop in progress is abandoned.
+            desiredFacing = -flankSide;
+            turnSign = 0;
             breathStandoff = 0f;
             breathStandoffTarget = 0f;
             TransitionState(DragonState.BreathTell);
-            breathAngle = MathHelper.WrapAngle(breathCenterAngle + BreathSweepOffset());
+
+            // maxStep 0: no tracking, just the facing clamp and the opening breathAngle.
+            TrackBreathAim(target, 0f);
         }
 
         // Sweep offset from the tracked centre: held at the start side through the tell, then swept linearly across
@@ -524,6 +555,17 @@ namespace tsorcRevamp.NPCs.Invaders
                 breathCenterAngle = MathHelper.WrapAngle(breathCenterAngle + turn);
             }
 
+            // Keep the centre inside the locked facing's hemisphere (pitch measured from level on the facing side).
+            float facingBase = 0f;
+            if (desiredFacing < 0)
+            {
+                facingBase = MathF.PI;
+            }
+
+            float centerPitch = MathHelper.WrapAngle(breathCenterAngle - facingBase);
+            centerPitch = MathHelper.Clamp(centerPitch, -BreathMaxAimPitch, BreathMaxAimPitch);
+            breathCenterAngle = MathHelper.WrapAngle(facingBase + centerPitch);
+
             // Steep-aim back-off (server decides): the horizontal mouth gap that keeps the aim within the comfort pitch
             // is verticalGap / tan(0.9). Capped so mouth-to-player distance stays <= BreathRangePixels - 40.
             if (target != null && Main.netMode != NetmodeID.MultiplayerClient)
@@ -541,7 +583,9 @@ namespace tsorcRevamp.NPCs.Invaders
             float standoffStep = MathHelper.Clamp(breathStandoffTarget - breathStandoff, -BreathStandoffEasePixelsPerTick, BreathStandoffEasePixelsPerTick);
             breathStandoff += standoffStep;
 
-            breathAngle = MathHelper.WrapAngle(breathCenterAngle + BreathSweepOffset());
+            float sweptPitch = MathHelper.WrapAngle(breathCenterAngle + BreathSweepOffset() - facingBase);
+            sweptPitch = MathHelper.Clamp(sweptPitch, -BreathMaxSweepPitch, BreathMaxSweepPitch);
+            breathAngle = MathHelper.WrapAngle(facingBase + sweptPitch);
 
             bool syncTick = stateTimer % BreathAimSyncIntervalTicks == 0;
             if (syncTick && Main.netMode == NetmodeID.Server)
@@ -566,7 +610,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             // Curve smoothly into a close flanking vantage well inside the 460px flame cone.
             Vector2 approachVantage = target.Center + new Vector2(flankSide * 195f, -95f);
-            SteerWithGentleCurve(approachVantage, 3.2f, BreathApproachCruiseSpeed, 1.35f);
+            SteerWithGentleCurve(approachVantage, target, 3.2f, BreathApproachCruiseSpeed, 1.35f);
 
             if (!Main.dedServ)
             {
@@ -873,27 +917,117 @@ namespace tsorcRevamp.NPCs.Invaders
         }
 
         /// <summary>
-        /// Drives slow, majestic sentry flight using a continuous heading angle with capped angular
-        /// turn rate so turning around always follows a smooth CW or CCW arc instead of snapping.
+        /// Slow, majestic flight in three modes. A facing turn in progress flies its loop to the end. Far from the
+        /// destination (> StationRangePixels) the dragon cruises: velocity follows a heading with a capped turn rate,
+        /// so travel always curves. Near it, the dragon holds station: drifts straight at the anchor, forwards or
+        /// backwards, while the body faces the target; turning around starts a synced loop over the top or under.
         /// </summary>
-        private void SteerWithGentleCurve(Vector2 destination, float hoverSpeed, float cruiseSpeed, float turnMultiplier)
+        private void SteerWithGentleCurve(Vector2 destination, Player target, float hoverSpeed, float cruiseSpeed, float turnMultiplier)
         {
             Vector2 toDest = destination - NPC.Center;
             float distance = toDest.Length();
+            Vector2 toDestDirection = toDest.SafeNormalize(Vector2.Zero);
 
-            if (distance < 48f)
+            // ── Facing loop ── fly along the swinging heading (~67px-radius arc) with a weak pull toward the station.
+            // Ends once the heading is within the look band of the new facing; heading is synced, so all machines agree.
+            if (turnSign != 0)
             {
-                NPC.velocity *= 0.92f;
+                headingAngle = MathHelper.WrapAngle(headingAngle + turnSign * FacingTurnRadPerTick);
+
+                Vector2 arcVelocity = headingAngle.ToRotationVector2() * FacingTurnArcSpeed + toDestDirection * 0.6f;
+                NPC.velocity = Vector2.Lerp(NPC.velocity, arcVelocity, 0.12f);
+
+                float newFacingBase = 0f;
+                if (desiredFacing < 0)
+                {
+                    newFacingBase = MathF.PI;
+                }
+
+                float remainingTurn = MathHelper.WrapAngle(headingAngle - newFacingBase);
+                if (Math.Abs(remainingTurn) <= StationLookPitchMax)
+                {
+                    turnSign = 0;
+                }
+
                 return;
             }
 
-            float desiredAngle = toDest.ToRotation();
-            SteerHeadingToward(desiredAngle, MaxTurnRateRadPerTick * turnMultiplier);
+            // ── Cruise ── long hauls: the body points where it flies, turning at the capped rate.
+            if (distance > StationRangePixels)
+            {
+                float desiredAngle = toDest.ToRotation();
+                SteerHeadingToward(desiredAngle, MaxTurnRateRadPerTick * turnMultiplier);
 
-            float speedFactor = MathHelper.Clamp((distance - 48f) / 220f, 0f, 1f);
-            float targetSpeed = MathHelper.Lerp(hoverSpeed, cruiseSpeed, speedFactor);
-            Vector2 desiredVelocity = headingAngle.ToRotationVector2() * targetSpeed;
-            NPC.velocity = Vector2.Lerp(NPC.velocity, desiredVelocity, 0.08f);
+                float speedFactor = MathHelper.Clamp((distance - StationRangePixels) / 220f, 0f, 1f);
+                float targetSpeed = MathHelper.Lerp(hoverSpeed, cruiseSpeed, speedFactor);
+                Vector2 desiredVelocity = headingAngle.ToRotationVector2() * targetSpeed;
+                NPC.velocity = Vector2.Lerp(NPC.velocity, desiredVelocity, 0.08f);
+                return;
+            }
+
+            // ── Station ── server decides when to turn around to face the target. Loop over the top unless the dragon
+            // is already 70px+ above its station, then loop underneath so it doesn't keep climbing.
+            int currentFacing = 1;
+            if (MathF.Cos(headingAngle) < 0f)
+            {
+                currentFacing = -1;
+            }
+
+            if (target != null && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                float targetOffsetX = target.Center.X - NPC.Center.X;
+                int wantFacing = currentFacing;
+
+                if (targetOffsetX > FacingHysteresisPixels)
+                {
+                    wantFacing = 1;
+                }
+                else if (targetOffsetX < -FacingHysteresisPixels)
+                {
+                    wantFacing = -1;
+                }
+
+                if (wantFacing != currentFacing)
+                {
+                    bool loopUnder = NPC.Center.Y < destination.Y - FacingLoopUnderHeightPixels;
+
+                    // Over the top = rotate toward straight up: -rad when facing right, +rad when facing left.
+                    turnSign = -currentFacing;
+                    if (loopUnder)
+                    {
+                        turnSign = currentFacing;
+                    }
+
+                    desiredFacing = wantFacing;
+                    NPC.netUpdate = true;
+                    return;
+                }
+            }
+
+            // Drift straight at the anchor, easing off over the last 160px; the body doesn't turn to do it, so moving
+            // away from the player reads as hovering backwards.
+            float arriveFactor = MathHelper.Clamp(distance / 160f, 0f, 1f);
+            float stationTopSpeed = MathHelper.Lerp(hoverSpeed, cruiseSpeed, 0.5f);
+            float driftSpeed = stationTopSpeed * arriveFactor;
+            Vector2 driftVelocity = toDestDirection * driftSpeed;
+            NPC.velocity = Vector2.Lerp(NPC.velocity, driftVelocity, 0.06f);
+
+            // Face the target on the current side with a gentle look pitch (clamped, so the heading never reaches vertical).
+            float facingBase = 0f;
+            if (currentFacing < 0)
+            {
+                facingBase = MathF.PI;
+            }
+
+            float lookPitch = 0f;
+            if (target != null)
+            {
+                float lookAngle = (target.Center - NPC.Center).ToRotation();
+                lookPitch = MathHelper.WrapAngle(lookAngle - facingBase);
+                lookPitch = MathHelper.Clamp(lookPitch, -StationLookPitchMax, StationLookPitchMax);
+            }
+
+            SteerHeadingToward(facingBase + lookPitch, MaxTurnRateRadPerTick * turnMultiplier);
         }
 
         private void SteerHeadingToward(float targetAngle, float maxTurnStep)

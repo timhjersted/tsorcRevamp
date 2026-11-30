@@ -41,22 +41,35 @@ namespace tsorcRevamp.Gores
     }
 
     ///<summary>
-    ///Black smoke flung out of Barrowlord Ossric's body when he dies (GravelordNito.RunDying). Flies straight
-    ///out with drag, spins, ignores tiles and fades to nothing over LifeTicks. Spawn speed decides reach:
-    ///with 0.96 drag the total travel is about 24.4 x the starting speed, so 13.1 px/tick covers 20 tiles.
+    ///Black smoke puffed out of Barrowlord Ossric on arrival and death. Behaves like real smoke: shoots out,
+    ///slows hard under drag, rises and swells as it thins, with a little turbulent wobble; never rotates.
+    ///Ignores tiles. Lives exactly one play of its 6-frame sheet, so it ends on its last frame. With 0.96
+    ///drag over that 48-tick life the outward travel is TravelPerStartSpeed (~21.5) x the starting speed.
     ///</summary>
     public class NitoDeathSmoke : ModGore
     {
-        public const int LifeTicks = 90;
         public const float Drag = 0.96f;
-        public const float SpeedFor20Tiles = 13.1f;
+        // Travel over one life: (1 - 0.96^48) / 0.04 = 21.5 px per 1 px/tick of starting speed.
+        public const float TravelPerStartSpeed = 21.5f;
+        public const float SpeedFor20Tiles = 320f / TravelPerStartSpeed;
 
-        // Black-tinted copy of the Abyssal Deluge splash: 7 frames stacked vertically, 198x199 each.
-        public const int FrameCount = 7;
-        public const int FrameWidth = 198;
-        public const int FrameHeight = 199;
+        // Black smoke burst sheet: 6 frames stacked vertically, 96x96 each, chunky pixel art. Spawners multiply
+        // their scale by SizeScale (a whole number, so pixels stay square-crisp) to get ~80-120px clouds.
+        public const int FrameCount = 6;
+        public const int FrameWidth = 96;
+        public const int FrameHeight = 96;
+        public const float SizeScale = 2f;
 
-        public override string Texture => "tsorcRevamp/Gores/NitoDeathSplash";
+        // 8 ticks per frame keeps the puff moving briskly; the cloud dies the tick its last frame ends.
+        public const int TicksPerFrame = 8;
+        public const int LifeTicks = FrameCount * TicksPerFrame;
+
+        // Buoyancy: px/tick^2 of upward push. Against 0.96 drag it settles at a ~0.6 px/tick rise.
+        public const float RiseAcceleration = 0.025f;
+        // Turbulence: random velocity nudge per tick, px/tick, so neighbouring puffs drift apart unevenly.
+        public const float Turbulence = 0.06f;
+        // Expansion: scale gained per tick, as a fraction of the current scale (~1.6x by the end of its life).
+        public const float SwellPerTick = 0.01f;
 
         public override void OnSpawn(Gore gore, Terraria.DataStructures.IEntitySource source)
         {
@@ -75,29 +88,32 @@ namespace tsorcRevamp.Gores
                 return false;
             }
 
+            // Purely visual and client-side, so Main.rand turbulence is fine here.
             gore.position += gore.velocity;
             gore.velocity *= Drag;
+            gore.velocity.Y -= RiseAcceleration;
+            gore.velocity += Main.rand.NextVector2Circular(Turbulence, Turbulence);
 
-            float spinDirection = 1f;
-            if (gore.velocity.X < 0f)
-            {
-                spinDirection = -1f;
-            }
-            gore.rotation += spinDirection * 0.11f;
-            gore.scale += 0.004f;
+            // Swell around the cloud's centre: grow the scale, then shift the top-left position back by half
+            // the growth in drawn size so the puff expands in place instead of creeping down-right.
+            float scaleGain = SwellPerTick * gore.scale;
+            gore.scale += scaleGain;
+            gore.position -= new Vector2(FrameWidth, FrameHeight) * scaleGain * 0.5f;
 
-            // Fade accelerates toward the end: mostly solid early, gone by LifeTicks.
-            float age = (LifeTicks - gore.timeLeft) / (float)LifeTicks;
-            gore.alpha = (int)(255f * age * age);
-
-            // The splash plays through its 7 frames once over the cloud's life (~13 ticks each), so it
-            // bursts open, thins out and breaks into scraps as it fades.
-            int frameIndex = (int)(age * FrameCount);
+            // The sheet plays through its 6 frames once over the cloud's life, TicksPerFrame each, so it
+            // puffs open, curls out and breaks into wisps. The art already thins itself out, so the cloud
+            // stays fully opaque and only fades across the final frame instead of washing out early.
+            int ageTicks = LifeTicks - gore.timeLeft;
+            int frameIndex = ageTicks / TicksPerFrame;
             if (frameIndex > FrameCount - 1)
             {
                 frameIndex = FrameCount - 1;
             }
             gore.Frame.CurrentRow = (byte)frameIndex;
+
+            int lastFrameStart = (FrameCount - 1) * TicksPerFrame;
+            float lastFrameProgress = MathHelper.Clamp((ageTicks - lastFrameStart) / (float)TicksPerFrame, 0f, 1f);
+            gore.alpha = (int)(255f * lastFrameProgress);
             return false;
         }
 

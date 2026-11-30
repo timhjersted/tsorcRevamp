@@ -71,6 +71,13 @@ namespace tsorcRevamp.Content.Projectiles
         // Opt-in per bow, same reasoning as HasFullDrawPerk.
         protected virtual bool HasQuickShot => false;
 
+        // Per-bow override for quick-shot stamina share (defaults to QuickShotStaminaCostPercent = 40%).
+        protected virtual int EffectiveQuickShotStaminaCostPercent => QuickShotStaminaCostPercent;
+
+        // Bows gated by CanUseWeapon at draw start can finish the shot that pushed them into stamina debt,
+        // instead of aborting on tick 1 when the upfront stamina payment dips below 0.
+        protected virtual bool AllowFinishOverdrawInDebt => false;
+
         bool playedFullDrawCue = false;
 
         protected int ammoType
@@ -149,7 +156,7 @@ namespace tsorcRevamp.Content.Projectiles
 
         // Spawns one arrow, applying the full-draw reward when this bow has it and the shot is fully charged.
         // Damage is passed into NewProjectile so it syncs; the extra pierce only matters on the owner, which resolves the hits.
-        protected void SpawnChargedArrow(Player player, int arrowType, Vector2 arrowVelocity, int damage)
+        protected Projectile SpawnChargedArrow(Player player, int arrowType, Vector2 arrowVelocity, int damage)
         {
             bool fullDraw = HasFullDrawPerk && charge >= 1f;
 
@@ -168,6 +175,8 @@ namespace tsorcRevamp.Content.Projectiles
             {
                 arrow.penetrate += FullDrawBonusPierce;
             }
+
+            return arrow;
         }
 
         protected virtual void SpecialBehavior()
@@ -221,7 +230,7 @@ namespace tsorcRevamp.Content.Projectiles
             }
 
             float stamina = staminaPlayer.staminaResourceCurrent;
-            if (stamina <= 0)
+            if (stamina <= 0 && !AllowFinishOverdrawInDebt)
             {
                 if (!fired)
                 {
@@ -279,7 +288,7 @@ namespace tsorcRevamp.Content.Projectiles
                 // to nothing at full charge. drawStaminaPaid is 0 if the price was never read, so that refunds nothing.
                 if (HasQuickShot && Projectile.owner == Main.myPlayer)
                 {
-                    float refundFraction = (100 - QuickShotStaminaCostPercent) / 100f * (1f - charge);
+                    float refundFraction = (100 - EffectiveQuickShotStaminaCostPercent) / 100f * (1f - charge);
                     float refund = drawStaminaPaid * refundFraction;
                     staminaPlayer.staminaResourceCurrent = Math.Min(staminaPlayer.staminaResourceCurrent + refund, staminaPlayer.staminaResourceMax2);
                 }

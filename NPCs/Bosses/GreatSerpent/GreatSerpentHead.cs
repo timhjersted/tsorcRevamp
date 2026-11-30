@@ -115,13 +115,13 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public int ClimbBudget;
 
         //-- SmartSerpent4AI navigation (see NPCs/SmartSerpent4AI.cs) --
-        //Span-graph A* plan state. Lives directly on the head alongside the other nav-adjacent fields
+        //Head-cell grid A* plan state. Lives directly on the head alongside the other nav-adjacent fields
         //(ClimbBudget/StuckTimer), per this boss's convention -- not a separate NavState object like SF4's.
         public System.Collections.Generic.List<SmartSerpent4AI.PlanStep> Plan;
         public int PlanIndex;
         public int PlanStepTimer;        //progress/timeout countdown for the current step
         public int ReplanCooldownTimer;  //min gap between graph rebuilds (SF4's ReplanCooldown convention)
-        //Recently-failed step targets (tile coords) -> expiry tick; the planner penalizes routes through them.
+        //Cells where path-following recently stalled (node tile coords) -> expiry tick; the planner penalizes routes near them.
         public System.Collections.Generic.Dictionary<(int x, int y), int> BadEdges = new System.Collections.Generic.Dictionary<(int, int), int>();
         public string LastPlanResult = "";
 
@@ -157,6 +157,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         //Client-only diagnostic peaks between log samples; these do not drive AI or need network sync.
         public float DebugBodyMaxStep;
         public float DebugBodyMaxTurn;
+        public int DebugBodyMaxTurnIndex;
         public int DebugBodyMaxStepIndex;
         public ulong DebugBodyMaxStepTick;
 

@@ -373,6 +373,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected virtual float RunDistance    => 420f;
         protected virtual float RunSpeedMult   => 1.35f;
         protected virtual int   TeleportTelegraphTicks => 90;
+        /// <summary>MagicIllusion copies puff Gores/Smoke.png clouds (which end with their animation) when they appear and
+        /// expire, instead of the vanilla-physics cloud gores that fall to the floor first.</summary>
+        public virtual bool TeleportIllusionUsesSmokeSprite => false;
         protected virtual int   TeleportDustTypeId     => DustID.Smoke;
         protected virtual Color TeleportDustTint       => Color.White;
         protected virtual float TeleportDustScale      => 0.8f;
@@ -3668,9 +3671,15 @@ namespace tsorcRevamp.NPCs.Invaders
 
                 if (Main.netMode != NetmodeID.MultiplayerClient && --gnpc.TeleportIllusionTimeLeft <= 0)
                 {
+                    float dissolveStyle = 0f;
+                    if (TeleportIllusionUsesSmokeSprite)
+                    {
+                        dissolveStyle = TeleportIllusionDissolve.SmokeSpriteStyle;
+                    }
+
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
                         ModContent.ProjectileType<TeleportIllusionDissolve>(),
-                        0, 0f, Main.myPlayer);
+                        0, 0f, Main.myPlayer, dissolveStyle);
                     NPC.active = false;
                     if (Main.netMode == NetmodeID.Server)
                     {
@@ -7034,6 +7043,46 @@ namespace tsorcRevamp.NPCs.Invaders
                                 LeapAttackAscentTrackingStrength);
                             _comboLeapAscentTicks++;
                         }
+
+                        // Aerial dive homing (opt-in via AerialLeapDiveTrackingStrength): re-solve the ballistic
+                        // dive onto the target's current lead-predicted spot each tick and lerp toward it, so a
+                        // player who walks away during the dive is still met. Stops once within strike range
+                        // + AerialLeapDiveTrackingCommitPixels, leaving a committed final line to roll.
+                        bool diveTracking = _comboLeapLaunched && _leapLaunchedFromAir && !_leapStrikeStarted
+                            && AerialLeapDiveTrackingStrength > 0f
+                            && Main.netMode != NetmodeID.MultiplayerClient;
+                        if (diveTracking)
+                        {
+                            float trackingStopDistance = step.LeapStrikeRange + AerialLeapDiveTrackingCommitPixels;
+                            float distanceToTarget = NPC.Distance(target.Center);
+
+                            if (distanceToTarget > trackingStopDistance)
+                            {
+                                float trackedTargetX = PredictedLeapTargetX(target);
+                                int trackedDirection = trackedTargetX < NPC.Center.X ? -1 : 1;
+                                Vector2 trackedAimPoint = new Vector2(trackedTargetX - trackedDirection * LeapLandingStandoff, target.Center.Y);
+                                Vector2 trackedGap = trackedAimPoint - NPC.Center;
+
+                                // Same solve as BeginLeapAttack's dive: straight-line time at dive speed, gravity 0.3 folded in.
+                                float remainingDiveTicks = MathHelper.Clamp(trackedGap.Length() / AerialLeapDiveSpeed,
+                                    AerialLeapMinDiveTicks * 0.5f, AerialLeapMaxDiveTicks);
+                                float remainingGravityDrop = 0.5f * 0.3f * remainingDiveTicks * remainingDiveTicks;
+                                Vector2 solvedVelocity = new Vector2(
+                                    trackedGap.X / remainingDiveTicks,
+                                    (trackedGap.Y - remainingGravityDrop) / remainingDiveTicks);
+
+                                float trackingStrength = MathHelper.Clamp(AerialLeapDiveTrackingStrength, 0f, 1f);
+                                _comboLeapVx = MathHelper.Lerp(_comboLeapVx, solvedVelocity.X, trackingStrength);
+                                NPC.velocity.Y = MathHelper.Lerp(NPC.velocity.Y, solvedVelocity.Y, trackingStrength);
+
+                                // Clients follow the steered line from synced velocity + _comboLeapVx.
+                                if (PhaseTimer % 4 == 0)
+                                {
+                                    NPC.netUpdate = true;
+                                }
+                            }
+                        }
+
                         NPC.velocity.X = _comboLeapVx;
                         // velocity.Y only returns to exactly 0 via a vertical collision (landing).
                         // Require a few ticks of airtime first so a launch that can't clear a low
@@ -8113,6 +8162,13 @@ namespace tsorcRevamp.NPCs.Invaders
         /// size the dive's airtime. Clamped to AerialLeapMin/MaxDiveTicks so a short dive still reads and a
         /// long one doesn't float.</summary>
         protected virtual float AerialLeapDiveSpeed => 9f;
+
+        /// <summary>Aerial dive homing: per-tick lerp (0-1) of the dive velocity toward a fresh solve onto the target.
+        /// 0 (default) keeps the dive locked at launch.</summary>
+        protected virtual float AerialLeapDiveTrackingStrength => 0f;
+
+        /// <summary>Homing stops this many px outside the step's LeapStrikeRange, so the last stretch is a fixed line.</summary>
+        protected virtual float AerialLeapDiveTrackingCommitPixels => 64f;
         private const float AerialLeapMinDiveTicks = 16f;
         private const float AerialLeapMaxDiveTicks = 40f;
         // Aerial slam aim: this fraction of the carry→impact sweep is the "contact" pose that gets pointed

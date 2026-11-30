@@ -202,13 +202,10 @@ namespace tsorcRevamp.Content.Items
                 return false;
             }
 
-            // Carried over from the Bearer-of-the-Curse gate further below, which has always exempted
-            // these three. They were never stamina-blocked, so the new universal gate must not start
-            // blocking them without that being a deliberate call.
+            // CernosPrime keeps its legacy exemption; ArtemisBow and SagittariusBow now obey the universal
+            // CanUseWeapon gate so stamina debt blocks new draws cleanly while letting an already-started overdraw finish.
             bool exemptFromStaminaGate =
-                item.type == ModContent.ItemType<Weapons.Ranged.Bows.SagittariusBow>()
-                || item.type == ModContent.ItemType<Weapons.Ranged.Bows.ArtemisBow>()
-                || item.type == ModContent.ItemType<Weapons.Ranged.Bows.CernosPrime>();
+                item.type == ModContent.ItemType<Weapons.Ranged.Bows.CernosPrime>();
 
             // Dark Souls gate: any stamina at all lets you commit to the swing, even when it costs more
             // than you have. Overdrawing dumps you to zero and the regen delay locks you out — that

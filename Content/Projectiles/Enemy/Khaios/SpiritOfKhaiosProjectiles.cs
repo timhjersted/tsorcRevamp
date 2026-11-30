@@ -342,11 +342,22 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         private const float LaunchSpeed = 15.5f;
         private const float BlockRadiusPixels = 38f;
 
+        // Reaching ring: the orbit radius grows toward the target's distance from the ring centre (never below the
+        // old 105 -> 325px sweep, never past 325 + 100 tiles), at up to RadiusGrowPerTick, so the ring sweeps through
+        // a far player. The centre leaves the Spirit after the fade-in and drifts toward the target at RingDriftSpeed.
+        // Spin is capped at MaxRimSpeed px/tick at the rim so a 1900px ring stays readable instead of whipping round.
+        private const float MaxReachRadius = MaxOrbitRadius + 100f * 16f;
+        private const float RadiusGrowPerTick = 9f;
+        private const float RingDriftSpeed = 1.8f;
+        private const float MaxRimSpeed = 16.5f;
+
         private static readonly string StarSoundBase = UsefulFunctions.RefactorableFilepath(typeof(CenterOfTheUniverseSound));
         private static int globalBlockSoundCooldown;
 
         private int ageTicks;
         private float currentAngle;
+        private Vector2 ringCenter;
+        private float currentRadius = StartOrbitRadius;
         private bool launched;
         private bool launchLocked;
         private Vector2 lockedLaunchDir;
@@ -422,7 +433,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool ownerAlive = ownerIndex >= 0
                 && ownerIndex < Main.maxNPCs
                 && Main.npc[ownerIndex].active
-                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>()
+                && !SpiritOfKhaios.IsDying(Main.npc[ownerIndex]);
 
             if (!launched && !ownerAlive)
             {
@@ -444,12 +456,38 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 float orbitElapsed = Math.Max(0f, ageTicks - SpawnFadeTicks);
                 float expandProgress = MathHelper.Clamp(orbitElapsed / ExpandingOrbitTicks, 0f, 1f);
 
-                // Smoothly expands outward away from the boss so the circling ring actively sweeps out to hit the player.
-                float targetRadius = MathHelper.Lerp(StartOrbitRadius, MaxOrbitRadius, expandProgress);
-                float speedScale = MathHelper.Lerp(1.0f, 1.38f, expandProgress);
-                currentAngle += OrbitAngularSpeed * speedScale;
+                // Ring centre rides the Spirit through the fade-in, then drifts toward the target. Every star runs the same
+                // rule on the same inputs, so the ring stays one ring.
+                Player ringTarget = GetValidTarget(owner);
+                if (ageTicks <= SpawnFadeTicks)
+                {
+                    ringCenter = owner.Center;
+                }
+                else if (ringTarget != null)
+                {
+                    Vector2 toTarget = ringTarget.Center - ringCenter;
+                    float driftStep = Math.Min(RingDriftSpeed, toTarget.Length());
+                    ringCenter += toTarget.SafeNormalize(Vector2.Zero) * driftStep;
+                }
 
-                Vector2 desiredCenter = owner.Center + currentAngle.ToRotationVector2() * targetRadius;
+                // Radius: the old sweep floor, raised to the target's distance so the rim passes through them.
+                float sweepFloorRadius = MathHelper.Lerp(StartOrbitRadius, MaxOrbitRadius, expandProgress);
+                float desiredRadius = sweepFloorRadius;
+                if (ringTarget != null && ageTicks > SpawnFadeTicks)
+                {
+                    float targetDistance = Vector2.Distance(ringTarget.Center, ringCenter);
+                    desiredRadius = MathHelper.Clamp(Math.Max(sweepFloorRadius, targetDistance), StartOrbitRadius, MaxReachRadius);
+                }
+
+                float radiusChange = MathHelper.Clamp(desiredRadius - currentRadius, -RadiusGrowPerTick, RadiusGrowPerTick);
+                currentRadius += radiusChange;
+
+                float speedScale = MathHelper.Lerp(1.0f, 1.38f, expandProgress);
+                float angularStep = OrbitAngularSpeed * speedScale;
+                float rimCappedStep = MaxRimSpeed / Math.Max(1f, currentRadius);
+                currentAngle += Math.Min(angularStep, rimCappedStep);
+
+                Vector2 desiredCenter = ringCenter + currentAngle.ToRotationVector2() * currentRadius;
                 Projectile.velocity = desiredCenter - Projectile.Center;
                 Projectile.Center = desiredCenter;
 
@@ -765,6 +803,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
     {
         private const int BirthTicks = 25;
         private const int GlintLeadTicks = 16;
+        // Each row keeps tracking the target through its glint and only locks its aim this many ticks before firing.
+        private const int AimLockLeadTicks = 6;
         private const float LaunchSpeed = 16.5f;
         private const float MaxAimAngleFromHorizontal = 1.30f;
 
@@ -774,9 +814,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         private const float HoverAmplitudeY = 4f;
         private const float HoverTiltAmplitude = 0.06f;
         private const float HoverBasePeriodTicks = 72f;
-        private const int TrailMotesPerTick = 4;
+
+        // Each volley is a row of 12 swords 30px apart, laid perpendicular to the row's shared aim (a level shot makes
+        // a vertical wall, an angled shot a tilted one). The row centre sits 60px in front of and 40px above the
+        // Spirit, nudged per volley so consecutive rows don't stack exactly. A row stays dormant (invisible, no dust)
+        // until RowLeadTicks before its launch, so only about one row is on screen at a time.
+        public const int RowSize = 12;
+        private const float RowSpacingPixels = 30f;
+        private const int RowLeadTicks = BirthTicks + 20 + GlintLeadTicks;
+
+        // Hold fire: at the aim-lock tick, if the target is within 10 tiles of the Spirit (e.g. rolling through it),
+        // the row pushes its lock and launch back a tick at a time, still tracking, until the target is 10+ tiles out.
+        // After MaxHoldTicks of waiting the row shatters unfired rather than shooting into the floor.
+        private const float MinFireDistancePixels = 10f * 16f;
+        private const int MaxHoldTicks = 180;
 
         private int ageTicks;
+        private int holdTicks;
         private bool launched;
         private int lockedFacingSide;
         private Vector2 lockedAimDir = Vector2.UnitX;
@@ -823,6 +877,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             writer.Write(launched);
             writer.Write((sbyte)lockedFacingSide);
             writer.WriteVector2(lockedAimDir);
+            writer.Write((short)holdTicks);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -830,15 +885,26 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             launched = reader.ReadBoolean();
             lockedFacingSide = reader.ReadSByte();
             lockedAimDir = reader.ReadVector2();
+            holdTicks = reader.ReadInt16();
         }
 
         public override void AI()
         {
             ageTicks++;
             int ownerIndex = (int)Projectile.ai[0];
+
+            // ai[1] = facing side * ((volley + 1) * 16 + row index), packed so one float carries all three.
             int signedSlot = (int)Math.Round(Projectile.ai[1]);
-            int slotIndex = Math.Clamp(Math.Abs(signedSlot) - 1, 0, 4);
-            int launchTick = Math.Max(BirthTicks + GlintLeadTicks, (int)Math.Round(Projectile.ai[2]));
+            int packedSlot = Math.Abs(signedSlot);
+            int slotIndex = Math.Clamp(packedSlot / 16 - 1, 0, 4);
+            int rowIndex = Math.Clamp(packedSlot % 16, 0, RowSize - 1);
+            bool rowLeader = rowIndex == 0;
+            int scheduledLaunchTick = Math.Max(BirthTicks + GlintLeadTicks, (int)Math.Round(Projectile.ai[2]));
+            int birthStartTick = Math.Max(0, scheduledLaunchTick - RowLeadTicks);
+            int birthAge = ageTicks - birthStartTick;
+
+            // Lock and launch slide back by however long the row has held fire (see MinFireDistancePixels).
+            int launchTick = scheduledLaunchTick + holdTicks;
 
             if (lockedFacingSide == 0)
             {
@@ -849,7 +915,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool ownerAlive = ownerIndex >= 0
                 && ownerIndex < Main.maxNPCs
                 && Main.npc[ownerIndex].active
-                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>()
+                && !SpiritOfKhaios.IsDying(Main.npc[ownerIndex]);
 
             if (!launched)
             {
@@ -860,21 +927,53 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 }
 
                 NPC owner = Main.npc[ownerIndex];
-                // Fan 5 blades in an angelic halo arc behind and above the boss's shoulders.
-                float fanFrac = (slotIndex - 2f) / 2f;
-                float arcAngle = -MathHelper.PiOver2 + fanFrac * 1.15f;
-                Vector2 haloOffset = arcAngle.ToRotationVector2() * 64f + new Vector2(-lockedFacingSide * 10f, -12f);
-                Projectile.Center = Vector2.Lerp(Projectile.Center, owner.Center + haloOffset, 0.25f);
+
+                // Row centre in front of the Spirit; volleys alternate +-18px vertically so back-to-back rows differ.
+                float volleyNudge = 18f;
+                if (slotIndex % 2 == 1)
+                {
+                    volleyNudge = -18f;
+                }
+
+                Vector2 rowCenter = owner.Center + new Vector2(lockedFacingSide * 60f, -40f + volleyNudge);
+                Vector2 rowAxis = new Vector2(-lockedAimDir.Y, lockedAimDir.X);
+                float rowOffset = (rowIndex - (RowSize - 1) * 0.5f) * RowSpacingPixels;
+                Projectile.Center = Vector2.Lerp(Projectile.Center, rowCenter + rowAxis * rowOffset, 0.25f);
                 Projectile.velocity = Vector2.Zero;
 
                 Player target = (owner.target >= 0 && owner.target < Main.maxPlayers && Main.player[owner.target].active && !Main.player[owner.target].dead)
                     ? Main.player[owner.target]
                     : null;
 
-                if (ageTicks < launchTick - GlintLeadTicks && target != null)
+                // Hold fire while the target is inside 10 tiles of the Spirit at the lock tick. Every machine runs it
+                // (each blade must lock in step with its row); the server pushes holdTicks so clients re-align.
+                bool atLockTick = ageTicks == launchTick - AimLockLeadTicks;
+                if (atLockTick && target != null)
+                {
+                    float targetDistance = Vector2.Distance(target.Center, owner.Center);
+                    if (targetDistance < MinFireDistancePixels)
+                    {
+                        if (holdTicks >= MaxHoldTicks)
+                        {
+                            Projectile.Kill();
+                            return;
+                        }
+
+                        holdTicks++;
+                        launchTick++;
+
+                        if (Main.netMode == NetmodeID.Server && holdTicks % 10 == 1)
+                        {
+                            Projectile.netUpdate = true;
+                        }
+                    }
+                }
+
+                // The whole row aims from its centre, so all 12 swords share one direction and fly parallel.
+                if (ageTicks < launchTick - AimLockLeadTicks && target != null)
                 {
                     Vector2 aimPoint = target.Center + target.velocity * 10f;
-                    Vector2 toTarget = aimPoint - Projectile.Center;
+                    Vector2 toTarget = aimPoint - rowCenter;
 
                     // Track only while the player remains on this blade's locked horizontal side; if the player
                     // crosses behind the boss, keep the last forward-side aim so blades never flip 180 degrees.
@@ -892,29 +991,27 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
                 Projectile.rotation = lockedAimDir.ToRotation() + MathHelper.PiOver4;
 
-                if (!Main.dedServ)
+                // Dormant rows are invisible and silent; they only hold position and aim.
+                bool manifested = birthAge > 0;
+                if (!Main.dedServ && manifested)
                 {
-                    if (ageTicks <= BirthTicks)
+                    if (birthAge <= BirthTicks)
                     {
-                        // Converging manifest body: 3 motes/tick (2 cyan Electric, 1 GoldFlame) pulled in from a 30px
-                        // ring; velocity 0.12x offset reaches the blade in ~8t. ~75 body motes over the 25t birth.
-                        for (int i = 0; i < 3; i++)
-                        {
-                            Vector2 offset = Main.rand.NextVector2CircularEdge(30f, 30f);
-                            bool goldMote = i == 2;
-                            Dust birth = Dust.NewDustPerfect(
-                                Projectile.Center + offset,
-                                goldMote ? DustID.GoldFlame : DustID.Electric,
-                                -offset * 0.12f,
-                                40,
-                                goldMote ? Color.White : Color.Cyan,
-                                Main.rand.NextFloat(0.95f, 1.35f));
-                            birth.noGravity = true;
-                        }
+                        // Converging manifest body, per sword (x8 per row): 1 cyan Electric or GoldFlame mote/tick pulled
+                        // in from a 30px ring; velocity 0.12x offset reaches the blade in ~8t.
+                        Vector2 offset = Main.rand.NextVector2CircularEdge(30f, 30f);
+                        bool goldMote = Main.rand.NextBool(3);
+                        Dust birth = Dust.NewDustPerfect(
+                            Projectile.Center + offset,
+                            goldMote ? DustID.GoldFlame : DustID.Electric,
+                            -offset * 0.12f,
+                            40,
+                            goldMote ? Color.White : Color.Cyan,
+                            Main.rand.NextFloat(0.95f, 1.35f));
+                        birth.noGravity = true;
 
-                        // Foreground: 2 small white glints/tick drawn in from closer (18px) and faster, so the
-                        // blade's outline sparkles as it forms.
-                        for (int i = 0; i < 2; i++)
+                        // Foreground: a small white glint every 2nd tick drawn in from 18px, so the outline sparkles.
+                        if (birthAge % 2 == 0)
                         {
                             Vector2 glintOffset = Main.rand.NextVector2CircularEdge(18f, 18f);
                             Dust birthGlint = Dust.NewDustPerfect(
@@ -927,10 +1024,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                             birthGlint.noGravity = true;
                         }
 
-                        // Fully formed: a white snap burst on the blade so the moment it "exists" is readable.
-                        if (ageTicks == BirthTicks)
+                        // Fully formed: a small white snap on each blade so the row's arrival is readable.
+                        if (birthAge == BirthTicks)
                         {
-                            for (int i = 0; i < 16; i++)
+                            for (int i = 0; i < 6; i++)
                             {
                                 Dust formFlash = Dust.NewDustPerfect(
                                     Projectile.Center,
@@ -945,12 +1042,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     }
                     else if (ageTicks == launchTick - GlintLeadTicks)
                     {
-                        SoundEngine.PlaySound(
-                            new SoundStyle("tsorcRevamp/Sounds/DST/DarkSwordSummon1") with { Volume = 0.34f, Pitch = 0.32f },
-                            Projectile.Center);
+                        if (rowLeader)
+                        {
+                            SoundEngine.PlaySound(
+                                new SoundStyle("tsorcRevamp/Sounds/DST/DarkSwordSummon1") with { Volume = 0.34f, Pitch = 0.32f },
+                                Projectile.Center);
+                        }
 
-                        // Bright white-gold glint burst on the blade itself when its aim locks before launch.
-                        for (int i = 0; i < 10; i++)
+                        // White-gold glint on each blade when the row's aim locks before launch.
+                        for (int i = 0; i < 5; i++)
                         {
                             Dust lockGlint = Dust.NewDustPerfect(
                                 Projectile.Center + Main.rand.NextVector2Circular(10f, 10f),
@@ -974,13 +1074,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
                     if (!Main.dedServ)
                     {
-                        SoundEngine.PlaySound(
-                            new SoundStyle("tsorcRevamp/Sounds/HollowKnight/hornet_dash") with { Volume = 0.34f, Pitch = 0.24f },
-                            Projectile.Center);
+                        if (rowLeader)
+                        {
+                            SoundEngine.PlaySound(
+                                new SoundStyle("tsorcRevamp/Sounds/HollowKnight/hornet_dash") with { Volume = 0.34f, Pitch = 0.24f },
+                                Projectile.Center);
+                        }
 
-                        // Release snap: 16 motes thrown backwards in a ±0.9 rad cone off the launch direction,
+                        // Release snap per blade: 6 motes thrown backwards in a +-0.9 rad cone off the launch direction,
                         // white sparks fast (6-10 px/t) and gold body slower (3-6 px/t).
-                        for (int i = 0; i < 16; i++)
+                        for (int i = 0; i < 6; i++)
                         {
                             bool spark = i % 2 == 0;
                             float coneAngle = Main.rand.NextFloat(-0.9f, 0.9f);
@@ -1007,68 +1110,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             {
                 Lighting.AddLight(Projectile.Center, 0.4f, 0.8f, 1.0f);
 
-                // Body trail: TrailMotesPerTick motes spread back along this tick's 16.5px step (~4px gaps),
-                // so the streak reads as one continuous line instead of 16px-spaced dots.
-                for (int i = 0; i < TrailMotesPerTick; i++)
-                {
-                    float stepFraction = i / (float)TrailMotesPerTick;
-                    Vector2 motePos = Projectile.Center - Projectile.velocity * stepFraction;
-                    Dust trail = Dust.NewDustPerfect(
-                        motePos,
-                        Main.rand.NextBool(3) ? DustID.GoldFlame : DustID.Electric,
-                        -Projectile.velocity * 0.14f,
-                        40,
-                        Color.Cyan,
-                        Main.rand.NextFloat(0.9f, 1.35f));
-                    trail.noGravity = true;
-                }
-
-                // Foreground glint layer: 2 bright white sparks/tick, one at the tip and one mid-step.
-                for (int i = 0; i < 2; i++)
-                {
-                    Vector2 glintPos = Projectile.Center
-                        + Projectile.velocity.SafeNormalize(Vector2.Zero) * 8f
-                        - Projectile.velocity * (i * 0.5f);
-                    Dust glint = Dust.NewDustPerfect(
-                        glintPos,
-                        DustID.WhiteTorch,
-                        -Projectile.velocity * 0.06f + Main.rand.NextVector2Circular(0.8f, 0.8f),
-                        0,
-                        Color.White,
-                        Main.rand.NextFloat(0.6f, 0.95f));
-                    glint.noGravity = true;
-                }
-
-                // Background wake: every 2nd tick a slow gold mote that spawns small and billows (fadeIn above
-                // spawn scale), so the streak lingers a moment behind the blade instead of cutting off.
-                if (ageTicks % 2 == 0)
-                {
-                    // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
-                    Dust wake = Dust.NewDustPerfect(
-                        Projectile.Center - Projectile.velocity * 0.5f,
-                        DustID.GoldFlame,
-                        Projectile.velocity * 0.04f + Main.rand.NextVector2Circular(0.6f, 0.6f),
-                        150,
-                        Color.White,
-                        Main.rand.NextFloat(0.55f, 0.8f));
-                    wake.noGravity = true;
-                    wake.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
-                }
+                // No flight trail: twelve blades fly together, and the trail behind them was cut on request.
             }
         }
 
         public override void OnKill(int timeLeft)
         {
-            if (Main.dedServ)
+            // A dormant (never shown) blade leaves silently, e.g. when the Spirit dies before its row manifests.
+            int launchTick = Math.Max(BirthTicks + GlintLeadTicks, (int)Math.Round(Projectile.ai[2])) + holdTicks;
+            bool wasShown = launched || ageTicks > launchTick - RowLeadTicks;
+            if (Main.dedServ || !wasShown)
             {
                 return;
             }
 
-            SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.30f, Pitch = 0.28f }, Projectile.Center);
+            // Twelve blades of a row shatter together, so only two of them (rows 0 and 6) carry the sound.
+            int rowIndex = (int)Math.Round(Math.Abs(Projectile.ai[1])) % 16;
+            if (rowIndex % 6 == 0)
+            {
+                SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.30f, Pitch = 0.28f }, Projectile.Center);
+            }
 
-            // Body: 22 white + 12 silver shatter motes at 1.0-1.5 (max ~1.8 with spawn jitter). Count carries the
-            // mass; the old 1.75-2.25 scales read as white blocks.
-            for (int i = 0; i < 22; i++)
+            // Body, per blade (x8 per row): 10 white + 6 silver shatter motes at 1.0-1.5 (max ~1.8 with spawn jitter).
+            for (int i = 0; i < 10; i++)
             {
                 Dust whiteCore = Dust.NewDustPerfect(
                     Projectile.Center + Main.rand.NextVector2Circular(10f, 10f),
@@ -1080,7 +1144,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 whiteCore.noGravity = true;
             }
 
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 6; i++)
             {
                 Dust silverShard = Dust.NewDustPerfect(
                     Projectile.Center + Main.rand.NextVector2Circular(8f, 8f),
@@ -1092,8 +1156,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 silverShard.noGravity = true;
             }
 
-            // Foreground: 18 small fast glints (~1.8x body speed) for a sharp leading edge.
-            for (int i = 0; i < 18; i++)
+            // Foreground: 8 small fast glints (~1.8x body speed) for a sharp leading edge.
+            for (int i = 0; i < 8; i++)
             {
                 Dust glint = Dust.NewDustPerfect(
                     Projectile.Center,
@@ -1105,9 +1169,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                 glint.noGravity = true;
             }
 
-            // Background: 10 slow gold motes that spawn small and billow (fadeIn above spawn scale), so the
+            // Background: 4 slow gold motes that spawn small and billow (fadeIn above spawn scale), so the
             // shatter fades out instead of ending on a hard cut.
-            for (int i = 0; i < 10; i++)
+            for (int i = 0; i < 4; i++)
             {
                 // dust-lint: ok - faint background atmosphere layer (alpha 150 per vfx-dust-tips §3b)
                 Dust haze = Dust.NewDustPerfect(
@@ -1124,8 +1188,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
         public override bool PreDraw(ref Color lightColor)
         {
-            float birthScale = MathHelper.Clamp(ageTicks / (float)BirthTicks, 0f, 1f);
-            int launchTick = Math.Max(BirthTicks + GlintLeadTicks, (int)Math.Round(Projectile.ai[2]));
+            int launchTick = Math.Max(BirthTicks + GlintLeadTicks, (int)Math.Round(Projectile.ai[2])) + holdTicks;
+            int birthStartTick = Math.Max(0, launchTick - RowLeadTicks);
+            float birthScale = MathHelper.Clamp((ageTicks - birthStartTick) / (float)BirthTicks, 0f, 1f);
+            if (birthScale <= 0f)
+            {
+                return false;
+            }
+
             bool inGlint = !launched && ageTicks >= launchTick - GlintLeadTicks;
 
             Texture2D bladeTex = TextureAssets.Projectile[Projectile.type].Value;
@@ -1455,7 +1525,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool ownerAlive = ownerIndex >= 0
                 && ownerIndex < Main.maxNPCs
                 && Main.npc[ownerIndex].active
-                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>()
+                && !SpiritOfKhaios.IsDying(Main.npc[ownerIndex]);
 
             if (!ownerAlive)
             {
@@ -2009,19 +2080,20 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
     /// <summary>
     /// Storm Lattice controller (Spirit of Khaios, phase 2). Invisible and server-driven: on its first tick it scatters
-    /// 20 KhaiosStormOrb over an 80x60-tile (1280x960px) field centred on the target, then every 90t fires one
-    /// KhaiosStormArc between the orb pair whose straight line passes closest to the target.
+    /// 20 KhaiosStormOrb over a 210x60-tile (3360x960px) field centred on the target, then every 90t fires one
+    /// KhaiosStormArc between the orb pair whose straight line passes closest to the target (three at once while the
+    /// Spirit is under 50% life).
     /// ai[0] = owner SpiritOfKhaios whoAmI, ai[1] = orb contact damage. Orb positions live only on the server
     /// (clients never pick arcs; the arcs and orbs sync themselves).
     ///
     /// Spec: orbs form after a 0-30t stagger, 40t converging-dust telegraph, 10t grow; live 600t (10s); fade 20t.
-    /// Arcs: 45t telegraph on the locked lane, 14t live (under the 22t roll), 12t fade; the lane locks when the
-    /// telegraph starts, so stepping ~30px off it inside 45t dodges. Six arcs per lattice (ticks 90..540).
+    /// Arcs: 30t telegraph on the locked lane, 14t live (under the 22t roll), 12t fade; the lane locks when the
+    /// telegraph starts, so stepping ~30px off it inside 30t dodges. Six arcs per lattice (ticks 90..540).
     /// </summary>
     public class KhaiosStormLattice : ModProjectile
     {
         public const int OrbCount = 20;
-        private const float FieldWidthPixels = 80f * 16f;
+        private const float FieldWidthPixels = 210f * 16f;
         private const float FieldHeightPixels = 60f * 16f;
         private const int GridColumns = 5;
         private const int GridRows = 4;
@@ -2033,7 +2105,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
         private const int FirstArcTick = MaxFormDelayTicks + KhaiosStormOrb.TelegraphTicks + KhaiosStormOrb.GrowTicks + 10;
         private const int ArcIntervalTicks = 90;
         private const float MinArcLength = 180f;
-        private const float MaxArcLength = 720f;
+        private const float MaxArcLength = 1120f;
+        // Under 50% Spirit life each arc tick fires this many lanes: the one nearest the player plus extras that share
+        // no orb with it and pass at least 60px from the player, so there is always a way out between them.
+        private const int EnragedLaneCount = 3;
+        private const float ExtraLaneMinPlayerDistance = 60f;
         // The earliest-forming orb's live window ends here; an arc must finish striking before it.
         private const int EarliestOrbAliveEnd = KhaiosStormOrb.TelegraphTicks + KhaiosStormOrb.GrowTicks + KhaiosStormOrb.AliveTicks;
         public const int LifetimeTicks = MaxFormDelayTicks + EarliestOrbAliveEnd;
@@ -2074,7 +2150,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool ownerAlive = ownerIndex >= 0
                 && ownerIndex < Main.maxNPCs
                 && Main.npc[ownerIndex].active
-                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>()
+                && !SpiritOfKhaios.IsDying(Main.npc[ownerIndex]);
             if (!ownerAlive)
             {
                 Projectile.Kill();
@@ -2108,11 +2185,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool arcFinishesInTime = ageTicks + KhaiosStormArc.TelegraphTicks + KhaiosStormArc.ActiveTicks <= EarliestOrbAliveEnd;
             if (arcTick && arcFinishesInTime && target != null)
             {
-                FireArc(target);
+                int laneCount = 1;
+                if (owner.life < owner.lifeMax / 2)
+                {
+                    laneCount = EnragedLaneCount;
+                }
+
+                FireArc(target, laneCount);
             }
         }
 
-        // Jittered 5x4 grid over the 1280x960 field, one orb per cell, each with its own 0-30t form delay.
+        // Jittered 5x4 grid over the 1760x960 field, one orb per cell, each with its own 0-30t form delay.
         private void ScatterOrbs(Player target)
         {
             Vector2 fieldTopLeft = Projectile.Center - new Vector2(FieldWidthPixels, FieldHeightPixels) * 0.5f;
@@ -2155,12 +2238,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             }
         }
 
-        // Pick the pair (180-720px apart) whose straight segment passes nearest the target and lock a lane on it.
-        private void FireArc(Player target)
+        // Lock laneCount lanes. Every orb pair 180-880px apart is scored by how close its segment passes to the target;
+        // the closest is always taken, then the next closest that share no orb with a taken lane and stay 60px+ off
+        // the player. Fewer lanes fire if not enough pairs qualify.
+        private void FireArc(Player target, int laneCount)
         {
-            int bestFirst = -1;
-            int bestSecond = -1;
-            float bestDistanceSq = float.MaxValue;
+            List<(int First, int Second, float DistanceSq)> candidates = new List<(int First, int Second, float DistanceSq)>();
 
             for (int first = 0; first < orbPositions.Count; first++)
             {
@@ -2178,31 +2261,42 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
                     float along = MathHelper.Clamp(Vector2.Dot(target.Center - start, segment) / (segmentLength * segmentLength), 0f, 1f);
                     Vector2 closest = start + segment * along;
                     float distanceSq = Vector2.DistanceSquared(target.Center, closest);
-                    if (distanceSq < bestDistanceSq)
-                    {
-                        bestDistanceSq = distanceSq;
-                        bestFirst = first;
-                        bestSecond = second;
-                    }
+                    candidates.Add((first, second, distanceSq));
                 }
             }
 
-            if (bestFirst < 0)
-            {
-                return;
-            }
+            candidates.Sort((left, right) => left.DistanceSq.CompareTo(right.DistanceSq));
 
-            Vector2 laneStart = orbPositions[bestFirst];
-            Vector2 laneVector = orbPositions[bestSecond] - laneStart;
-            Projectile.NewProjectile(
-                Projectile.GetSource_FromThis(),
-                laneStart,
-                laneVector.SafeNormalize(Vector2.UnitX),
-                ModContent.ProjectileType<KhaiosStormArc>(),
-                Projectile.damage,
-                1f,
-                Main.myPlayer,
-                laneVector.Length());
+            List<int> usedOrbs = new List<int>();
+            int lanesFired = 0;
+            float extraMinDistanceSq = ExtraLaneMinPlayerDistance * ExtraLaneMinPlayerDistance;
+
+            for (int i = 0; i < candidates.Count && lanesFired < laneCount; i++)
+            {
+                (int First, int Second, float DistanceSq) candidate = candidates[i];
+                bool sharesOrb = usedOrbs.Contains(candidate.First) || usedOrbs.Contains(candidate.Second);
+                bool tooCloseForExtra = lanesFired > 0 && candidate.DistanceSq < extraMinDistanceSq;
+                if (sharesOrb || tooCloseForExtra)
+                {
+                    continue;
+                }
+
+                usedOrbs.Add(candidate.First);
+                usedOrbs.Add(candidate.Second);
+                lanesFired++;
+
+                Vector2 laneStart = orbPositions[candidate.First];
+                Vector2 laneVector = orbPositions[candidate.Second] - laneStart;
+                Projectile.NewProjectile(
+                    Projectile.GetSource_FromThis(),
+                    laneStart,
+                    laneVector.SafeNormalize(Vector2.UnitX),
+                    ModContent.ProjectileType<KhaiosStormArc>(),
+                    Projectile.damage,
+                    1f,
+                    Main.myPlayer,
+                    laneVector.Length());
+            }
         }
 
         public override bool PreDraw(ref Color lightColor)
@@ -2300,7 +2394,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
             bool ownerAlive = ownerIndex >= 0
                 && ownerIndex < Main.maxNPCs
                 && Main.npc[ownerIndex].active
-                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>();
+                && Main.npc[ownerIndex].type == ModContent.NPCType<SpiritOfKhaios>()
+                && !SpiritOfKhaios.IsDying(Main.npc[ownerIndex]);
             if (!ownerAlive && ownerLostAtTick < 0)
             {
                 ownerLostAtTick = Math.Max(ageTicks, FormDelay + TelegraphTicks);
@@ -2457,11 +2552,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
     /// Storm Lattice arc: a straight blue-white lightning lane between two orbs, drawn with the Red Knight lane
     /// technique (RedKnightVFX.DrawTintedLightningLane) so the telegraph and strike match that proven look.
     /// Center = start orb, velocity = unit direction (never moves), ai[0] = lane length.
-    /// 45t telegraph -> 14t live (12px-wide line hit) -> 12t fade.
+    /// 30t telegraph -> 14t live (14px-wide line hit) -> 12t fade.
     /// </summary>
     public class KhaiosStormArc : ModProjectile
     {
-        public const int TelegraphTicks = 45;
+        public const int TelegraphTicks = 30;
         public const int ActiveTicks = 14;
         private const int FadeTicks = 12;
         private const float HitWidthPixels = 14f;
@@ -2476,6 +2571,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Khaios
 
         private int Age => (int)Projectile.localAI[0];
         private float Length => Math.Max(64f, Projectile.ai[0]);
+
+        // The 2px body sits at one end of a lane up to 1120px long; widen the off-screen cull so the far end still draws.
+        public override void SetStaticDefaults()
+        {
+            ProjectileID.Sets.DrawScreenCheckFluff[Projectile.type] = 1300;
+        }
 
         public override void SetDefaults()
         {

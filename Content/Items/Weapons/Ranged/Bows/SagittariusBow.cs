@@ -1,31 +1,48 @@
-﻿using Microsoft.Xna.Framework;
+﻿using System;
+using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.Audio;
 using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
-using tsorcRevamp.Content.Items.Materials;
-using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
-using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Items.Materials.Titanite;
+using tsorcRevamp.Content.Projectiles;
 
 namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
 {
-    class SagittariusBow : ModItem
+    public class SagittariusBow : ModItem
     {
-        public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(ChargedBowHeld.FullDrawDamageBonusPercent, ChargedBowHeld.FullDrawBonusPierce, ChargedBowHeld.QuickShotDamagePercent, ChargedBowHeld.QuickShotVelocityPercent, ChargedBowHeld.QuickShotStaminaCostPercent);
+        public const int VaultManaCost = 20;
+        public const int VaultStaminaCost = 30;
+        public const int VaultIFrames = 18;
+        public const int VaultCooldownTicks = 40;
+        public const int AirHangMaxTicks = 55;
+        private const float VaultUpSpeed = 10.8f;
+        private const float VaultHorizontalSpeed = 7.5f;
+
+        public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(
+            ChargedBowHeld.FullDrawDamageBonusPercent,
+            ChargedBowHeld.FullDrawBonusPierce,
+            ChargedBowHeld.QuickShotDamagePercent,
+            ChargedBowHeld.QuickShotVelocityPercent,
+            SagittariusBowHeld.SagittariusQuickShotStaminaCostPercent,
+            VaultManaCost,
+            VaultStaminaCost,
+            VaultIFrames);
 
         public override void SetStaticDefaults()
         {
-            // Tooltip.SetDefault("Fires two arrows\nHold FIRE to charge\nArrows are faster and more accurate when the bow is charged");
+            // Tooltip localized in Localization/*.hjson
         }
+
         public override void SetDefaults()
         {
             Item.DamageType = DamageClass.Ranged;
             Item.shoot = ModContent.ProjectileType<Projectiles.SagittariusBowHeld>();
             Item.channel = true;
-            Item.damage = 700;
+            Item.damage = 310;
             Item.crit = 14;
             Item.width = 14;
             Item.height = 28;
@@ -43,23 +60,144 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             Item.useAmmo = AmmoID.Arrow;
         }
 
+        public override bool AltFunctionUse(Player player)
+        {
+            return true;
+        }
+
+        public override bool CanUseItem(Player player)
+        {
+            if (player.altFunctionUse != 2)
+            {
+                return base.CanUseItem(player);
+            }
+
+            if (player.whoAmI != Main.myPlayer)
+            {
+                return false;
+            }
+
+            SagittariusBowPlayer bowPlayer = player.GetModPlayer<SagittariusBowPlayer>();
+            if (bowPlayer.VaultCooldown > 0 || player.mount.Active || player.CCed)
+            {
+                return false;
+            }
+
+            tsorcRevampStaminaPlayer staminaPlayer = player.GetModPlayer<tsorcRevampStaminaPlayer>();
+            if (staminaPlayer.staminaResourceCurrent < VaultStaminaCost)
+            {
+                return false;
+            }
+
+            if (!player.CheckMana(VaultManaCost, pay: true))
+            {
+                return false;
+            }
+
+            staminaPlayer.staminaResourceCurrent -= VaultStaminaCost;
+            player.manaRegenDelay = (int)player.maxRegenDelay;
+            player.SetImmuneTimeForAllTypes(VaultIFrames);
+            player.RemoveAllGrapplingHooks();
+            player.fallStart = (int)(player.position.Y / 16f);
+
+            // Vault toward horizontal movement input if pressed, otherwise leap away from the cursor like an acrobatic evade.
+            int lateralDir = 0;
+            if (player.controlRight && !player.controlLeft)
+            {
+                lateralDir = 1;
+            }
+            else if (player.controlLeft && !player.controlRight)
+            {
+                lateralDir = -1;
+            }
+            else if (Main.MouseWorld.X != player.Center.X)
+            {
+                lateralDir = -Math.Sign(Main.MouseWorld.X - player.Center.X);
+            }
+            else
+            {
+                lateralDir = -player.direction;
+            }
+
+            player.velocity.X = lateralDir * VaultHorizontalSpeed;
+            player.velocity.Y = -VaultUpSpeed;
+
+            // Vaulting refreshes aerial hang-time so Left-Click immediately locks into a mid-air trick shot.
+            bowPlayer.AirHangUsed = false;
+            bowPlayer.VaultCooldown = VaultCooldownTicks;
+
+            if (!Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item66 with { Volume = 0.65f, Pitch = 0.35f }, player.Center);
+
+                for (int i = 0; i < 14; i++)
+                {
+                    int dustType = DustID.DungeonSpirit;
+                    if (i % 3 == 0)
+                    {
+                        dustType = DustID.GoldFlame;
+                    }
+
+                    Vector2 dustVel = new Vector2(Main.rand.NextFloat(-3.2f, 3.2f), Main.rand.NextFloat(0.6f, 3.4f));
+                    Dust mote = Dust.NewDustPerfect(
+                        player.Bottom + new Vector2(Main.rand.NextFloat(-14f, 14f), -4f),
+                        dustType,
+                        dustVel,
+                        40,
+                        default,
+                        Main.rand.NextFloat(0.95f, 1.35f));
+                    mote.noGravity = true;
+                }
+            }
+
+            return false;
+        }
+
         public override bool Shoot(Player player, EntitySource_ItemUse_WithAmmo source, Vector2 position, Vector2 velocity, int type, int damage, float knockback)
         {
             if (Main.myPlayer == player.whoAmI)
             {
                 Projectile.NewProjectile(source, position, velocity, ModContent.ProjectileType<Projectiles.SagittariusBowHeld>(), damage, knockback, player.whoAmI, type);
             }
+
             return false;
         }
+
         public override void AddRecipes()
         {
             Recipe recipe = CreateRecipe();
-            recipe.AddIngredient(ModContent.ItemType<ArtemisBow>());
             recipe.AddIngredient(ModContent.ItemType<BlueTitanite>(), 8);
+            recipe.AddIngredient(ItemID.SoulofFlight, 10);
             recipe.AddIngredient(ModContent.ItemType<DarkSoulItem>(), 75000);
             recipe.AddTile(TileID.DemonAltar);
 
             recipe.Register();
+        }
+    }
+
+    public class SagittariusBowPlayer : ModPlayer
+    {
+        public bool AirHangUsed;
+        public int VaultCooldown;
+
+        public override void PostUpdate()
+        {
+            if (VaultCooldown > 0)
+            {
+                VaultCooldown--;
+            }
+
+            bool grounded = Player.velocity.Y == 0f || Collision.SolidCollision(Player.BottomLeft, Player.width, 6, true);
+            if (grounded)
+            {
+                AirHangUsed = false;
+            }
+        }
+
+        public override void OnRespawn()
+        {
+            AirHangUsed = false;
+            VaultCooldown = 0;
         }
     }
 }

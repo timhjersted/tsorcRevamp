@@ -36,6 +36,8 @@ float2 PixelateNitoUV(float2 uv)
 //
 // Progress = the telegraph running; the fissure tears open from the middle of the lane outward.
 // ---------------------------------------------------------------------------------------------
+// Fire scrolls UP: v is 0 at the top of the quad, so adding Time to the sampled v moves each noise
+// feature toward smaller v (upward) as time passes. Subtracting it made the flames run downward.
 float4 GroundRiftPixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLOR0
 {
     c = PixelateNitoUV(c);
@@ -49,7 +51,7 @@ float4 GroundRiftPixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLO
     float crack = tex2D(PrimarySampler, c * float2(0.48, 0.34) + float2(0.13, 0.07)).r;
     // High frequency across the lane, LOW frequency up it, so the flames come out as vertical tongues
     // rather than as a row of round blobs.
-    float fire = tex2D(DetailSampler, float2(x * 2.15 - Time * 0.08, c.y * 0.40 - Time * 0.48)).r;
+    float fire = tex2D(DetailSampler, float2(x * 2.15 - Time * 0.08, c.y * 0.40 + Time * 0.48)).r;
 
     // h > 0 above the fissure line, h < 0 below it. The line itself wobbles with the rock so it is
     // never a ruler-straight seam.
@@ -60,6 +62,9 @@ float4 GroundRiftPixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLO
     // sits above 0.545, so the flames provably die before the top of the quad whatever the noise does.
     float flameH = 0.14 + crack * 0.30 + fire * 0.25;
     float flame = saturate(h * 8.8) * saturate((flameH - h) * 4.0) * reveal;
+    // Gaps between tongues: a vertically stretched noise read (2.6x across, 0.2x up) gives tall lanes,
+    // and only lanes clearing 0.40 keep a flame, so the strip breaks into separate licks with dark gaps.
+    flame *= saturate((tex2D(DetailSampler, float2(x * 2.6 + 0.37, c.y * 0.20 + Time * 0.30)).r - 0.40) * 6.0);
     // Charred glow bleeding down into the tiles; provably gone by 0.945 of the quad height. Also the
     // dominant term in the alpha, which is what makes this read as BLACK fire rather than a bright
     // orange smear: the sooty body occludes, the flame only adds light on top of it.
@@ -97,8 +102,8 @@ float4 GravePlumePixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLO
     // it stretches the noise features into vertical tongues. The first pass sampled y at 1.3x/2.4x
     // against x at 1.5x/2.9x — features wider than they were tall — and the column came out looking
     // like popcorn.
-    float n1 = tex2D(PrimarySampler, float2(c.x * 1.48 + Time * 0.055, y * 0.62 - Time * 0.34)).r;
-    float n2 = tex2D(DetailSampler, float2(c.x * 2.75 - Time * 0.08, y * 0.78 - Time * 0.67)).r;
+    float n1 = tex2D(PrimarySampler, float2(c.x * 1.48 + Time * 0.055, y * 0.62 + Time * 0.34)).r;
+    float n2 = tex2D(DetailSampler, float2(c.x * 2.75 - Time * 0.08, y * 0.78 + Time * 0.67)).r;
     float fire = saturate(n1 * 0.68 + n2 * 0.78 - 0.25);
     // The SILHOUETTE comes off the smooth macro layer alone. Driving it from the combined field let
     // the fine layer chew the outline into confetti.
@@ -115,9 +120,17 @@ float4 GravePlumePixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLO
     float rise = saturate((Progress * 1.23 - (1.0 - y)) * 2.85);
     col *= rise * saturate(y * 6.0) * saturate((1.0 - y) * 4.4);
 
+    // Gaps between tongues: a third noise read, very stretched vertically (2.2x across, 0.2x up), gives
+    // tall vertical lanes. Only lanes clearing a cut that rises from 0.34 at the base to 0.56 at the top
+    // keep their fire, so the column splits into separate tongues with open air between them, the gaps
+    // widening as they climb. The lanes scroll upward with the flames.
+    float lanes = tex2D(DetailSampler, float2(c.x * 2.2 + 0.37, y * 0.20 + Time * 0.30)).r;
+    float gapCut = 0.34 + (1.0 - y) * 0.22;
+    col *= saturate((lanes - gapCut) * 6.0);
+
     // A wider, fainter shroud of smoke so the column does not stop dead at its own silhouette.
     // width * 1.10 maxes at 0.484, still inside |x| = 0.5.
-    float haze = col * (0.18 + shape * 0.36);
+    float haze = col * (0.10 + shape * 0.22);
 
     // The burning fraction is deliberately the MINORITY of the column. Most of it is soot: that is
     // the difference between "black fire with red in it" and the orange blob the first pass produced.
@@ -150,7 +163,7 @@ float4 GraveHandPixel(float4 sampleColor : COLOR0, float2 c : TEXCOORD0) : COLOR
     // thin sliver in the middle of a wide quad. Squeezing the sampled x range to the middle 55%
     // fills the draw and still leaves margin either side (0.225..0.775 — no wrap).
     float4 hand = tex2D(PrimarySampler, float2((c.x - 0.5) * 0.52 + 0.5, c.y));
-    float fire = tex2D(DetailSampler, float2(c.x * 1.85 - Time * 0.075, c.y * 1.30 - Time * 0.52)).r;
+    float fire = tex2D(DetailSampler, float2(c.x * 1.85 - Time * 0.075, c.y * 1.30 + Time * 0.52)).r;
 
     float y = c.y;
     float rise = saturate((Progress * 1.34 - (1.0 - y) * 0.84) * 3.7);

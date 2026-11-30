@@ -2646,8 +2646,17 @@ namespace tsorcRevamp.NPCs
             illusionGlobal.SuppressGlobalOnKillDrops = true;
             illusionGlobal.CanTeleport = false;
             illusionGlobal.EvasiveTeleportAway = false;
-            ((Invaders.PuppetNPC)source.ModNPC).InitializeTeleportIllusion(illusion);
+            Invaders.PuppetNPC sourcePuppet = (Invaders.PuppetNPC)source.ModNPC;
+            sourcePuppet.InitializeTeleportIllusion(illusion);
             illusion.netUpdate = true;
+
+            // Smoke-sprite puppets (Khaios) also puff their smoke where the copy appears, not only when it expires.
+            if (sourcePuppet.TeleportIllusionUsesSmokeSprite)
+            {
+                Projectile.NewProjectile(source.GetSource_FromAI(), source.Center, Vector2.Zero,
+                    ModContent.ProjectileType<TeleportIllusionDissolve>(), 0, 0f, Main.myPlayer,
+                    TeleportIllusionDissolve.SmokeSpriteStyle);
+            }
 
             if (Main.netMode == NetmodeID.Server)
             {
