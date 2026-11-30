@@ -10,6 +10,9 @@ namespace tsorcRevamp.Content.Items.VanillaItems
 {
     class NinjaArmor : GlobalItem
     {
+        public const float CritChance = 6f; //each piece already grants +3%, 3x3% = +9% total from vanilla on top of this
+        public const float Damage = 9f;
+        public const float MoveSpeed = 13f;
         public const float MaxStamina = 8f;
         public const float StaminaRegen = 8f;
 
@@ -29,6 +32,40 @@ namespace tsorcRevamp.Content.Items.VanillaItems
             {
                 item.vanity = false;
                 item.defense = 3;
+            }
+        }
+
+        public override void UpdateEquip(Item item, Player player)
+        {
+            if (item.type == ItemID.NinjaHood)
+            {
+                player.GetCritChance(DamageClass.Melee) += CritChance;
+                player.GetCritChance(DamageClass.Ranged) += CritChance;
+            }
+            if (item.type == ItemID.NinjaShirt)
+            {
+                player.GetDamage(DamageClass.Melee) += Damage / 100f;
+                player.GetDamage(DamageClass.Ranged) += Damage  / 100f;
+            }
+            if (item.type == ItemID.NinjaShirt)
+            {
+                player.moveSpeed += MoveSpeed / 100f;
+            }
+        }
+
+        public override void ModifyTooltips(Item item, List<TooltipLine> tooltips)
+        {
+            if (item.type == ItemID.NinjaHood)
+            {
+                AddNinjaTooltip("NinjaHood", tooltips, CritChance);
+            }
+            if (item.type == ItemID.NinjaShirt)
+            {
+                AddNinjaTooltip("NinjaShirt", tooltips, Damage);
+            }
+            if (item.type == ItemID.NinjaPants)
+            {
+                AddNinjaTooltip("NinjaPants", tooltips, MoveSpeed);
             }
         }
 
