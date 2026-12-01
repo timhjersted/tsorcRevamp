@@ -485,10 +485,22 @@ namespace tsorcRevamp.Content.Projectiles
                 Main.instance.DrawCacheProjsOverWiresUI.Add(Projectile.whoAmI);
             }
 
+            DrawChargeCircle(charge);
+        }
+
+        // Cursor charge ring shared by every charged bow/spear and Artemis Bow's brace overdraw: one point per 1/72 of
+        // charge on a 24 px ring around the mouse, drawn additive at the config's opacity. Caller must be inside a sprite batch.
+        public static void DrawChargeCircle(float charge)
+        {
+            if (ModContent.GetInstance<tsorcRevampConfig>().ChargeCircleOpacity == 0)
+            {
+                return;
+            }
+
+            Texture2D pointTexture = ModContent.Request<Texture2D>("tsorcRevamp/Textures/ChargePoint", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             int maxPoints = 72;
             int points = (int)(charge * maxPoints) + 1;
             float opacity = (float)ModContent.GetInstance<tsorcRevampConfig>().ChargeCircleOpacity / 200;
-            if (pointTexture == null || pointTexture.IsDisposed) pointTexture = ModContent.Request<Texture2D>("tsorcRevamp/Textures/ChargePoint", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             Rectangle srect = new(0, 0, pointTexture.Width, pointTexture.Height);
             Vector2 origin = new(2, 2);
             Main.spriteBatch.End();

@@ -8343,5 +8343,32 @@
         "CustomSouls": null
       }
     ]
+  },
+  {
+    "EventID": "52555db4-1a0f-4db1-8325-e5fc2981b319",
+    "CenterX": 5221.0,
+    "CenterY": 1306.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/GreatSerpentHead",
+        "SpawnX": 5155.0,
+        "SpawnY": 1318.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
   }
 ]

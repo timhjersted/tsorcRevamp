@@ -3657,6 +3657,22 @@ namespace tsorcRevamp
 
 
                 bossChecklist.Call(
+                    "LogMiniBoss", // Field Boss
+                    this,
+                    nameof(GreatSerpentHead),
+                    5.5f, // Tier (look above) -- optional pre-hardmode field boss between vanilla Skeletron (5f) and Deerclops (6f)
+                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<GreatSerpentHead>())),
+                    new List<int>() { ModContent.NPCType<GreatSerpentHead>(), ModContent.NPCType<GreatSerpentBody>(), ModContent.NPCType<GreatSerpentBody2>(), ModContent.NPCType<GreatSerpentBody3>(), ModContent.NPCType<GreatSerpentTail>() },
+                    new Dictionary<string, object>()
+                    {
+                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<GreatSerpentHead>(), Language.GetText("Mods.tsorcRevamp.NPCs.GreatSerpentHead.DisplayName")),
+                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.OptionalMysteryDesc"),
+                        ["spawnItems"] = ModContent.ItemType<GreatSerpentStone>()
+                    }
+                    );
+
+
+                bossChecklist.Call(
                     "LogBoss", // Name of the call
                     this,
                     nameof(JungleWyvernHead),
@@ -3872,22 +3888,6 @@ namespace tsorcRevamp
                         ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<HellkiteDrake>(), Language.GetText("Mods.tsorcRevamp.NPCs.HellkiteDrake.DisplayName")),
                         ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.HellkiteDragonDesc"),
                         ["spawnItems"] = ModContent.ItemType<HellkiteStone>()
-                    }
-                    );
-
-
-                bossChecklist.Call(
-                    "LogMiniBoss", // Field Boss
-                    this,
-                    nameof(GreatSerpentHead),
-                    20.11f, // Tier (look above)
-                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<GreatSerpentHead>())),
-                    new List<int>() { ModContent.NPCType<GreatSerpentHead>(), ModContent.NPCType<GreatSerpentBody>(), ModContent.NPCType<GreatSerpentBody2>(), ModContent.NPCType<GreatSerpentBody3>(), ModContent.NPCType<GreatSerpentTail>() },
-                    new Dictionary<string, object>()
-                    {
-                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<GreatSerpentHead>(), Language.GetText("Mods.tsorcRevamp.NPCs.GreatSerpentHead.DisplayName")),
-                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.OptionalMysteryDesc"),
-                        ["spawnItems"] = ModContent.ItemType<GreatSerpentStone>()
                     }
                     );
 

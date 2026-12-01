@@ -278,11 +278,14 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public int AmbushTimer;
         public int AmbushThresholdsTriggered; //how many 30% HP steps have already spent their ambush, so each fires once
 
-        //-- Scripted death: fade to invisible + spray blood instead of an instant vanilla pop --
-        //CheckDead() intercepts the killing blow (see below) so this can play out over DeathFadeDuration ticks
-        //before the real kill (loot/OnKill/etc) actually happens.
+        //-- Scripted death: the body stays whole, thrashes, flops, drops loot, lies limp for 30s, then fades --
+        //CheckDead() intercepts the killing blow (see below); SerpentAI.RunDeathSequence plays the rest off DeathTimer.
         public bool IsDying;
-        public int DeathFadeTimer;
+        public int DeathTimer;          //ticks since the killing blow; synced, and every death phase is a window of it
+        public Vector2 DeathAnchor;     //head position at the killing blow; the flail rears and sways around it
+        public bool DeathLanded;        //per-machine cosmetic latch so the landing thud plays once; not synced
+        //Loot has dropped and the body is just lying there: no boss flag (music, health bar), map icon or hover name.
+        public bool IsCorpse => IsDying && DeathTimer > SerpentAI.DeathLootTick;
 
         /// <summary>DebugMode above-head readout (see IDebugAttackLabel). Reports active attack, tail stab,
         /// charge, ambush, or locomotion state.</summary>
@@ -346,34 +349,47 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         }
 
         ///<summary>
-        ///Intercepts the killing blow: the first time life would hit 0, cancel the real death (return false),
-        ///peg life at 1 and stop damage, and let SerpentAI's RunDeathFade play a fade-to-invisible + blood-spray
-        ///sequence in AI() for DeathFadeTimer ticks. Once that finishes it sets life back to 0 and calls
-        ///NPC.checkDead() itself, which calls back in here -- by then DeathFadeTimer is <=0, so this returns true
-        ///and the real kill (loot, OnKill, despawn) finally goes through, exactly once.
+        ///Intercepts every killing blow and never lets the vanilla kill through (always returns false). The first time,
+        ///it pegs life at 1, stops damage, cancels whatever attack was running, and starts SerpentAI.RunDeathSequence,
+        ///which drops the loot itself through NPC.NPCLoot() when the body lands and removes the chain 30s later.
         ///</summary>
         public override bool CheckDead()
         {
             if (!IsDying)
             {
                 IsDying = true;
-                DeathFadeTimer = SerpentAI.DeathFadeDuration;
-                NPC.life = 1;
-                NPC.dontTakeDamage = true;
-                NPC.netUpdate = true;
-                return false;
+                DeathTimer = 0;
+                DeathAnchor = NPC.position;
+
+                //Drop every live state so the corpse isn't posed mid-attack, cloaked, or still in a stagger slide.
+                SerpentAI.OnStagger(NPC);
+                CloakAlphaTarget = 0;
+                CloakTimer = 0;
+                Ambush = AmbushState.None;
+                AcidBodyTimer = 0;
+                NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer = 0;
+                NPC.alpha = 0;
             }
-            return DeathFadeTimer <= 0;
+
+            NPC.life = 1;
+            NPC.dontTakeDamage = true;
+            NPC.netUpdate = true;
+            return false;
         }
 
         public override void AI()
         {
-            despawnHandler.TargetAndDespawn(NPC.whoAmI);
+            //A dying serpent finishes its sequence (at most ~34s) even if every player is gone.
+            if (!IsDying)
+            {
+                despawnHandler.TargetAndDespawn(NPC.whoAmI);
+            }
 
             //Not a boss until it's been attacked: no boss music or health bar for a snake dozing in the sun. SetDefaults
             //leaves boss=true so spawn-time scaling treats it as one; this flips it off on the first tick and back on
-            //(on every machine, from the synced flag) the moment it's provoked.
-            NPC.boss = Provoked;
+            //(on every machine, from the synced flag) the moment it's provoked. Off again once it's only a corpse.
+            NPC.boss = Provoked && !IsCorpse;
+            NPC.ShowNameOnHover = !IsDying;
 
             int[] bodyTypes = SerpentAI.BuildBodyTypes();
             //Base pursuit speed above 50% HP; SerpentAI boosts closing speed further at range and much more below 50% HP.
@@ -457,7 +473,8 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             writer.Write((short)Math.Clamp(AcidBodyCooldown, 0, short.MaxValue));
 
             writer.Write(IsDying);
-            writer.Write((short)Math.Clamp(DeathFadeTimer, 0, short.MaxValue));
+            writer.Write((short)Math.Clamp(DeathTimer, 0, short.MaxValue));
+            writer.WriteVector2(DeathAnchor);
 
             //Passive wander. The authority rolls the leg length, direction and flick gaps; clients only run the timers.
             writer.Write(Provoked);
@@ -521,7 +538,8 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             AcidBodyCooldown = reader.ReadInt16();
 
             IsDying = reader.ReadBoolean();
-            DeathFadeTimer = reader.ReadInt16();
+            DeathTimer = reader.ReadInt16();
+            DeathAnchor = reader.ReadVector2();
 
             Provoked = reader.ReadBoolean();
             Passive = (PassivePhase)reader.ReadByte();
@@ -554,7 +572,17 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         {
             int frame = 0;
 
-            if (IsMouthAttackActive)
+            if (IsDying)
+            {
+                //Gasping through the flail and flop (jaw cycles frames 2-3-4-3, 5 ticks each), then hangs slack at frame 1.
+                frame = 1;
+                if (DeathTimer < SerpentAI.DeathLootTick)
+                {
+                    int[] gaspFrames = { 2, 3, 4, 3 };
+                    frame = gaspFrames[(DeathTimer / 5) % gaspFrames.Length];
+                }
+            }
+            else if (IsMouthAttackActive)
             {
                 int openingFrame = HeadFrameCount - 1 - MouthTransitionTimer / MouthFrameTicks;
                 frame = Math.Clamp(openingFrame, 1, HeadFrameCount - 1);
@@ -642,6 +670,15 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             return false;
         }
 
+        //No boss icon on the map for a corpse.
+        public override void BossHeadSlot(ref int index)
+        {
+            if (IsCorpse)
+            {
+                index = -1;
+            }
+        }
+
         public override void ModifyTypeName(ref string typeName)
         {
             if (tsorcRevampWorld.SuperHardMode)
@@ -657,8 +694,10 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             shmRule.OnSuccess(ItemDropRule.BossBag(ModContent.ItemType<OolacileSerpentBag>()));
             npcLoot.Add(shmRule);
 
-            //PHM ("Great Serpent"): drops GreatSerpentBag (10,000 first-bag Dark Souls + Stamina Vessel + 3 Holy War Elixirs).
-            LeadingConditionRule phmRule = new LeadingConditionRule(new PreHardmodeRule());
+            //PHM and Hardmode ("Great Serpent"): drops GreatSerpentBag (Great Serpent Souls + 3 Holy War Elixirs). The
+            //first-open Dark Souls are per player (bagsOpened) and pinned to the PHM value in VanillaBossBag.GiveDarkSouls,
+            //so a Hardmode kill pays out exactly like a PHM one.
+            LeadingConditionRule phmRule = new LeadingConditionRule(new NonSuperHardmodeRule());
             phmRule.OnSuccess(ItemDropRule.BossBag(ModContent.ItemType<GreatSerpentBag>()));
             npcLoot.Add(phmRule);
         }

@@ -2890,6 +2890,7 @@ namespace tsorcRevamp
             { ModContent.NPCType<NPCs.Bosses.Slogra>(), new Vector2(6227, 1281) },
             { NPCID.QueenBee, new Vector2(5084, 1479) },
             { NPCID.SkeletronHead, new Vector2(4979, 1404) },
+            { ModContent.NPCType<NPCs.Bosses.GreatSerpent.GreatSerpentHead>(), new Vector2(1040, 1865) },
             { NPCID.Deerclops, new Vector2(4049, 166) },
             { ModContent.NPCType<NPCs.Bosses.JungleWyvern.JungleWyvernHead>(), new Vector2(4330, 1740) },
             { ModContent.NPCType<NPCs.Bosses.Demons.DefiledDemon>(), new Vector2(5313, 1819) },
@@ -2918,7 +2919,6 @@ namespace tsorcRevamp
         {
             { ModContent.NPCType<HellkiteDrake>(), new Vector2(4360, 656) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Witchking>(), new Vector2(2483, 1796) },
-            { ModContent.NPCType<NPCs.Bosses.GreatSerpent.GreatSerpentHead>(), new Vector2(1040, 1865) },
             { NPCID.MoonLordCore, new Vector2(5408, 584) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.WaterFiendKraken>(), new Vector2(1814, 1711) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.EarthFiendLich>(), new Vector2(318, 1909) },

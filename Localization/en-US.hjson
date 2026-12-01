@@ -1,4 +1,4 @@
-Mods: {
+﻿Mods: {
 	tsorcRevamp: {
 		ActiveShield: {
 			Header: "[Active Shield]"
@@ -7675,7 +7675,7 @@ Mods: {
 				ReinforcementPerk3:
 					'''
 					Hold Right-Click on the ground ({0} mana) to plant your feet (+{1} defense,
-					knockback immunity) and overdraw an armor-piercing Greatarrow (+{2} armor pen)
+					knockback immunity) and overdraw a hypersonic bolt of light (+{2} armor pen)
 					'''
 				ReinforcementPerk4:
 					'''
@@ -7755,13 +7755,15 @@ Mods: {
 
 			SagittariusBow: {
 				DisplayName: Sagittarius Bow
+				ReinforcementPerk6: Mid-air charging can suspend your fall {0} times before you touch the ground
+				ReinforcementPerk7: Mid-air charging can suspend your fall {0} times before you touch the ground
 				Tooltip:
 					'''
 					Fires two arrows
 					Hold FIRE to charge; charging in mid-air suspends your fall and kicks you backward on release
 					Arrows are faster and more accurate when the bow is charged
 					Fully drawn shots deal {0}% more damage and pierce {1} more enemy
-					Full-draw aerial arrows ricochet off solid tiles toward the nearest enemy
+					Full-draw aerial arrows ricochet off solid tiles toward the nearest enemy, and deal {8}% more damage if released in mid-air
 					Quick releases still loose a usable arrow with at least {2}% damage and {3}% speed
 					Quick releases cost as little as {4}% of the draw's stamina
 					Right-Click to vault into the air with {7} i-frames ({5} mana, {6} stamina)

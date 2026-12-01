@@ -19,6 +19,16 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
         public const int VaultIFrames = 18;
         public const int VaultCooldownTicks = 40;
         public const int AirHangMaxTicks = 55;
+
+        // Reinforcement perks: mid-air hold shots allowed before landing refills them (1 below +6).
+        public const byte SecondAirHangPerkLevel = 6;
+        public const byte ThirdAirHangPerkLevel = 7;
+        public const int AirHangsAtPlus6 = 2;
+        public const int AirHangsAtPlus7 = 3;
+
+        // Fully drawn shots loosed in mid-air deal this much more damage. Bench 2026-12-01: air play landed ~73% of
+        // ground-spam DPS (k 3.3 vs 4.5 per base damage), so +35% makes both styles even.
+        public const int AerialFullDrawDamageBonusPercent = 35;
         private const float VaultUpSpeed = 10.8f;
         private const float VaultHorizontalSpeed = 7.5f;
 
@@ -30,7 +40,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             SagittariusBowHeld.SagittariusQuickShotStaminaCostPercent,
             VaultManaCost,
             VaultStaminaCost,
-            VaultIFrames);
+            VaultIFrames,
+            AerialFullDrawDamageBonusPercent);
 
         public override void SetStaticDefaults()
         {
@@ -42,7 +53,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             Item.DamageType = DamageClass.Ranged;
             Item.shoot = ModContent.ProjectileType<Projectiles.SagittariusBowHeld>();
             Item.channel = true;
-            Item.damage = 310;
+            Item.damage = 180;
             Item.crit = 14;
             Item.width = 14;
             Item.height = 28;
@@ -122,8 +133,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             player.velocity.X = lateralDir * VaultHorizontalSpeed;
             player.velocity.Y = -VaultUpSpeed;
 
-            // Vaulting refreshes aerial hang-time so Left-Click immediately locks into a mid-air trick shot.
-            bowPlayer.AirHangUsed = false;
+            // Vaulting refreshes every aerial hang so Left-Click immediately locks into a mid-air trick shot.
+            bowPlayer.AirHangsUsed = 0;
             bowPlayer.VaultCooldown = VaultCooldownTicks;
 
             if (!Main.dedServ)
@@ -177,7 +188,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
 
     public class SagittariusBowPlayer : ModPlayer
     {
-        public bool AirHangUsed;
+        // Mid-air hold shots spent since last touching the ground; SagittariusBowHeld compares it to the level's allowance.
+        public int AirHangsUsed;
         public int VaultCooldown;
 
         public override void PostUpdate()
@@ -190,13 +202,13 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             bool grounded = Player.velocity.Y == 0f || Collision.SolidCollision(Player.BottomLeft, Player.width, 6, true);
             if (grounded)
             {
-                AirHangUsed = false;
+                AirHangsUsed = 0;
             }
         }
 
         public override void OnRespawn()
         {
-            AirHangUsed = false;
+            AirHangsUsed = 0;
             VaultCooldown = 0;
         }
     }

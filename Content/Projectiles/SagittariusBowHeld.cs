@@ -17,6 +17,7 @@ namespace tsorcRevamp.Content.Projectiles
         private const float RecoilLiftSpeed = 3.6f;
 
         private bool airHangActive;
+        private bool airHangSpentThisDraw;
         private int airHangTicks;
         private bool wasAirborneThisDraw;
 
@@ -61,18 +62,37 @@ namespace tsorcRevamp.Content.Projectiles
             bool grounded = player.velocity.Y == 0f || Collision.SolidCollision(player.BottomLeft, player.width, 6, true);
             if (grounded)
             {
+                // Landing mid-draw refills the hang allowance (SagittariusBowPlayer), so this draw may hang again after the next jump.
                 airHangActive = false;
+                airHangSpentThisDraw = false;
                 return;
             }
 
             wasAirborneThisDraw = true;
             SagittariusBowPlayer bowPlayer = player.GetModPlayer<SagittariusBowPlayer>();
 
-            if (!airHangActive && !bowPlayer.AirHangUsed)
+            if (!airHangActive && !airHangSpentThisDraw)
             {
-                airHangActive = true;
-                bowPlayer.AirHangUsed = true;
-                airHangTicks = 0;
+                // Each aerial draw spends at most one hang. Base allowance is 1; +6 and +7 reinforcement raise it to 2 and 3.
+                byte displayedLevel = WeaponReinforcement.GetDisplayedLevel(player.HeldItem);
+                int maxAirHangs = 1;
+
+                if (displayedLevel >= SagittariusBow.ThirdAirHangPerkLevel)
+                {
+                    maxAirHangs = SagittariusBow.AirHangsAtPlus7;
+                }
+                else if (displayedLevel >= SagittariusBow.SecondAirHangPerkLevel)
+                {
+                    maxAirHangs = SagittariusBow.AirHangsAtPlus6;
+                }
+
+                if (bowPlayer.AirHangsUsed < maxAirHangs)
+                {
+                    airHangActive = true;
+                    airHangSpentThisDraw = true;
+                    bowPlayer.AirHangsUsed++;
+                    airHangTicks = 0;
+                }
             }
 
             if (airHangActive && airHangTicks < SagittariusBow.AirHangMaxTicks)
@@ -119,9 +139,18 @@ namespace tsorcRevamp.Content.Projectiles
             bool airborneShot = !grounded || wasAirborneThisDraw;
             bool aerialFullDraw = airborneShot && charge >= 1f;
 
+            // The damage bonus needs the release itself in mid-air; a hop early in a ground draw (wasAirborneThisDraw)
+            // still earns the ricochet but not the bonus, so ground play can't claim it with a token jump.
+            bool releasedInAirFullDraw = !grounded && charge >= 1f;
+
             for (int i = 0; i < 2; i++)
             {
                 int damage = (int)LerpFloat(minDamage, maxDamage, charge);
+                if (releasedInAirFullDraw)
+                {
+                    damage = damage * (100 + SagittariusBow.AerialFullDrawDamageBonusPercent) / 100;
+                }
+
                 Vector2 arrowVelocity = GetChargedArrowVelocity();
                 Projectile spawnedArrow = SpawnChargedArrow(player, arrowType, arrowVelocity, damage);
 

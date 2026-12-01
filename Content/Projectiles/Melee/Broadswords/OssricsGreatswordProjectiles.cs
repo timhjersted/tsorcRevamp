@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -299,7 +299,8 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Broadswords
                         int slotIndex = spawnedSwordCount;
                         spawnedSwordCount++;
 
-                        Vector2 spawnOffset = OssricsAerialSword.GetHoverOffset(slotIndex, player.direction);
+                        float haloLift = OssricsAerialSword.GetHaloLift(player);
+                        Vector2 spawnOffset = OssricsAerialSword.GetHoverOffset(slotIndex, player.direction, haloLift);
                         Projectile.NewProjectile(
                             Projectile.GetSource_FromThis(),
                             player.Center + spawnOffset,
@@ -467,6 +468,14 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Broadswords
         private const float HomingRangePixels = 45f * 16f;
         private const float HomingTurnRate = 0.14f;
 
+        // Halo height. The top blade's tip sits DefaultHaloTopAboveHead px above Player.Top at zero lift
+        // (arc top 102 px above Center, Top is 21 px above Center, plus 28 px half blade).
+        private const int MaxHaloClearanceTiles = 15;
+        private const float CeilingScanHalfWidth = 24f;
+        private const float DefaultHaloTopAboveHead = 109f;
+        private const float MaxHaloLift = MaxHaloClearanceTiles * 16f - DefaultHaloTopAboveHead;
+        private const float MinHaloLift = -48f;
+
         private bool IsLaunched => Projectile.ai[2] >= 0.5f;
         private int Timer => (int)Projectile.localAI[0];
         private int launchTick;
@@ -487,17 +496,39 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Broadswords
             Projectile.aiStyle = 0;
         }
 
-        public static Vector2 GetHoverOffset(int slotIndex, int playerDirection)
+        public static Vector2 GetHoverOffset(int slotIndex, int playerDirection, float haloLift)
         {
-            // Fan up to 8 swords in an overhead halo arc above the player.
+            // Fan up to 8 swords in an overhead halo arc above the player, raised by haloLift pixels (GetHaloLift).
             int clampedSlot = Math.Clamp(slotIndex, 0, 7);
             float normalized = (clampedSlot - 3.5f) / 3.5f;
             float arcAngle = -MathHelper.PiOver2 + normalized * 1.15f;
             float radiusX = 76f + (clampedSlot % 2) * 14f;
             float radiusY = 66f + (clampedSlot % 2) * 10f;
             float offsetX = (float)Math.Cos(arcAngle) * radiusX * playerDirection;
-            float offsetY = (float)Math.Sin(arcAngle) * radiusY - 26f;
+            float offsetY = (float)Math.Sin(arcAngle) * radiusY - 26f - haloLift;
             return new Vector2(offsetX, offsetY);
+        }
+
+        public static float GetHaloLift(Player player)
+        {
+            // Raise the halo so its top blade tip sits up to MaxHaloClearanceTiles above the player's head, stopping under
+            // the first solid tile found in a 3-tile-wide column above them. Low ceilings push it below the default height.
+            float ceilingClearance = MaxHaloClearanceTiles * 16f;
+
+            for (int row = 1; row <= MaxHaloClearanceTiles; row++)
+            {
+                Vector2 rowTopLeft = new Vector2(player.Center.X - CeilingScanHalfWidth, player.Top.Y - row * 16f);
+                bool rowBlocked = Collision.SolidCollision(rowTopLeft, (int)(CeilingScanHalfWidth * 2f), 16);
+                if (rowBlocked)
+                {
+                    ceilingClearance = (row - 1) * 16f;
+                    break;
+                }
+            }
+
+            float haloLift = ceilingClearance - DefaultHaloTopAboveHead;
+            haloLift = MathHelper.Clamp(haloLift, MinHaloLift, MaxHaloLift);
+            return haloLift;
         }
 
         public override bool? CanDamage()
@@ -543,7 +574,8 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Broadswords
                 return;
             }
 
-            Vector2 hoverTarget = player.Center + GetHoverOffset((int)Projectile.ai[1], player.direction);
+            float haloLift = GetHaloLift(player);
+            Vector2 hoverTarget = player.Center + GetHoverOffset((int)Projectile.ai[1], player.direction, haloLift);
             float bobY = (float)Math.Sin(Timer * 0.14f + Projectile.ai[1] * 0.9f) * 4f;
             hoverTarget.Y += bobY;
 

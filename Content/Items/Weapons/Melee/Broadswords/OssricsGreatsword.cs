@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
@@ -41,7 +41,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Broadswords
             Item.height = 138;
             Item.scale = 0.65f;
 
-            Item.damage = 44;
+            Item.damage = 58;
             Item.knockBack = 6f;
 
             Item.rare = ItemRarityID.Orange;

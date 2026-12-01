@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent.Creative;
@@ -13,7 +13,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Summon.Whips.SerpentsTailLash
 {
     public class SerpentsTailLashItem : ModItem
     {
-        public const int BaseDamage = 32;
+        public const int BaseDamage = 28;
         public const int SummonTagDamage = 6;
         public const int NeedleStrikeInterval = 3;
         public const int NeedleBonusPercent = 40;

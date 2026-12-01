@@ -47,6 +47,13 @@ namespace tsorcRevamp.NPCs
         const float MaxFallbackDescendSpeed = 3f;
 
         const float GroundFollowLerp = 0.25f;
+
+        //Ride smoothing for 1-2 tile terrain steps (see SnapHeadToGround): the head eases over ~half a second instead of
+        //snapping in ~4 ticks, and a step up a few tiles ahead raises it early so stairs read as a ramp, not a staircase.
+        const int RideLookAheadTiles = 3;       //columns past the head's leading edge checked for a coming step up
+        const float RideHeightLerp = 0.09f;     //fraction of a small height gap turned into vertical speed per tick
+        const float RideVelocityEase = 0.25f;   //velocity.Y eases toward that speed, so each bob starts and ends gently
+        const float RideMinLookAheadSpeed = 0.5f; //px/tick of horizontal travel before the look-ahead applies
         const float PathVelocityLerp = 0.2f;       //path-follow: fraction of the gap to the desired velocity closed per tick
 
         //-- Run-down: a player running away gets chased down, not escorted --
@@ -213,9 +220,8 @@ namespace tsorcRevamp.NPCs
         //explicitly not wanted here). This is state-driven: cloaks when it loses line of sight to the player
         //while actively hunting (not mid attack/tailstab/charge/ambush/unstick), and only reveals again once LOS
         //is reacquired -- a clean, deterministic transition, not a timer. Gated by CloakCooldownTicks so it
-        //can't spam on/off every time LOS flickers. Values are -10% from the first pass per feedback that it
-        //read as too invisible; neither should ever approach 255 (truly invisible).
-        const int IdleCloakAlpha = 153;    //light, still-fair transparency while hunting without LOS
+        //can't spam on/off every time LOS flickers. Neither should ever approach 255 (truly invisible).
+        const int IdleCloakAlpha = 191;    //25% visible while hunting without LOS (alpha 255 = invisible)
         const int AmbushCloakAlpha = 212;  //deeper cloak during the scripted retreat-then-sneak-attack
         const int CloakCooldownTicks = 600; //must elapse after a hunting-cloak reveal before it can cloak again
         const float AmbushHpThresholdFraction = 0.3f; //fires once per 30%-of-max-HP step lost
@@ -224,9 +230,25 @@ namespace tsorcRevamp.NPCs
         const float AmbushRepositionRangeTiles = 20f;  //close enough (while still cloaked) to commit to the reveal
         const float AmbushMoveSpeed = 6f;              //shared retreat/reposition ground speed
 
-        //-- Scripted death: fade to invisible + blood spray instead of an instant vanilla pop --
-        public const int DeathFadeDuration = 60;  //~1s -- read by GreatSerpentHead.CheckDead()
-        const int SegmentDeathFadeTicks = 18;     //~0.3s per body/tail piece once its neighbour starts dissolving too
+        //-- Death: the serpent stays whole. Flail -> flop onto the ground -> loot -> lie limp -> fade -> removed --
+        //Every phase is a window of the synced GreatSerpentHead.DeathTimer (ticks since the killing blow), so every
+        //machine plays the same motion without extra packets. Only the server drops the loot and removes the chain.
+        const int DeathFlailTicks = 110;          //~1.8s rearing up and thrashing
+        const int DeathFlopTicks = 45;            //~0.75s falling flat; DeathFallGravity covers a ~600px drop in that time
+        public const int DeathLootTick = DeathFlailTicks + DeathFlopTicks; //loot, OnKill and "has been defeated" fire on this tick
+        const int DeathLimpTicks = 30 * 60;       //the corpse lies still for 30s
+        const int DeathCorpseFadeTicks = 90;      //then fades out over 1.5s
+        const int DeathEndTick = DeathLootTick + DeathLimpTicks + DeathCorpseFadeTicks;
+        const float DeathFlailRisePixels = 70f;   //how far the head rears up above where it died
+        const int DeathFlailRiseTicks = 24;       //ease-in time for that rise
+        const float DeathFlailSwayPixels = 46f;   //side-to-side thrash at the start; weakens to 40% by the end of the flail
+        const float DeathFlailBobPixels = 16f;    //up/down jerk layered on the sway
+        const float DeathFlailFollow = 0.3f;      //fraction of the gap to the flail target closed per tick
+        const float DeathFlailMaxSpeed = 9f;      //px/tick cap so a death mid-lunge doesn't snap back to the anchor
+        const float DeathFallGravity = 0.6f;      //px/tick^2 during the flop
+        const float DeathFallMaxSpeed = 14f;
+        const float DeathLimpDroop = 0.15f;       //radians the snout sags below level once limp
+        const int SegmentDeathFadeTicks = 18;     //~0.3s per body/tail piece in the cascade that cleans up an orphaned chain
 
         public static int[] BuildBodyTypes()
         {
@@ -343,7 +365,7 @@ namespace tsorcRevamp.NPCs
                 //0) -- the latter is what lets the WHOLE snake start dissolving together instead of a strictly
                 //serial chain (each segment waiting for the previous one to FINISH fading before even starting,
                 //which would stretch a ~1s cascade into 50x that). Explicitly excludes the head: its OWN death
-                //is entirely owned by CheckDead()/RunDeathFade, and must never be short-circuited by this generic
+                //is entirely owned by CheckDead()/RunDeathSequence, and must never be short-circuited by this generic
                 //cascade (which sets npc.active=false directly, bypassing loot/OnKill entirely).
                 if (npc.type != headType)
                 {
@@ -388,9 +410,10 @@ namespace tsorcRevamp.NPCs
 
                 // The head is the only piece that emits light (a soft pink-violet glow just ahead of the snout, brighter while
                 // the mouth is busy). It fades with the cloak so a hidden snake does not give itself away.
-                if (!Main.dedServ)
+                GreatSerpentHead glowHead = npc.ModNPC as GreatSerpentHead;
+                bool corpse = glowHead != null && glowHead.IsCorpse;
+                if (!Main.dedServ && !corpse)
                 {
-                    GreatSerpentHead glowHead = npc.ModNPC as GreatSerpentHead;
                     float cloakVisibility = 1f - npc.alpha / 255f;
                     float pulse = 0.5f + 0.5f * (float)Math.Sin(Main.GlobalTimeWrappedHourly * 2.4f);
                     float glowStrength = 0.45f + 0.1f * pulse;
@@ -433,6 +456,11 @@ namespace tsorcRevamp.NPCs
                 {
                     npc.alpha = headData.CloakAlphaTarget;
                 }
+
+                //A dying serpent can't be hit through its body either (realLife would push the head's pegged 1 HP to 0),
+                //and the corpse shows no name/HP on hover.
+                npc.dontTakeDamage = headData.IsDying;
+                npc.ShowNameOnHover = !headData.IsDying;
 
                 //During a tail attack the tail-end pieces are POSED into a C/S by the head each tick
                 //(PoseTailStabArc). Those pieces must not run their own follow/ground-snap or they'd fight the pose.
@@ -923,7 +951,7 @@ namespace tsorcRevamp.NPCs
             //Scripted death takes over everything else the instant CheckDead() intercepts the killing blow.
             if (data.IsDying)
             {
-                RunDeathFade(npc, data);
+                RunDeathSequence(npc, data);
                 return;
             }
 
@@ -1570,23 +1598,205 @@ namespace tsorcRevamp.NPCs
             }
         }
 
-        ///<summary>Scripted death: fade the head to fully invisible while spraying blood, then finish the REAL
-        ///kill (loot/OnKill/etc) once the fade completes. See GreatSerpentHead.CheckDead for the intercept.</summary>
-        static void RunDeathFade(NPC npc, GreatSerpentHead data)
+        ///<summary>Scripted death (see GreatSerpentHead.CheckDead for the intercept). The whole chain stays together:
+        ///the head rears and thrashes, flops onto the ground, the server drops the loot through NPCLoot() as it lands,
+        ///then the limp body lies there for DeathLimpTicks, fades out, and the server removes every piece without a
+        ///second kill. Front body pieces follow the head through the normal chain follow, so they flail with it.</summary>
+        static void RunDeathSequence(NPC npc, GreatSerpentHead data)
         {
-            npc.velocity = Vector2.Lerp(npc.velocity, Vector2.Zero, 0.1f);
             npc.damage = 0;
+            npc.life = 1; //pegged until removal; dontTakeDamage on every piece blocks further hits
             data.LastAction = "dying";
+            int deathTick = data.DeathTimer;
 
-            float progress = 1f - data.DeathFadeTimer / (float)DeathFadeDuration;
-            npc.alpha = (int)MathHelper.Clamp(255f * progress, 0f, 255f);
-            SprayHeadDeathBlood(npc);
+            //Lay a curled tail back down and pull the tail tip in, the same way the living snake does after a flick.
+            data.TailFlickAmount = Math.Max(0f, data.TailFlickAmount - 1f / TailFlickLowerTicks);
+            UpdateTailExtend(data);
 
-            data.DeathFadeTimer--;
-            if (data.DeathFadeTimer <= 0)
+            //Keep facing whichever way the snout already points. Every target rotation below is face * (90deg -/+ tilt)
+            //with tilt well under 90deg, so the sign of sin(rotation) never flips mid-sequence.
+            int face = 1;
+            if (Math.Sin(npc.rotation) < 0f)
             {
+                face = -1;
+            }
+
+            if (deathTick == 0 && !Main.dedServ)
+            {
+                Terraria.Audio.SoundEngine.PlaySound(npc.DeathSound, npc.Center);
+            }
+
+            if (deathTick < DeathFlailTicks)
+            {
+                //Flail: rear up over the death spot and thrash side to side, mouth gaping (GreatSerpentHead.FindFrame).
+                //strength falls from 1 to 0.4 so the struggle visibly weakens before the flop.
+                float strength = 1f - 0.6f * deathTick / DeathFlailTicks;
+                float riseProgress = Math.Min(1f, deathTick / (float)DeathFlailRiseTicks);
+                float rise = DeathFlailRisePixels * (float)Math.Sin(riseProgress * MathHelper.PiOver2);
+                float sway = DeathFlailSwayPixels * strength * (float)Math.Sin(deathTick * 0.32f);
+                float bob = DeathFlailBobPixels * strength * (float)Math.Sin(deathTick * 0.55f);
+                Vector2 flailTarget = data.DeathAnchor + new Vector2(sway, bob - rise);
+
+                Vector2 flailVelocity = (flailTarget - npc.position) * DeathFlailFollow;
+                if (flailVelocity.Length() > DeathFlailMaxSpeed)
+                {
+                    flailVelocity = Vector2.Normalize(flailVelocity) * DeathFlailMaxSpeed;
+                }
+                npc.velocity = flailVelocity;
+
+                //Snout tilted ~0.6 rad above level, whipping +-0.45 rad on its own rhythm so the head doesn't move in lockstep with the sway.
+                float tilt = 0.6f + 0.45f * strength * (float)Math.Sin(deathTick * 0.47f);
+                float flailRotation = face * (MathHelper.PiOver2 - tilt);
+                npc.rotation = npc.rotation.AngleLerp(flailRotation, 0.3f);
+
+                SprayHeadDeathBlood(npc);
+            }
+            else if (deathTick < DeathLootTick)
+            {
+                //Flop: drop straight down under gravity with the snout sagging. BlockHeadAtTerrain (run right after this)
+                //stops the fall at the ground and zeroes velocity.Y, which is how the landing is detected next tick.
+                int flopTick = deathTick - DeathFlailTicks;
+                if (flopTick == 0)
+                {
+                    npc.velocity.Y = Math.Max(npc.velocity.Y, 0f); //no upward carry-over, or the apex would read as a landing
+                }
+
+                bool landed = flopTick > 0 && npc.velocity.Y < 0.05f;
+                if (landed && !data.DeathLanded)
+                {
+                    data.DeathLanded = true;
+                    PlayDeathLanding(npc);
+                }
+
+                npc.velocity.X *= 0.85f;
+                npc.velocity.Y = Math.Min(npc.velocity.Y + DeathFallGravity, DeathFallMaxSpeed);
+
+                float sagRotation = face * (MathHelper.PiOver2 + DeathLimpDroop);
+                npc.rotation = npc.rotation.AngleLerp(sagRotation, 0.12f);
+            }
+            else
+            {
+                //Limp: settle onto the surface and lie still. A head that never reached the ground in time still gets its thud.
+                if (!data.DeathLanded)
+                {
+                    data.DeathLanded = true;
+                    PlayDeathLanding(npc);
+                }
+
+                npc.velocity.X = 0f;
+                SnapHeadToGround(npc, GroundFollowLerp);
+                float limpRotation = face * (MathHelper.PiOver2 + DeathLimpDroop);
+                npc.rotation = npc.rotation.AngleLerp(limpRotation, 0.15f);
+
+                //A few seconds of blood dripping from the mouth after it goes still.
+                int limpTick = deathTick - DeathLootTick;
+                if (!Main.dedServ && limpTick < 300 && limpTick % 6 == 0) // dust-lint: ok (ambient corpse drip, not an attack beat)
+                {
+                    Vector2 mouth = npc.Center + HeadForward(npc) * EyeForwardPixels;
+                    Dust drip = Dust.NewDustDirect(mouth - new Vector2(6f), 12, 12, DustID.Blood, 0f, 1f, 0, default, 1.3f);
+                    drip.noGravity = false;
+                }
+            }
+
+            //Loot drops the moment it hits the ground. npc.boss is forced on for this tick so NPCLoot's DoDeathEvents posts
+            //the "has been defeated" line; from the next tick IsCorpse turns boss, the map icon and the name hover off.
+            if (deathTick == DeathLootTick && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                npc.boss = true;
+                npc.NPCLoot();
+                npc.netUpdate = true;
+            }
+
+            //Corpse fade over the last DeathCorpseFadeTicks. Every chain piece mirrors CloakAlphaTarget, so this fades the
+            //whole body at once; a thin violet mist lifts off random pieces as it goes.
+            int fadeStartTick = DeathLootTick + DeathLimpTicks;
+            int corpseAlpha = 0;
+            if (deathTick > fadeStartTick)
+            {
+                float fadeProgress = MathHelper.Clamp((deathTick - fadeStartTick) / (float)DeathCorpseFadeTicks, 0f, 1f);
+                corpseAlpha = (int)(255f * fadeProgress);
+
+                if (!Main.dedServ)
+                {
+                    for (int i = 0; i < Main.maxNPCs; i++)
+                    {
+                        NPC piece = Main.npc[i];
+                        bool isChainPiece = piece.active && piece.realLife == npc.whoAmI;
+                        if (isChainPiece && Main.rand.NextBool(10)) // dust-lint: ok (ambient corpse dissolve, ~7 motes/tick across the chain)
+                        {
+                            Dust mist = Dust.NewDustDirect(piece.position, piece.width, piece.height, DustID.Smoke, 0f, -0.6f, 150, new Color(120, 60, 150), 0.7f);
+                            mist.noGravity = true;
+                            mist.fadeIn = 1.4f;
+                        }
+                    }
+                }
+            }
+            data.CloakAlphaTarget = corpseAlpha;
+            npc.alpha = corpseAlpha;
+
+            //Done: remove every piece directly. NPCLoot already ran, so this must not go through checkDead (a second kill).
+            //Body pieces first, so the server-side neighbour cascade never sees a missing head and sprays blood.
+            if (deathTick >= DeathEndTick && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                for (int i = 0; i < Main.maxNPCs; i++)
+                {
+                    NPC piece = Main.npc[i];
+                    bool isBodyPiece = piece.active && piece.realLife == npc.whoAmI && i != npc.whoAmI;
+                    if (isBodyPiece)
+                    {
+                        piece.life = 0;
+                        piece.active = false;
+                        if (Main.netMode == NetmodeID.Server)
+                        {
+                            NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, i);
+                        }
+                    }
+                }
+
                 npc.life = 0;
-                npc.checkDead(); //finishes the real kill now that the fade has played out -- CheckDead() lets it through this time
+                npc.active = false;
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, npc.whoAmI);
+                }
+                return;
+            }
+
+            data.DeathTimer++;
+        }
+
+        ///<summary>Cosmetic thud when the dying head hits the ground (every machine, once): heavy impact sound, a short
+        ///camera punch, and a three-layer burst -- blood body, dirt clods thrown up, slow dark haze.</summary>
+        static void PlayDeathLanding(NPC npc)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.75f, Pitch = -0.6f }, npc.Center);
+            Terraria.Audio.SoundEngine.PlaySound(SoundID.NPCHit13 with { Volume = 0.9f, Pitch = -0.5f }, npc.Center);
+            Main.instance.CameraModifiers.Add(new Terraria.Graphics.CameraModifiers.PunchCameraModifier(npc.Center, Vector2.UnitY, 5f, 6f, 20, 1200f, "GreatSerpentDeathFlop"));
+
+            Vector2 groundLine = new Vector2(npc.position.X, npc.position.Y + npc.height - 8f);
+            for (int i = 0; i < 30; i++)
+            {
+                Vector2 bloodVelocity = new Vector2(Main.rand.NextFloat(-4f, 4f), Main.rand.NextFloat(-5f, -1f));
+                Dust blood = Dust.NewDustDirect(groundLine, npc.width, 16, DustID.Blood, bloodVelocity.X, bloodVelocity.Y, 0, default, Main.rand.NextFloat(1.2f, 1.6f));
+                blood.noGravity = false;
+            }
+            for (int i = 0; i < 16; i++)
+            {
+                Vector2 clodVelocity = new Vector2(Main.rand.NextFloat(-5f, 5f), Main.rand.NextFloat(-6f, -2f));
+                Dust clod = Dust.NewDustDirect(groundLine, npc.width, 16, DustID.Dirt, clodVelocity.X, clodVelocity.Y, 0, default, Main.rand.NextFloat(0.8f, 1.2f));
+                clod.noGravity = false;
+            }
+            for (int i = 0; i < 12; i++)
+            {
+                Vector2 hazeVelocity = new Vector2(Main.rand.NextFloat(-1.5f, 1.5f), Main.rand.NextFloat(-1f, -0.2f));
+                Dust haze = Dust.NewDustDirect(groundLine, npc.width, 16, DustID.Smoke, hazeVelocity.X, hazeVelocity.Y, 150, new Color(90, 70, 80), 0.7f);
+                haze.noGravity = true;
+                haze.fadeIn = 1.5f;
             }
         }
 
@@ -2170,8 +2380,44 @@ namespace tsorcRevamp.NPCs
                 return;
             }
 
+            //Look ahead of the leading edge: a 1-2 tile step up within RideLookAheadTiles becomes the target now, so the
+            //head starts rising before it reaches the step. Taller rises (walls) are left to the climb branches.
+            if (Math.Abs(npc.velocity.X) > RideMinLookAheadSpeed)
+            {
+                int aheadLeftColumn = rightColumn + 1;
+                int aheadRightColumn = rightColumn + RideLookAheadTiles;
+                if (npc.velocity.X < 0f)
+                {
+                    aheadLeftColumn = leftColumn - RideLookAheadTiles;
+                    aheadRightColumn = leftColumn - 1;
+                }
+
+                int aheadRow = SerpentChain.FindHeadSupportSurface(aheadLeftColumn, aheadRightColumn, startRow, GroundSnapToleranceTiles * 2, HeadSupportProbe);
+                int riseTiles = supportRow - aheadRow;
+                bool smallStepAhead = aheadRow >= 0 && riseTiles >= 1 && riseTiles <= SmallStepTiles;
+                if (smallStepAhead)
+                {
+                    supportRow = aheadRow;
+                }
+            }
+
             float targetTop = supportRow * TileSize - npc.height;
-            float verticalCorrection = (targetTop - npc.position.Y) * lerp;
+            float heightGap = targetTop - npc.position.Y;
+
+            //Small gap while cruising (not landing from a lunge/fall): ease. Speed is proportional to the gap and
+            //velocity.Y eases toward it (near critically damped, settles a 1-tile step in ~30 ticks, <1px overshoot).
+            //A caller asking for a slower settle (passive rest) keeps its own lerp.
+            bool smallGap = Math.Abs(heightGap) <= (SmallStepTiles + 1) * TileSize;
+            bool cruising = npc.velocity.Y >= -ClimbRiseSpeed - 0.5f && npc.velocity.Y <= MaxFallbackDescendSpeed + 0.5f;
+            if (smallGap && cruising)
+            {
+                float rideLerp = Math.Min(lerp, RideHeightLerp);
+                float easedSpeed = MathHelper.Clamp(heightGap * rideLerp, -ClimbRiseSpeed, MaxFallbackDescendSpeed);
+                npc.velocity.Y = MathHelper.Lerp(npc.velocity.Y, easedSpeed, RideVelocityEase);
+                return;
+            }
+
+            float verticalCorrection = heightGap * lerp;
             npc.velocity.Y = MathHelper.Clamp(verticalCorrection, -ClimbRiseSpeed, MaxFallbackDescendSpeed);
         }
         //-- AcidBody --

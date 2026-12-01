@@ -17,7 +17,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Specialist
 
         public override void SetDefaults()
         {
-            Item.damage = 125;
+            Item.damage = 100;
             Item.DamageType = DamageClass.Ranged;
             Item.width = 48;
             Item.height = 34;

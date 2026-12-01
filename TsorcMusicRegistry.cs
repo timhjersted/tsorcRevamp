@@ -280,6 +280,8 @@ namespace tsorcRevamp
             RegisterGroup(new[] { "Khaios", "KhaiosTransitionOrb", "SpiritOfKhaios" }, "Boss5", "Boss5", MusicID.Boss5);
             Register("DreadWraith", "Boss17", null, MusicID.Boss2);
             Register("JungleWyvernHead", "Boss10", "Boss10", MusicID.Boss2);
+            // Only while provoked: RefreshSelection skips a docile or corpse serpent (NPC.boss off).
+            Register("GreatSerpentHead", "Boss16", null, MusicID.Boss2);
             Register("TheRage", "Boss7", "Boss7", MusicID.Boss2);
             Register("TheSorrow", "Boss12", "Boss12", MusicID.Boss2);
             Register("TheHunter", "Boss10", "Boss22", MusicID.Boss2);
@@ -495,7 +497,10 @@ namespace tsorcRevamp
                 }
 
                 // A wild Primordial Hellkite Drake is an ordinary enemy and keeps the area's music.
-                if (!Systems.PrimordialWorldSystem.IsWildDrake(npc) && Assignments.TryGetValue(npc.type, out TrackAssignment assignment))
+                // So does a Great Serpent that is still docile or already a corpse: GreatSerpentHead.AI sets
+                // NPC.boss = Provoked && !IsCorpse every tick on every machine, so NPC.boss is the "fight is on" flag.
+                bool isDormantSerpent = npc.ModNPC is NPCs.Bosses.GreatSerpent.GreatSerpentHead && !npc.boss;
+                if (!Systems.PrimordialWorldSystem.IsWildDrake(npc) && !isDormantSerpent && Assignments.TryGetValue(npc.type, out TrackAssignment assignment))
                 {
                     cachedAssignment = assignment;
                 }

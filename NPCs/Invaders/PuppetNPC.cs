@@ -1480,7 +1480,8 @@ namespace tsorcRevamp.NPCs.Invaders
         private float _fireVolleyArcVx;
 
         // ── Estus healing ─────────────────────────────────────────────────────────
-        /// <summary>How many estus drinks the puppet starts with.</summary>
+        /// <summary>How many estus attempts the puppet starts with. An attempt is spent when the drink
+        /// animation starts, so a drink cancelled by a poise stagger still costs one.</summary>
         protected virtual int   EstusChargesMax         => 3;
         /// <summary>Fraction of max HP restored per drink.</summary>
         protected virtual float EstusHealFraction       => 0.20f;
@@ -4340,13 +4341,10 @@ namespace tsorcRevamp.NPCs.Invaders
             return false;
         }
 
+        // The attempt was already spent when the Healing phase began (see the FleeToHeal case),
+        // so a charge count of 0 here is normal: this was the last attempt.
         private void CompleteEstusHeal()
         {
-            if (_estusCharges <= 0)
-            {
-                return;
-            }
-
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
                 int healAmount = (int)(NPC.lifeMax * EstusHealFraction);
@@ -4359,7 +4357,6 @@ namespace tsorcRevamp.NPCs.Invaders
                     NPC.HealEffect(restored);
             }
 
-            _estusCharges--;
             _healCooldown = HealCooldownTicks;
             _recentDamage = 0f;
 
@@ -4382,8 +4379,8 @@ namespace tsorcRevamp.NPCs.Invaders
             bool cancelledHeal = Phase == AttackPhase.FleeToHeal || Phase == AttackPhase.Healing;
             if (cancelledHeal)
             {
-                // The charge is not consumed because completion is the transaction point, but a
-                // cooldown prevents the puppet from restarting the same drink during the stun.
+                // A drink that already started has spent its estus attempt (no refund). The cooldown
+                // stops the puppet from immediately trying again during the stun.
                 _healCooldown = Math.Max(_healCooldown, HealCooldownTicks);
             }
 
@@ -6939,13 +6936,17 @@ namespace tsorcRevamp.NPCs.Invaders
                     // Velocity is already set in AI() above; just check distance / timer.
                     if (dist >= FleeToHealDistance || --PhaseTimer <= 0)
                     {
+                        // Starting the drink spends one estus attempt, whether it finishes or gets
+                        // staggered. Staggered while still fleeing = no drink started, nothing spent.
+                        _estusCharges = Math.Max(0, _estusCharges - 1);
                         EnterPhase(AttackPhase.Healing, HealAnimationTicks);
+                        NPC.netUpdate = true;
                     }
                     break;
 
                 // ── Healing ───────────────────────────────────────────────────
-                // Stand still and channel. The heal and flask consumption happen only if the
-                // entire animation completes without a poise stagger.
+                // Stand still and channel. The attempt was spent on entry; the heal itself only
+                // lands if the entire animation completes without a poise stagger.
                 case AttackPhase.Healing:
                     NPC.velocity.X *= 0.6f; // brake to a halt
                     if (--PhaseTimer <= 0)
@@ -14189,14 +14190,16 @@ namespace tsorcRevamp.NPCs.Invaders
             // The drinking texture is a 3-frame vertical strip (full / half / near-empty).
             int   frameCount  = 3;
             int   frameHeight = tex.Height / frameCount;
-            // Pick frame based on remaining charges.
+            // Pick frame based on remaining charges. The attempt being drunk was already spent when
+            // Healing began, so add it back to show the flask as it was before this sip.
+            int flaskCharges = _estusCharges + 1;
             int frame = 2;
 
-            if (_estusCharges >= (int)(EstusChargesMax * 0.6f))
+            if (flaskCharges >= (int)(EstusChargesMax * 0.6f))
             {
                 frame = 0;
             }
-            else if (_estusCharges >= (int)(EstusChargesMax * 0.3f))
+            else if (flaskCharges >= (int)(EstusChargesMax * 0.3f))
             {
                 frame = 1;
             }

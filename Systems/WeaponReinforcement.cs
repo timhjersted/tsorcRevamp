@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
@@ -546,7 +546,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 22, 29, 40, 54, 70, 130, 155, 180, 208, 242, 280 },
+                    DamageByLevel = new[] { 22, 32, 52, 54, 70, 130, 155, 180, 208, 242, 280 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [2] = new ReinforcementPerk
@@ -559,7 +559,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 2,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 120, 160, 205, 445, 560, 655, 765, 890, 1035 },
+                    DamageByLevel = new[] { 120, 160, 205, 445, 495, 575, 665, 770, 890 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [ArtemisBow.BracePerkLevel] = new ReinforcementPerk
@@ -583,7 +583,20 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = MaxPreShmLevel,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 310, 360, 420, 485, 560, 650 }
+                    DamageByLevel = new[] { 180, 230, 265, 310, 360, 415 },
+                    MilestonePerks = new Dictionary<byte, ReinforcementPerk>
+                    {
+                        [SagittariusBow.SecondAirHangPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.SagittariusBow.ReinforcementPerk6",
+                            FormatArgs = new object[] { SagittariusBow.AirHangsAtPlus6 }
+                        },
+                        [SagittariusBow.ThirdAirHangPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.SagittariusBow.ReinforcementPerk7",
+                            FormatArgs = new object[] { SagittariusBow.AirHangsAtPlus7 }
+                        }
+                    }
                 },
                 [ModContent.ItemType<AncientFireAxe>()] = new WeaponReinforcementEntry
                 {
@@ -617,7 +630,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 1,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 44, 68, 100, 148, 280, 360, 420, 490, 570, 660 },
+                    DamageByLevel = new[] { 58, 92, 100, 120, 280, 320, 370, 430, 495, 570 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [OssricsGreatsword.GroundSwordPerkLevel] = new ReinforcementPerk
@@ -645,7 +658,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 1,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 32, 54, 80, 118, 230, 350, 410, 475, 550, 635 },
+                    DamageByLevel = new[] { 32, 54, 80, 118, 230, 300, 350, 405, 470, 545 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [FreezeBolt.Tier2PerkLevel] = new ReinforcementPerk
@@ -712,7 +725,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 32, 36, 46, 60, 92, 155, 168, 194, 224, 258, 298 },
+                    DamageByLevel = new[] { 32, 36, 55, 80, 115, 200, 235, 255, 290, 335, 385 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [SerpentsCoilItem.PerkTier3Level] = new ReinforcementPerk
@@ -731,7 +744,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 34, 38, 48, 60, 88, 145, 160, 185, 214, 248, 288 },
+                    DamageByLevel = new[] { 24, 38, 56, 66, 88, 145, 160, 185, 214, 248, 288 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [CausticMawItem.PerkTier3Level] = new ReinforcementPerk
@@ -750,7 +763,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 32, 36, 46, 60, 82, 112, 122, 140, 162, 188, 218 },
+                    DamageByLevel = new[] { 28, 36, 46, 60, 82, 160, 180, 205, 240, 275, 310 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [SerpentsTailLashItem.PerkTier3Level] = new ReinforcementPerk

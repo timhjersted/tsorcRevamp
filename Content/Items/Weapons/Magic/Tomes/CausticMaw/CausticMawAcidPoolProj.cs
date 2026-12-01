@@ -35,8 +35,12 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes.CausticMaw
             Projectile.penetrate = -1;
             Projectile.timeLeft = PoolLifetime;
             Projectile.light = 0.35f;
-            Projectile.usesLocalNPCImmunity = true;
-            Projectile.localNPCHitCooldown = 14;
+
+            // One hit cooldown per enemy shared by every acid pool (vanilla per-type static immunity), so overlapping
+            // pools no longer stack. A cast every 24 ticks with 3-4.5 s pools kept 7-11 pools on one target, each with its
+            // own 11-14 tick cooldown: 23-46 hits/s, 3-5x the damage band and a machine-gun of hurt sounds.
+            Projectile.usesIDStaticNPCImmunity = true;
+            Projectile.idStaticNPCHitCooldown = 14;
         }
 
         public override void OnSpawn(IEntitySource source)
@@ -44,7 +48,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes.CausticMaw
             if (PerkTier >= 1)
             {
                 Projectile.timeLeft = CausticMawItem.Tier3PoolDurationTicks;
-                Projectile.localNPCHitCooldown = CausticMawItem.Tier3PoolHitCooldown;
+                Projectile.idStaticNPCHitCooldown = CausticMawItem.Tier3PoolHitCooldown;
             }
 
             if (PerkTier >= 2)

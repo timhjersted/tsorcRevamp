@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
@@ -12,7 +12,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes.CausticMaw
 {
     public class CausticMawItem : ModItem
     {
-        public const int BaseDamage = 34;
+        public const int BaseDamage = 24;
         public const int ManaCost = 12;
         public const int PoolDurationSeconds = 3;
         public const byte PerkTier3Level = 3;
