@@ -88,6 +88,9 @@ namespace tsorcRevamp.Utilities.Balance
             /// against several dummies into a piercing/cleave measurement.</summary>
             public readonly Dictionary<int, long> perTarget = new();
 
+            /// <summary>Hits per individual dummy (same keys as perTarget), for the best dummy's own duration correction.</summary>
+            public readonly Dictionary<int, int> perTargetHits = new();
+
             public int projectilesSpawned;
 
             /// <summary>Hits, damage, crits and spawns per projectile type (-1 is a melee swing). One weapon can field
@@ -222,6 +225,9 @@ namespace tsorcRevamp.Utilities.Balance
 
             run.perTarget.TryGetValue(npc.whoAmI, out long soFar);
             run.perTarget[npc.whoAmI] = soFar + damageDone;
+
+            run.perTargetHits.TryGetValue(npc.whoAmI, out int targetHitsSoFar);
+            run.perTargetHits[npc.whoAmI] = targetHitsSoFar + 1;
 
             if (attackTargetIndex <= 1)
                 run.attackCount++;
@@ -626,7 +632,19 @@ namespace tsorcRevamp.Utilities.Balance
                 GearSnapshot gear = BalanceLog.CaptureGear(player);
 
                 List<long> perTarget = run.perTarget.Values.OrderByDescending(d => d).ToList();
-                long bestTarget = perTarget.Count > 0 ? perTarget[0] : 0;
+
+                // The dummy that took the most damage stands in for a single boss.
+                int bestTargetSlot = -1;
+                long bestTarget = 0;
+
+                foreach (KeyValuePair<int, long> target in run.perTarget)
+                {
+                    if (target.Value > bestTarget)
+                    {
+                        bestTarget = target.Value;
+                        bestTargetSlot = target.Key;
+                    }
+                }
 
                 float mean = (float)(run.damageSum / run.hits);
                 float variance = (float)(run.damageSumSquares / run.hits) - mean * mean;
@@ -653,6 +671,30 @@ namespace tsorcRevamp.Utilities.Balance
                         prefixSpeedMult = plainItem.useTime / (float)prefixedItem.useTime;
                     }
                 }
+
+                // Single-target duration: the same one-interval correction as EffectiveSeconds, but from the best dummy's own hits.
+                // The run-wide count includes every dummy, so on a crowd run of a slow weapon (one shot hitting 4 dummies) the
+                // correction all but vanished and single-target DPS read ~4% high next to a one-dummy run.
+                run.perTargetHits.TryGetValue(bestTargetSlot, out int bestTargetHits);
+                float hitSpanSeconds = (run.lastHitTick - run.firstHitTick) / 60f;
+                float singleTargetSeconds = seconds;
+
+                if (bestTargetHits >= 2)
+                {
+                    singleTargetSeconds = hitSpanSeconds * bestTargetHits / (bestTargetHits - 1);
+                }
+
+                // Single-target neutral DPS, the reinforcement bands' unit: best dummy only, then gear, crit and prefix removed.
+                float singleTargetDps = bestTarget / singleTargetSeconds;
+                float gearDivisor = 1f;
+
+                if (totalDamageMultiplier > 0.01f)
+                {
+                    gearDivisor = totalDamageMultiplier;
+                }
+
+                float prefixDivisor = prefixDamageMult * prefixSpeedMult;
+                float stNeutralDps = singleTargetDps / gearDivisor / critExpectation / prefixDivisor;
 
                 var record = new WeaponBenchmark
                 {
@@ -682,7 +724,7 @@ namespace tsorcRevamp.Utilities.Balance
                     baseCrit = run.baseCrit,
                     useTime = run.useTime,
                     damageClass = run.damageClass.Name,
-                    windowSeconds = (int)MathF.Round(seconds),
+                    windowSeconds = seconds,
                     variant = VariantName(run.key),
                     attackMode = run.key.Mode,
                     altFunction = run.key.Alt,
@@ -699,6 +741,7 @@ namespace tsorcRevamp.Utilities.Balance
                     critDamageMultiplierAssumed = CritDamageMultiplier,
                     classOnlyNormalizedDps = classMultiplier > 0.01f ? dps / classMultiplier : dps,
                     neutralDps = totalDamageMultiplier > 0.01f ? dps / totalDamageMultiplier / critExpectation : dps / critExpectation,
+                    stNeutralDps = stNeutralDps,
                     gearChangedDuringRun = BalanceLog.GearFingerprint(player) != run.startGearFingerprint,
                     classCrit = player.GetCritChance(run.damageClass),
                     normalizedDps = totalDamageMultiplier > 0.01f ? dps / totalDamageMultiplier : dps,
@@ -708,7 +751,7 @@ namespace tsorcRevamp.Utilities.Balance
 
                     targetsHit = run.perTarget.Count,
                     dummiesPresent = run.dummiesPresent,
-                    singleTargetDps = bestTarget / seconds,
+                    singleTargetDps = singleTargetDps,
                     crowdMultiplier = bestTarget > 0 ? run.damage / (float)bestTarget : 1f,
                     maxTargetsPerAttack = run.maxTargetsPerAttack,
                     avgTargetsPerAttack = run.attackCount > 0

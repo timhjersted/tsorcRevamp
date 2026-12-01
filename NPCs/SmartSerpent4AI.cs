@@ -521,6 +521,14 @@ namespace tsorcRevamp.NPCs
                 return;
             }
 
+            //Already standing in the goal cell (typically the player is on a platform or thin ledge right above, which isn't
+            //a serpent floor, so the floor "under them" is the head's own cell): nothing to plan, the reactive layer takes it.
+            if (startX == goalX && startY == goalY)
+            {
+                data.LastPlanResult = "at-goal";
+                return;
+            }
+
             List<int> path = AStar(grid, data.BadEdges, grid.Index(startX, startY), grid.Index(goalX, goalY), out bool reachedGoal, out int expansions);
             if (path == null || path.Count < 2)
             {

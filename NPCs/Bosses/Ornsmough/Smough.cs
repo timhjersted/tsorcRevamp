@@ -56,9 +56,10 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
         }
 
-        // ── Life (Master = authored x 1.275: 60k and 80k removed per kill) ───────
-        public const int AuthoredLife = 47059;
-        public const int SuperAuthoredLife = 62745;
+        // ── Life (Master = authored x 1.275: 120k and 160k removed per kill) ───────
+        // Paired with Ornstein's pools so either kill order removes the same ~204k in Expert. Doubled from 47059 / 62745 on 2026-11-30.
+        public const int AuthoredLife = 94118;
+        public const int SuperAuthoredLife = 125490;
         protected override int PairedAuthoredLife => AuthoredLife;
         public override int EmpoweredAuthoredLife => SuperAuthoredLife;
         protected override int EmpoweredDefense => 60;

@@ -135,8 +135,12 @@ namespace tsorcRevamp.Utilities.Balance
         /// Revision 11: Bearer of the Curse class mechanics through the fight. Encounter conqueror and lethalTempo: time at each
         /// stack count, 1 Hz stack line, boss damage by stack count, whip / bolt damage. Encounter electrocute: procs, proc
         /// distance scale and damage, cooldown vs ready time, average ranged multiplier. Encounter arcaneSorcery: damage taken
-        /// and mana spent during Mana Burn, out-of-mana and Mana Sickness lockout time.</summary>
-        internal const int LoggerRevision = 11;
+        /// and mana spent during Mana Burn, out-of-mana and Mana Sickness lockout time.
+        /// Revision 12: WeaponBenchmark stNeutralDps (single-target, gear/crit/prefix-free; the reinforcement bands' unit), and the
+        /// content fingerprint now covers iconic weapon reinforcement curves, so a curve retune marks older runs stale.
+        /// Revision 13: WeaponBenchmark singleTargetDps/stNeutralDps take the duration correction from the best dummy's own hits
+        /// (crowd runs of slow weapons read ~4% high before), and windowSeconds is the exact divisor instead of whole seconds.</summary>
+        internal const int LoggerRevision = 13;
 
         private const int SampleIntervalTicks = 60;
         private const int MaxEncounterTicks = 60 * 60 * 30;   // 30 minutes, runaway guard
@@ -153,10 +157,19 @@ namespace tsorcRevamp.Utilities.Balance
         // Kill-time target the fights are designed around. A kill under 60% of the minimum is flagged as bypassed.
         // Master has its own, longer band: bosses carry about 1.27x Expert HP there, so holding Master to the Expert band
         // would push HP tuning down and leave Expert too short. Every other mode uses the Expert band.
-        private const int TargetTtkMinSeconds = 120;
-        private const int TargetTtkMaxSeconds = 180;
-        private const int MasterTargetTtkMinSeconds = 150;
-        private const int MasterTargetTtkMaxSeconds = 225;
+        // Expert: 3m 30s is the target for major bosses, 2m 30s the fast end with strong weapons (was 2m 00s-3m 00s before 2026-11-30).
+        // Each encounter records the band it was judged against, so older records keep their own.
+        private const int TargetTtkMinSeconds = 150;
+        private const int TargetTtkMaxSeconds = 210;
+        // Master: the Expert band x1.25 (3m 08s-4m 23s), from the median 1.27x Master/Expert boss HP. Was 2m 30s-3m 45s before 2026-11-30.
+        private const int MasterTargetTtkMinSeconds = 188;
+        private const int MasterTargetTtkMaxSeconds = 263;
+        // Attraidies' final form is the main boss and gets a longer band: 3m 00s-4m 00s Expert, x1.25 on Master (3m 45s-5m 00s).
+        // His earlier forms (Shogun Mask, Dragon Mask, Okiku) log as their own encounters and keep the general band.
+        private const int AttraidiesTargetTtkMinSeconds = 180;
+        private const int AttraidiesTargetTtkMaxSeconds = 240;
+        private const int AttraidiesMasterTargetTtkMinSeconds = 225;
+        private const int AttraidiesMasterTargetTtkMaxSeconds = 300;
         private const float BypassedFightFraction = 0.6f;
 
         private const int MaxHitsTakenKept = 300;
@@ -275,6 +288,13 @@ namespace tsorcRevamp.Utilities.Balance
                     if (sample.damage > 0 && sample.ammo == 0)
                     {
                         builder.Append($"i{entry.Key}:{sample.damage}:{sample.useTime}:{sample.mana}:{sample.crit};");
+                    }
+
+                    // An iconic weapon's damage at +1..+10 lives in the reinforcement table, not SetDefaults, so hash the curve too.
+                    if (WeaponReinforcement.TryGetEntry(entry.Key, out WeaponReinforcementEntry reinforcement))
+                    {
+                        string curve = string.Join(",", reinforcement.DamageByLevel);
+                        builder.Append($"r{entry.Key}:{reinforcement.NativeLevel}:{curve};");
                     }
                 }
 
@@ -1418,6 +1438,21 @@ namespace tsorcRevamp.Utilities.Balance
             {
                 targetTtkMin = MasterTargetTtkMinSeconds;
                 targetTtkMax = MasterTargetTtkMaxSeconds;
+            }
+
+            // Attraidies' final form, current or legacy (/oldattraidies), uses the main-boss band instead.
+            bool isAttraidiesFinalForm = boss.type == ModContent.NPCType<NPCs.Bosses.Attraidies.Attraidies>() || boss.type == ModContent.NPCType<NPCs.Bosses.Okiku.FinalForm.OldAttraidies>();
+
+            if (isAttraidiesFinalForm)
+            {
+                targetTtkMin = AttraidiesTargetTtkMinSeconds;
+                targetTtkMax = AttraidiesTargetTtkMaxSeconds;
+
+                if (Main.masterMode)
+                {
+                    targetTtkMin = AttraidiesMasterTargetTtkMinSeconds;
+                    targetTtkMax = AttraidiesMasterTargetTtkMaxSeconds;
+                }
             }
 
             _current = new BalanceEncounter

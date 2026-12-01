@@ -44,7 +44,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22500;
             NPC.damage = 0; //Contact damage is enabled per-attack in SerpentAI (bite/pounce lunge + charge on the head, stab on the tail). Body pieces are always 0.
-            NPC.defense = 100;
+            NPC.defense = 0; //the head is the weak point; the body pieces carry the armour (10)
             NPC.HitSound = SoundID.NPCHit13;
             NPC.DeathSound = SoundID.Item119;
             //Scale health and Dark Soul value by progression tier (SHM / HM / PHM).
@@ -84,12 +84,13 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
 
         //Total chain length: this head + BodySegmentCount body pieces + tail. More, smaller segments = denser
         //packing = smoother curves, more length for the tail attack to move, and more body left on the ground.
-        public const int BodySegmentCount = 48;
+        //68 since 2026-11-30 (was 48): 20 extra fat Body pieces in the middle; the thin taper pieces stay at the tail end.
+        public const int BodySegmentCount = 68;
         public const int TotalSegmentCount = BodySegmentCount + 2;
         //Front pieces (head + these many body segments, counted from the head) may lift off the ground while
         //climbing. Rear pieces stay ground-snapped. See SerpentAI.
         public const int FrontFreeSegmentCount = 14;
-        //The rear 50% of the body (24 body pieces + tail) rears up and curves toward the player for the tail stab
+        //The rear 50% of the body (34 body pieces + tail) rears up and curves toward the player for the tail stab
         //attack; the front 50% stays grounded as the anchor.
         public const int TailAttackSegmentCount = BodySegmentCount / 2;
 

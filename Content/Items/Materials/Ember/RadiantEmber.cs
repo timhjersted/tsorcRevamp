@@ -1,12 +1,20 @@
 using Terraria;
 using Terraria.GameContent.Creative;
 using Terraria.ID;
+using Terraria.Localization;
 using Terraria.ModLoader;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Materials.Ember
 {
     public class RadiantEmber : ModItem
     {
+        // Radiant Embers pay for +6 up to the level before Astral Embers take over; the Demolitionist sells them from world +8.
+        public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(
+            WeaponReinforcement.MaxPreShmLevel + 1,
+            WeaponReinforcement.AstralEmberFirstLevel - 1,
+            WeaponReinforcement.RadiantEmberShopLevel);
+
         public override void SetStaticDefaults()
         {
             CreativeItemSacrificesCatalog.Instance.SacrificeCountNeededByItemId[Type] = 15;

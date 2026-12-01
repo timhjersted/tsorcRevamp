@@ -944,7 +944,8 @@ namespace tsorcRevamp.Utilities.Balance
 
         public List<AmmoUsage> ammo = new();
 
-        public int windowSeconds;
+        /// <summary>The DPS divisor in seconds (hit span plus one mean hit interval). Whole seconds before logger revision 13.</summary>
+        public float windowSeconds;
 
         /// <summary>Which of the weapon's attacks this sample measures. Weapons here can map up to four
         /// attacks to one item, and they are benchmarked separately — merging them would average a
@@ -1063,6 +1064,14 @@ namespace tsorcRevamp.Utilities.Balance
         /// puts them on the same footing. Weapons with crit built in lose it here, which is the point.
         /// </summary>
         public float neutralDps;
+
+        /// <summary>
+        /// The figure the reinforcement bands are measured in: <see cref="singleTargetDps"/> (the most-hit dummy only, so
+        /// pierce and cleave onto neighbours don't count) with the total damage multiplier, crits and the prefix's damage and
+        /// speed all taken out. <see cref="neutralDps"/> still counts every dummy and <see cref="prefixNeutralDps"/> still
+        /// carries the gear, so neither one matches the bands on its own.
+        /// </summary>
+        public float stNeutralDps;
 
         /// <summary>The player's loadout changed (armor, accessories or a mod slot) while this run was open, so the
         /// gear snapshot may not describe every hit in it.</summary>

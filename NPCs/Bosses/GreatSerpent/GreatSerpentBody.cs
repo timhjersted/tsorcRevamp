@@ -30,7 +30,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22750;
             NPC.damage = 0; //Only the head does contact damage
-            NPC.defense = 40;
+            NPC.defense = 10;
             NPC.HitSound = SoundID.NPCHit13;
             NPC.DeathSound = SoundID.NPCDeath8;
             NPC.lifeMax = 20000;

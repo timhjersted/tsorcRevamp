@@ -32,7 +32,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
             Item.useStyle = ItemUseStyleID.Shoot;
             Item.useAnimation = 17;
             Item.useTime = 17;
-            Item.damage = 28;
+            Item.damage = 32;
             Item.knockBack = 5;
             Item.autoReuse = true;
             Item.UseSound = SoundID.Item21;

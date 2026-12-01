@@ -234,7 +234,10 @@ namespace tsorcRevamp.Content.Projectiles.Summon.TripleThreat
                 {
                     NPC npc = Main.npc[i];
 
-                    if (npc.CanBeChasedBy())
+                    // CanBeChasedBy is false for immortal NPCs, which includes the Target Dummy; accept it explicitly so the minion can be benched.
+                    bool isTargetDummy = npc.active && npc.type == NPCID.TargetDummy;
+
+                    if (npc.CanBeChasedBy() || isTargetDummy)
                     {
                         float between = Vector2.Distance(npc.Center, Projectile.Center);
                         bool closest = Vector2.Distance(Projectile.Center, targetCenter) > between;

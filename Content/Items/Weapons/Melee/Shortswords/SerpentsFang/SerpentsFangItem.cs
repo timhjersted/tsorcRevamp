@@ -13,7 +13,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang
 {
     public class SerpentsFangItem : ModItem
     {
-        public const int BaseDamage = 32;
+        public const int BaseDamage = 18;
         public const int LungeStaminaCost = 25;
         public const int PoisonDurationSeconds = 4;
         public const int VenomDurationSeconds = 4;

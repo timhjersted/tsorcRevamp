@@ -138,22 +138,7 @@ namespace tsorcRevamp.Systems
             // ---- Super Hardmode: twelve bosses plus Gwyn ----
             int shmCount = 0;
 
-            int[] shmBosses =
-            {
-                ModContent.NPCType<WaterFiendKraken>(),
-                ModContent.NPCType<FireFiendMarilith>(),
-                ModContent.NPCType<EarthFiendLich>(),
-                ModContent.NPCType<WyvernMageShadow>(),
-                ModContent.NPCType<HellkiteDrake>(),
-                ModContent.NPCType<SeathTheScalelessHead>(),
-                ModContent.NPCType<GrandOccultist>(),
-                ModContent.NPCType<Artorias>(),
-                ModContent.NPCType<Blight>(),
-                ModContent.NPCType<Chaos>(),
-                ModContent.NPCType<DarkCloud>(),
-                ModContent.NPCType<Witchking>(),
-                ModContent.NPCType<Gwyn>()
-            };
+            int[] shmBosses = GetShmBossTypes();
 
             foreach (int bossType in shmBosses)
             {
@@ -185,6 +170,32 @@ namespace tsorcRevamp.Systems
                 RefreshIfStale();
                 return cachedShmBossesDowned;
             }
+        }
+
+        /// <summary>
+        /// The NPC types ShmBossesDowned counts: the twelve SHM bosses (the first ShmBossCount entries), then Gwyn last.
+        /// Also read by WeaponReinforcement's Astral Ember drops, which skip Gwyn by that ordering.
+        /// </summary>
+        public static int[] GetShmBossTypes()
+        {
+            int[] shmBosses =
+            {
+                ModContent.NPCType<WaterFiendKraken>(),
+                ModContent.NPCType<FireFiendMarilith>(),
+                ModContent.NPCType<EarthFiendLich>(),
+                ModContent.NPCType<WyvernMageShadow>(),
+                ModContent.NPCType<HellkiteDrake>(),
+                ModContent.NPCType<SeathTheScalelessHead>(),
+                ModContent.NPCType<GrandOccultist>(),
+                ModContent.NPCType<Artorias>(),
+                ModContent.NPCType<Blight>(),
+                ModContent.NPCType<Chaos>(),
+                ModContent.NPCType<DarkCloud>(),
+                ModContent.NPCType<Witchking>(),
+                ModContent.NPCType<Gwyn>()
+            };
+
+            return shmBosses;
         }
 
         /// <summary>1.0 with no SHM bosses down, linear to 1.5 at twelve. tsorcRevampWorld.SHMScale forwards here.</summary>

@@ -112,6 +112,15 @@ namespace tsorcRevamp.Content.Projectiles
 
         protected abstract void SetStats();
 
+        // Stats read from the owner's held bow (damage, speed, charge rate). SetDefaults runs before NewProjectile assigns
+        // Projectile.owner, so SetStats can't read the owner; bows that override this get it in OnSpawn on the owner and on
+        // the first AI tick on every other machine. Default is empty for bows that still read their stats in SetStats.
+        protected virtual void SetOwnerStats(Player owner, Item bow)
+        {
+        }
+
+        bool ownerStatsApplied = false;
+
         // Add the arrow's own damage back onto the charged shot. Projectile.damage arrives from the item's Shoot as
         // weapon + ammo damage (all modifiers applied), and AI() zeroes it every tick, so it has to be read here.
         // The ammo share is that figure minus the bare weapon damage. Runs only on the owner, the only place Shoot() runs.
@@ -119,6 +128,14 @@ namespace tsorcRevamp.Content.Projectiles
         public override void OnSpawn(IEntitySource source)
         {
             Player owner = Main.player[Projectile.owner];
+
+            // maxDamage must hold the bow's damage before the ammo share is added below.
+            if (!ownerStatsApplied)
+            {
+                SetOwnerStats(owner, owner.HeldItem);
+                ownerStatsApplied = true;
+            }
+
             int weaponOnlyDamage = owner.GetWeaponDamage(owner.HeldItem);
             int ammoDamage = Math.Max(0, Projectile.damage - weaponOnlyDamage);
 
@@ -214,6 +231,14 @@ namespace tsorcRevamp.Content.Projectiles
         public sealed override void AI()
         {
             Player player = Main.player[Projectile.owner];
+
+            // Non-owner machines never run OnSpawn, so they read the owner's bow here for the charge visuals.
+            if (!ownerStatsApplied)
+            {
+                SetOwnerStats(player, player.HeldItem);
+                ownerStatsApplied = true;
+            }
+
             Projectile.damage = 0;
             if (!player.channel)
                 Projectile.Kill();

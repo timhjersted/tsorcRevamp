@@ -12,7 +12,9 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee
 {
     public class FetidExhaust : ModItem
     {
-        public const float BaseHitCooldown = 25f;
+        // Ticks between hits on the same NPC (shared by every exhaust beam), divided by melee attack speed.
+        // Was 25 until 2026-11-30, which capped it near 170 single-target DPS; 12 with 80 damage gives about 400.
+        public const float BaseHitCooldown = 12f;
         public override void SetStaticDefaults()
         {
             // Tooltip.SetDefault("Expel a close-range blast of searing noxious gas");
@@ -20,7 +22,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee
 
         public override void SetDefaults()
         {
-            Item.damage = 70;
+            Item.damage = 80;
             Item.knockBack = 15f;
 
             Item.useStyle = ItemUseStyleID.Shoot;

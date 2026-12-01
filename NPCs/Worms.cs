@@ -26,6 +26,12 @@ namespace tsorcRevamp.NPCs
         }
 
         public const float JungleWyvernSwordReduction = 0.2f;
+
+        //Great Serpent: a 50-piece ground worm, so piercing shots and minions would otherwise shred it by hitting many
+        //pieces at once. The head is the weak point (0 defense): minion damage is only reduced on body/tail pieces, and
+        //melee items are not reduced at all.
+        public const float GreatSerpentMinionMultiplier = 0.8f;   //minion/sentry damage to body and tail pieces
+        public const float GreatSerpentPierceFalloff = 0.88f;     //a piercing projectile keeps this much damage per segment it hits
         public override void ModifyHitByItem(NPC npc, Player player, Item item, ref NPC.HitModifiers modifiers)
         {
             if (tsorcRevamp.GhostDragonSegments.Contains(npc.type) || tsorcRevamp.HellkiteDragonSegments.Contains(npc.type) || tsorcRevamp.SeathSegments.Contains(npc.type)) //destroyer sword/item dmg reduction (flat, can't alter item dmg because it's a permanent stat)
@@ -82,6 +88,14 @@ namespace tsorcRevamp.NPCs
                     modifiers.FinalDamage *= 0.9f;
                 }
             }
+            if (tsorcRevamp.GreatSerpentSegments.Contains(npc.type))
+            {
+                bool isHead = npc.type == ModContent.NPCType<Bosses.GreatSerpent.GreatSerpentHead>();
+                if (projectile.IsMinionOrSentryRelated && !isHead)
+                {
+                    modifiers.FinalDamage *= GreatSerpentMinionMultiplier;
+                }
+            }
         }
         public override void OnHitByItem(NPC npc, Player player, Item item, NPC.HitInfo hit, int damageDone)
         {
@@ -136,6 +150,13 @@ namespace tsorcRevamp.NPCs
                 if (!projectile.IsMinionOrSentryRelated && !IsFlamethrower)
                 {
                     projectile.damage = (int)(projectile.damage * 0.92f);
+                }
+            }
+            if (tsorcRevamp.GreatSerpentSegments.Contains(npc.type))
+            {
+                if (!projectile.IsMinionOrSentryRelated && !IsFlamethrower)
+                {
+                    projectile.damage = (int)(projectile.damage * GreatSerpentPierceFalloff);
                 }
             }
             base.OnHitByProjectile(npc, projectile, hit, damageDone);

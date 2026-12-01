@@ -43,7 +43,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             Item.DamageType = DamageClass.Ranged;
             Item.shoot = ModContent.ProjectileType<ArtemisBowHeld>();
             Item.channel = true;
-            Item.damage = 185;
+            Item.damage = 120;
             Item.crit = 10;
             Item.width = 14;
             Item.height = 28;

@@ -30,10 +30,8 @@ namespace tsorcRevamp.Content.Projectiles
 
         protected override bool AllowFinishOverdrawInDebt => true;
 
-        protected override void SetStats()
+        protected override void SetOwnerStats(Player owner, Item bow)
         {
-            Player owner = Main.LocalPlayer;
-            Item bow = owner.inventory[owner.selectedItem];
             int effectiveBaseDamage = WeaponReinforcement.GetEffectiveBaseDamage(bow);
             StatModifier rangedDamage = owner.GetTotalDamage(DamageClass.Ranged);
             int bowDamage = (int)rangedDamage.ApplyTo(owner.arrowDamage.ApplyTo(effectiveBaseDamage));
@@ -42,6 +40,10 @@ namespace tsorcRevamp.Content.Projectiles
             minVelocity = bow.shootSpeed / 10;
             maxVelocity = bow.shootSpeed;
             chargeRate = 1f / bow.useTime;
+        }
+
+        protected override void SetStats()
+        {
             DrawOffsetX = -65;
             DrawOriginOffsetY = -37;
             Projectile.scale = 0.75f;

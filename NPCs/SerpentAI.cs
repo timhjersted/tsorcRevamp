@@ -2282,10 +2282,14 @@ namespace tsorcRevamp.NPCs
         const float TailStabRetractLerp = 0.09f; //faster tip lerp while lowering so the shorter retract still lands (~99.6% in 60t)
         const int TailStabEndAttackGapTicks = 30; //after the tail lowers, the next head attack may follow this soon (+0-20 random)
         const int TailStabMaxCombo = 3;
-        const int TailStabCooldownTicks = 240;
-        const int TailStabTriggerRoll = 25;
+        //Frequency: playtest log had it at 15% of attack starts (19 of 123, ~1 per 21s) against 60 bites; was 240t / 1-in-25.
+        const int TailStabCooldownTicks = 180;
+        const int TailStabTriggerRoll = 14;
         const int TailStabDamage = 45;
-        const float TailStabReachTiles = 32f; //512px from the anchor, proven with the same 24 body links + tail; 592px cannot reach
+        //Max anchor-to-target distance. Scales with the rear section's length: 32 tiles (512px) was proven for 24 links
+        //(~621px of chain, 592px could not reach, so ~82% of the chain). 34 links make ~811px of chain -> ~665px; 40 tiles
+        //(640px) keeps a margin under that.
+        const float TailStabReachTiles = 40f;
         const float TailStabOverheadHeight = 175f; //C perch height above the head/player
         const float TailStabCoilLerp = 0.055f;
         const float TailStabStrikeLerp = 0.72f;    //fast snap extension during Stabbing so the tip drives through the player
@@ -2300,6 +2304,14 @@ namespace tsorcRevamp.NPCs
         const int TailWhipLiveTicks = 19;
         const int TailFeintCoilTicks = 36;     //short coil when chained directly off a Feint Lunge
         const int TailFeintAimTicks = 42;      //12t tracking + 30t locked vibration
+        const float TailAimMaxBendRadians = 1.1f;    //~63 deg: how far the needle may cock off the piece ahead to point at the target
+        const float TailAimTurnRadians = 0.22f;      //per-tick needle turn while rising/aiming (~13 deg)
+        const float TailAimStrikeTurnRadians = 0.5f; //per-tick needle turn during the thrust
+
+        //Lunge -> tail follow-up: when a Bite/Pounce lunge ends, the server may chain straight into a single fast
+        //tail stab (the Feint's short coil) instead of the bite recovery. Rolled once per lunge.
+        const float LungeTailFollowUpChance = 0.3f;
+        const float LowHealthLungeTailFollowUpChance = 0.45f;
 
         static void StartTailStab(NPC npc, GreatSerpentHead data, Player player, bool singleFeint = false)
         {
@@ -2447,6 +2459,10 @@ namespace tsorcRevamp.NPCs
             Vector2 anchor = data.TailStabAnchor;
             Vector2 perch = anchor + data.TailStabPerchOffset;
             Vector2 tipTarget = perch;
+
+            //Tells belong on the needle the player can see. TailStabTip is only the driven target the arch chases;
+            //the posed chain lags it (turn limits, terrain), so tells placed there drifted onto a body piece.
+            Vector2 bladeTip = TailBladeTip(npc, data);
             float tipLerp = TailStabCoilLerp;
             float tipSpeed = TailStabSettleSpeed;
 
@@ -2496,7 +2512,7 @@ namespace tsorcRevamp.NPCs
 
                     if (!Main.dedServ && data.TailStabTimer % 3 == 0)
                     {
-                        int coilDust = Dust.NewDust(data.TailStabTip - new Vector2(8f, 8f), 16, 16, DustID.AncientLight, 0f, -1.5f, 60, Color.Purple, 1.25f);
+                        int coilDust = Dust.NewDust(bladeTip - new Vector2(8f, 8f), 16, 16, DustID.AncientLight, 0f, -1.5f, 60, Color.Purple, 1.25f);
                         Main.dust[coilDust].noGravity = true;
                     }
 
@@ -2554,7 +2570,7 @@ namespace tsorcRevamp.NPCs
 
                     if (!Main.dedServ && data.TailStabCombo == 0 && data.TailStabTimer == TailStabLockTicks + 12)
                     {
-                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Item151 with { Volume = 0.65f, Pitch = 0.3f }, data.TailStabTip);
+                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Item151 with { Volume = 0.65f, Pitch = 0.3f }, bladeTip);
                     }
 
                     if (!Main.dedServ && data.TailStabTimer % 3 == 0)
@@ -2563,13 +2579,13 @@ namespace tsorcRevamp.NPCs
                         int targetDust = Dust.NewDust(dustPosition, 6, 6, DustID.AncientLight, 0f, 2f, 60, Color.Purple, 1.2f);
                         Main.dust[targetDust].noGravity = true;
 
-                        int tipDust = Dust.NewDust(data.TailStabTip - new Vector2(6f, 6f), 12, 12, DustID.Venom, 0f, -1f, 60, default, 1.15f);
+                        int tipDust = Dust.NewDust(bladeTip - new Vector2(6f, 6f), 12, 12, DustID.Venom, 0f, -1f, 60, default, 1.15f);
                         Main.dust[tipDust].noGravity = true;
                     }
 
                     if (data.TailStabTimer == TailStabLockTicks)
                     {
-                        tsorcRevampAIs.SpawnTelegraphFlash(npc, Color.Purple, data.TailStabTip);
+                        tsorcRevampAIs.SpawnTelegraphFlash(npc, Color.Purple, bladeTip);
                         tsorcRevampAIs.SpawnTelegraphFlash(npc, Color.Purple, data.TailStabTarget);
                         if (authoritative)
                         {
@@ -2583,7 +2599,7 @@ namespace tsorcRevamp.NPCs
                         data.TailStabTimer = data.TailStabMode == GreatSerpentHead.TailStabKind.TailWhip ? TailWhipStabTicks : TailStabStabTicks;
                         if (!Main.dedServ)
                         {
-                            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.85f, Pitch = -0.25f }, data.TailStabTip);
+                            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.85f, Pitch = -0.25f }, bladeTip);
                         }
                     }
 
@@ -2611,7 +2627,7 @@ namespace tsorcRevamp.NPCs
                         {
                             Vector2 outward = new Vector2((float)Math.Cos(sweepAngle), (float)Math.Sin(sweepAngle));
                             Vector2 dropVel = outward * 9f + new Vector2(sweepDir * 2.5f, -2f);
-                            Projectile.NewProjectile(npc.GetSource_FromAI(), data.TailStabTip, dropVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, 0.28f);
+                            Projectile.NewProjectile(npc.GetSource_FromAI(), bladeTip, dropVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, 0.28f);
                         }
                     }
                     else
@@ -2866,6 +2882,49 @@ namespace tsorcRevamp.NPCs
             SerpentChain.PoseAlongCurve(anchorSegment.Center, anchorSegment.height, anchorSegment.width, anchorSegment.rotation - MathHelper.PiOver2,
                 heights, widths, centers, headings, 1.55f, control1, control2, tip, BodyTerrainProbe, turnLimit);
 
+            //Point the needle at the target while it rises, aims and strikes. The curve solver alone lags the target, so
+            //the blade pointed wherever the arch happened to bend. The tail pivots on its front socket (so it stays joined
+            //to the body), bent at most TailAimMaxBendRadians off the piece ahead, scaled by the raise envelope so a
+            //resting tail doesn't snap. Strikes aim along the locked thrust line, not at the target: once the needle
+            //passes the target, aiming at it would flip the blade around mid-thrust. The TailWhip sweep keeps its arc.
+            bool whipSweep = data.TailStabMode == GreatSerpentHead.TailStabKind.TailWhip && data.TailStab == GreatSerpentHead.TailStabState.Stabbing;
+            bool aimNeedle = data.TailStab != GreatSerpentHead.TailStabState.Retracting && !whipSweep && count >= 2;
+            if (aimNeedle)
+            {
+                int last = count - 1;
+                float tailFrontOverlap = SerpentChain.JointOverlap(-1, heights[last]);
+                float tailFrontSocketLength = Math.Max(1f, heights[last] * 0.5f - tailFrontOverlap * 0.5f);
+                Vector2 tailSocket = centers[last] + SerpentChain.HeadingToDirection(headings[last]) * tailFrontSocketLength;
+
+                Vector2 bladeDirection = data.TailStabTarget - tailSocket;
+                if (data.TailStab == GreatSerpentHead.TailStabState.Stabbing && aimDirection.HasValue)
+                {
+                    bladeDirection = aimDirection.Value;
+                }
+
+                if (bladeDirection.LengthSquared() > 1f)
+                {
+                    //A heading points from a piece toward its front socket, i.e. opposite the blade.
+                    float desiredHeading = (float)Math.Atan2(-bladeDirection.Y, -bladeDirection.X);
+                    float parentHeading = headings[last - 1];
+                    float maxBend = TailAimMaxBendRadians * archEnvelope;
+                    float bendFromParent = MathHelper.WrapAngle(desiredHeading - parentHeading);
+                    bendFromParent = MathHelper.Clamp(bendFromParent, -maxBend, maxBend);
+                    float clampedHeading = parentHeading + bendFromParent;
+
+                    float maxTurn = TailAimTurnRadians;
+                    if (data.TailStab == GreatSerpentHead.TailStabState.Stabbing)
+                    {
+                        maxTurn = TailAimStrikeTurnRadians;
+                    }
+
+                    float headingStep = MathHelper.WrapAngle(clampedHeading - headings[last]);
+                    headingStep = MathHelper.Clamp(headingStep, -maxTurn, maxTurn);
+                    headings[last] = MathHelper.WrapAngle(headings[last] + headingStep);
+                    centers[last] = tailSocket - SerpentChain.HeadingToDirection(headings[last]) * tailFrontSocketLength;
+                }
+            }
+
             //Vibrate the poised tail section for the final 30 locked ticks before launch so the strike reads clearly.
             bool lockedTremor = data.TailStab == GreatSerpentHead.TailStabState.Aiming
                 && data.TailStabTimer > 0 && data.TailStabTimer <= TailStabLockTicks;
@@ -2980,6 +3039,22 @@ namespace tsorcRevamp.NPCs
                 current = next;
             }
             return current == head ? null : current;
+        }
+
+        ///<summary>The visible needle point of the posed tail NPC: its center pushed back along the blade by half the
+        ///98px sprite, minus the 2 transparent rows at the end. DirectionFromRotation points toward the body, so the
+        ///blade runs the opposite way. Falls back to the driven target when the chain is incomplete.</summary>
+        static Vector2 TailBladeTip(NPC head, GreatSerpentHead data)
+        {
+            NPC tail = FindTail(head);
+            if (tail == null)
+            {
+                return data.TailStabTip;
+            }
+
+            Vector2 towardBody = DirectionFromRotation(tail.rotation);
+            float tipDistance = tail.height * 0.5f - 2f;
+            return tail.Center - towardBody * tipDistance;
         }
 
         //-- Charge --
@@ -3296,10 +3371,27 @@ namespace tsorcRevamp.NPCs
         //emit from the actual head tip regardless of how the head is tilted/facing. Convention: rotation R has
         //the sprite's up-local rotated by R, so forward = (sin R, -cos R). (rot 1.57 -> +X, rot 4.71 -> -X.)
         static Vector2 HeadForward(NPC npc) => new Vector2((float)Math.Sin(npc.rotation), -(float)Math.Cos(npc.rotation));
-        static Vector2 MouthPosition(NPC npc) => npc.Center + HeadForward(npc) * MouthForwardPixels;
         static Vector2 EyePosition(NPC npc) => npc.Center + HeadForward(npc) * EyeForwardPixels;
-        const float MouthForwardPixels = 48f; //rounded socket y=64 to the new slender muzzle at y=16
         const float EyeForwardPixels = 22f;
+
+        //The jaw gap is not on the skull's centre line: in the open frame it sits at pixel (22,18), i.e. 46px forward of
+        //the (38,64) draw pivot and 16px to the sprite's left, which is the lower jaw. PreDraw flips the sprite when the
+        //head faces right (sin(rotation) > 0), mirroring that side offset about the pivot. In-game it lands below the snout.
+        const float MouthForwardPixels = 46f;
+        const float MouthSidePixels = 16f;
+
+        static Vector2 MouthPosition(NPC npc)
+        {
+            float sideSign = -1f;
+            if (Math.Sin(npc.rotation) > 0f)
+            {
+                sideSign = 1f;
+            }
+
+            Vector2 spriteLocalOffset = new Vector2(sideSign * MouthSidePixels, -MouthForwardPixels) * npc.scale;
+            Vector2 worldOffset = spriteLocalOffset.RotatedBy(npc.rotation);
+            return npc.Center + worldOffset;
+        }
 
         static void TryStartAttack(NPC npc, GreatSerpentHead data, Player player, float distanceToPlayer)
         {
@@ -3592,6 +3684,11 @@ namespace tsorcRevamp.NPCs
                             break;
                         }
 
+                        if (TryChainTailStabAfterLunge(npc, data, player, poise))
+                        {
+                            break;
+                        }
+
                         data.Attack = GreatSerpentHead.AttackState.BiteRecover;
                         data.AttackTimer = BiteRecoverTicks;
                     }
@@ -3636,6 +3733,11 @@ namespace tsorcRevamp.NPCs
                     if (hitTerrain || data.AttackTimer <= 0)
                     {
                         npc.velocity *= 0.25f;
+                        if (TryChainTailStabAfterLunge(npc, data, player, poise))
+                        {
+                            break;
+                        }
+
                         data.Attack = GreatSerpentHead.AttackState.PounceRecover;
                         data.AttackTimer = PounceRecoverTicks;
                     }
@@ -4342,6 +4444,50 @@ namespace tsorcRevamp.NPCs
             return true;
         }
 
+        ///<summary>
+        ///End of a Bite/Pounce lunge: the server may chain straight into a single fast tail stab (the Feint's short coil)
+        ///instead of the head's recovery, so the player who dodged the head gets the needle next. Needs the tail stab off
+        ///cooldown and the player inside the tail's reach (StartTailStab rejects otherwise). Clients enter the recovery as
+        ///usual; the server's snapshot (Attack None + TailStab Coiling) replaces it, and the tail stab branch runs first.
+        ///Returns true when the tail stab started.
+        ///</summary>
+        static bool TryChainTailStabAfterLunge(NPC npc, GreatSerpentHead data, Player player, tsorcRevampGlobalNPC poise)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return false;
+            }
+
+            if (data.TailStabCooldown > 0 || data.TailStab != GreatSerpentHead.TailStabState.None)
+            {
+                return false;
+            }
+
+            float chance = LungeTailFollowUpChance;
+            if (npc.life <= npc.lifeMax / 2)
+            {
+                chance = LowHealthLungeTailFollowUpChance;
+            }
+
+            if (Main.rand.NextFloat() >= chance)
+            {
+                return false;
+            }
+
+            StartTailStab(npc, data, player, singleFeint: true);
+            bool started = data.TailStab != GreatSerpentHead.TailStabState.None;
+            if (!started)
+            {
+                return false;
+            }
+
+            data.Attack = GreatSerpentHead.AttackState.None;
+            data.MouthTransitionTimer = 0;
+            ClearAttackPoise(poise);
+            npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+            return true;
+        }
+
         static void RunRecovery(NPC npc)
         {
             npc.velocity.X *= 0.9f;
@@ -4373,15 +4519,22 @@ namespace tsorcRevamp.NPCs
             ClearAttackPoise(poise);
         }
 
+        //Venom drool at the jaw gap. AI runs before the head's own move this tick, so the spawn point is advanced by
+        //npc.velocity; otherwise a lunging head (15+ px/tick) leaves its drool a full step behind the mouth.
         static void SpawnMouthVenomDust(NPC npc)
         {
-            Vector2 mouth = MouthPosition(npc);
-            int dust = Dust.NewDust(mouth - new Vector2(6f, 6f), 12, 12, DustID.AncientLight, 0f, -0.5f, 150, Color.Purple, 1.1f);
-            Main.dust[dust].noGravity = true;
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 mouth = MouthPosition(npc) + npc.velocity;
+            Dust drool = Dust.NewDustPerfect(mouth + Main.rand.NextVector2Circular(4f, 4f), DustID.AncientLight, new Vector2(0f, -0.5f), 70, Color.Purple, 1.1f);
+            drool.noGravity = true;
             if (Main.rand.NextBool(2))
             {
-                int bubble = Dust.NewDust(mouth - new Vector2(6f, 6f), 12, 12, DustID.Venom, 0f, -0.8f, 120, default, 1.0f);
-                Main.dust[bubble].noGravity = true;
+                Dust bubble = Dust.NewDustPerfect(mouth + Main.rand.NextVector2Circular(4f, 4f), DustID.Venom, new Vector2(0f, -0.8f), 120, default, 1.0f);
+                bubble.noGravity = true;
             }
         }
 
@@ -4425,6 +4578,41 @@ namespace tsorcRevamp.NPCs
         {
             SpawnMouthVenomDust(npc);
             Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17 with { Volume = 0.5f, PitchVariance = 0.2f }, npc.Center);
+
+            //Release spray out of the jaw gap toward the player: purple body, bright venom sparks, slow violet haze.
+            if (!Main.dedServ)
+            {
+                Vector2 sprayOrigin = MouthPosition(npc) + npc.velocity;
+                Vector2 sprayDirection = player.Center - sprayOrigin;
+                if (sprayDirection.LengthSquared() < 1f)
+                {
+                    sprayDirection = HeadForward(npc);
+                }
+                sprayDirection.Normalize();
+
+                for (int i = 0; i < 9; i++)
+                {
+                    Vector2 bodyVelocity = sprayDirection.RotatedByRandom(0.35f) * Main.rand.NextFloat(2f, 5.5f);
+                    Dust body = Dust.NewDustPerfect(sprayOrigin, DustID.AncientLight, bodyVelocity, 45, new Color(180, 70, 255), Main.rand.NextFloat(0.95f, 1.4f));
+                    body.noGravity = true;
+                }
+
+                for (int i = 0; i < 5; i++)
+                {
+                    Vector2 sparkVelocity = sprayDirection.RotatedByRandom(0.2f) * Main.rand.NextFloat(5f, 8.5f);
+                    Dust spark = Dust.NewDustPerfect(sprayOrigin, DustID.Venom, sparkVelocity, 25, default, Main.rand.NextFloat(0.6f, 0.9f));
+                    spark.noGravity = true;
+                }
+
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector2 hazeVelocity = sprayDirection.RotatedByRandom(0.5f) * Main.rand.NextFloat(0.8f, 2f);
+                    Dust haze = Dust.NewDustPerfect(sprayOrigin, DustID.Smoke, hazeVelocity, 150, new Color(105, 45, 150), Main.rand.NextFloat(0.6f, 0.8f));
+                    haze.noGravity = true;
+                    haze.fadeIn = 1.4f;
+                }
+            }
+
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
                 return;

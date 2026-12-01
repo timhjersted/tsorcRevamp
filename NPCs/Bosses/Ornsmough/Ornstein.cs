@@ -66,9 +66,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
         }
 
-        // ── Life (Master = authored x 1.275: 50k and 70k removed per kill) ───────
-        public const int AuthoredLife = 39216;
-        public const int GiantAuthoredLife = 54902;
+        // ── Life (Master = authored x 1.275: 100k and 140k removed per kill) ───────
+        // Either kill order removes ~204k in Expert (first partner + survivor's refilled pool), about the Machine's
+        // ~187.5k plus a margin: O&S is the capstone before Attraidies. Doubled from 39216 / 54902 on 2026-11-30.
+        public const int AuthoredLife = 78431;
+        public const int GiantAuthoredLife = 109804;
         protected override int PairedAuthoredLife => AuthoredLife;
         public override int EmpoweredAuthoredLife => GiantAuthoredLife;
         protected override int EmpoweredDefense => 45;

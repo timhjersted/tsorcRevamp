@@ -382,8 +382,8 @@ namespace tsorcRevamp.Systems
 
             Register(NPCID.Plantera, 67200, 70000);
             Register(NPCID.Golem, 90000, 100000);
-            RegisterMod("Ornstein", 39216, 39216); // authored directly: 50k removed per Master kill (x1.275)
-            RegisterMod("Smough", 47059, 47059);   // authored directly: 60k removed per Master kill
+            RegisterMod("Ornstein", 78431, 78431); // authored directly: 100k removed per Master kill (x1.275); doubled 2026-11-30 to the Machine's tier
+            RegisterMod("Smough", 94118, 94118);   // authored directly: 120k removed per Master kill
             Register(NPCID.DukeFishron, 169000, 180000);
             Register(NPCID.HallowBoss, 198800, 200000);
 

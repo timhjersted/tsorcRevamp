@@ -913,6 +913,8 @@ Mods: {
 				ReinforcedSuccess: Reinforced to +{0}!
 				CapUnlocked: Bonfire Weapon Reinforcement cap has risen to +{0}!
 				CapUnlockedRadiant: Radiant Embers unlocked! Bonfire Weapon Reinforcement cap has risen to +{0}!
+				CapUnlockedRadiantShop: The Demolitionist now sells Radiant Embers! Bonfire Weapon Reinforcement cap has risen to +{0}!
+				CapUnlockedAstral: Astral Embers unlocked! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				TooltipBadge: "[c/e8c168:Iconic Weapon — Reinforceable at Bonfires (+{0} / +{1})]"
 				TooltipPerkActive: +{0} Perk Active: {1}
 				TooltipPerkLocked: +{0} Perk: {1}
@@ -958,6 +960,7 @@ Mods: {
 			AdvModeOnly: "[c/ff9999:Only drops in Adventure Mode]"
 			SandboxModeOnly: "[c/ff9999:Only drops outside of Adventure Mode]"
 			FirstBossKill: "[c/ff9999: Only drops on the first kill]"
+			AstralEmberKill: "[c/ff9999:Guaranteed on the first kill once it is your {0}th or later Super Hardmode boss]"
 			NonExpertFirstKill: "[c/ff9999: Only drops on the first kill outside of Expert Mode]"
 			DownedSkeletron: "[c/ff9999: Drops after defeating Skeletron]"
 			DownedSkeletronOrNito: "[c/ff9999: Drops after defeating Skeletron or Barrowlord Ossric]"
@@ -4444,7 +4447,17 @@ Mods: {
 				DisplayName: Radiant Ember
 				Tooltip:
 					'''
-					A luminous ember used to reinforce iconic weapons (+6 to +10) at any lit bonfire
+					A luminous ember used to reinforce iconic weapons (+{0} to +{1}) at any lit bonfire
+					Sold by the Demolitionist once the reinforcement cap reaches +{2}
+					Automatically pulled from your inventory or storage when reinforcing
+					'''
+			}
+
+			AstralEmber: {
+				DisplayName: Astral Ember
+				Tooltip:
+					'''
+					A starlit ember used to reinforce iconic weapons (+{0} to +{1}) at any lit bonfire
 					Automatically pulled from your inventory or storage when reinforcing
 					'''
 			}

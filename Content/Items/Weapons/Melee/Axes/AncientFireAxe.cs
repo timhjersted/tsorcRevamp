@@ -471,7 +471,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
         public override void SetDefaults()
         {
             Item.rare = ItemRarityID.Green;
-            Item.damage = 30;
+            Item.damage = 33;
             Item.width = 72;
             Item.height = 64;
             Item.knockBack = 10f;
@@ -746,7 +746,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
         public override void SetDefaults()
         {
             Item.rare = ItemRarityID.Green;
-            Item.damage = 30;
+            Item.damage = 22;
             Item.width = 50;
             Item.height = 42;
             Item.knockBack = 10f;

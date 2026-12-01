@@ -129,6 +129,44 @@ namespace tsorcRevamp.Systems
     }
 
     /// <summary>
+    /// Astral Ember drop gate: the first kill of an SHM boss, once that kill is the AstralEmberFirstShmKill-th SHM boss or later.
+    /// Decided at kill time, so hoarding bags changes nothing. Drop rules run on the server before the boss's OnKill adds it
+    /// to NewSlain, so a missing entry means a first kill and ShmBossesDowned does not count this kill yet.
+    /// </summary>
+    public sealed class ReinforcementAstralEmberKillRule : IItemDropRuleCondition, IProvideItemConditionDescription
+    {
+        public bool CanDrop(DropAttemptInfo info)
+        {
+            if (!WeaponReinforcement.Enabled || !tsorcRevampWorld.SuperHardMode)
+            {
+                return false;
+            }
+
+            bool isFirstKill = !tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(info.npc.type));
+
+            if (!isFirstKill)
+            {
+                return false;
+            }
+
+            int thisKillNumber = ProgressionScaling.ShmBossesDowned + 1;
+            bool unlocksAstralLevels = thisKillNumber >= WeaponReinforcement.AstralEmberFirstShmKill;
+
+            return unlocksAstralLevels;
+        }
+
+        public bool CanShowItemDropInUI()
+        {
+            return WeaponReinforcement.Enabled;
+        }
+
+        public string GetConditionDescription()
+        {
+            return LangUtils.GetTextValue("DropRules.AstralEmberKill", WeaponReinforcement.AstralEmberFirstShmKill);
+        }
+    }
+
+    /// <summary>
     /// Self-contained iconic weapon reinforcement registry, boss-cap evaluator,
     /// multi-storage material/soul consumer, boss shard drop tables, and policy API.
     /// </summary>
@@ -138,12 +176,28 @@ namespace tsorcRevamp.Systems
         public const byte MaxShmLevel = 10;
         public const int PaleEmberShopDarkSoulPrice = 5000;
 
+        // SHM catch-up: +6..+8 cost Radiant Embers, +9 and +10 cost Astral Embers. Once the world cap reaches
+        // RadiantEmberShopLevel the Demolitionist sells Radiant Embers, so a weapon found late can be bought up to +8 with souls.
+        public const byte AstralEmberFirstLevel = 9;
+        public const byte RadiantEmberShopLevel = 8;
+        public const int RadiantEmberShopDarkSoulPrice = 10000;
+
+        // Astral Embers drop from the first kill of the SHM boss that unlocks +9 and every one after it: the cap gains a level per
+        // 2 SHM bosses above +5, so this is the 8th SHM boss. Two per kill, from kills 8-12 (Gwyn excluded) = 10 Astral Embers.
+        public const int AstralEmberFirstShmKill = (AstralEmberFirstLevel - MaxPreShmLevel) * 2;
+        public const int AstralEmberDropCount = 2;
+
+        // Key Hardmode bosses (ProgressionScaling.HardmodeBossesDowned, 7 total) needed for each Hardmode level, indexed by level.
+        // +5 needs all 7, so it arrives with Attraidies rather than before Ornstein & Smough. Read by the cap and the gate label.
+        private static readonly int[] HardmodeBossesForLevel = { 0, 0, 0, 2, 4, 7 };
+
         private static Dictionary<int, WeaponReinforcementEntry> registry;
         private static Dictionary<int, BossShardDrop> bossBagShardDrops;
         private static Dictionary<int, BossShardDrop> bossNpcShardDrops;
         private static IItemDropRuleCondition firstBagCondition;
         private static IItemDropRuleCondition firstKillCondition;
         private static IItemDropRuleCondition shmFirstKillCondition;
+        private static IItemDropRuleCondition astralEmberKillCondition;
         private static byte lastAnnouncedCap = byte.MaxValue;
 
         public static IItemDropRuleCondition FirstBagCondition
@@ -185,6 +239,19 @@ namespace tsorcRevamp.Systems
             }
         }
 
+        public static IItemDropRuleCondition AstralEmberKillCondition
+        {
+            get
+            {
+                if (astralEmberKillCondition == null)
+                {
+                    astralEmberKillCondition = new ReinforcementAstralEmberKillRule();
+                }
+
+                return astralEmberKillCondition;
+            }
+        }
+
         public static bool Enabled
         {
             get
@@ -203,6 +270,31 @@ namespace tsorcRevamp.Systems
         {
             BuildRegistry();
             BuildBossShardDropRegistries();
+
+            // Catch curve typos at load. DamageByLevel holds one entry per level from NativeLevel through MaxLevel;
+            // a short or long array would otherwise be clamped silently by GetDamageForLevel and hand out the wrong damage.
+            foreach (KeyValuePair<int, WeaponReinforcementEntry> registered in registry)
+            {
+                WeaponReinforcementEntry entry = registered.Value;
+                Item sampleItem = ContentSamples.ItemsByType[registered.Key];
+                int expectedLength = entry.MaxLevel - entry.NativeLevel + 1;
+
+                if (entry.DamageByLevel.Length != expectedLength)
+                {
+                    throw new Exception($"WeaponReinforcement: {sampleItem.ModItem?.Name} DamageByLevel has {entry.DamageByLevel.Length} entries, "
+                        + $"expected {expectedLength} (+{entry.NativeLevel} to +{entry.MaxLevel}).");
+                }
+
+                // The first entry is the native damage. SetDefaults should match it, or the weapon's damage jumps when the
+                // config toggles the system (disabled mode reads Item.damage). Not fatal, so warn instead of failing the load.
+                int nativeTableDamage = entry.DamageByLevel[0];
+
+                if (sampleItem.damage != nativeTableDamage)
+                {
+                    Mod.Logger.Warn($"WeaponReinforcement: {sampleItem.ModItem?.Name} SetDefaults damage {sampleItem.damage} "
+                        + $"does not match its native DamageByLevel entry {nativeTableDamage}.");
+                }
+            }
         }
 
         public override void Unload()
@@ -220,7 +312,7 @@ namespace tsorcRevamp.Systems
         {
             lastAnnouncedCap = byte.MaxValue;
 
-            // Always convert 2x2 Yellow/Pink Team Block markers on world load so raw Team Blocks never show on the map
+            // Always convert 2x2 Yellow/Pink/Blue Team Block markers on world load so raw Team Blocks never show on the map
             // (EmberVessel hides and disables itself whenever WeaponReinforcement.Enabled is false).
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -242,9 +334,11 @@ namespace tsorcRevamp.Systems
                         continue;
                     }
 
+                    // Yellow = Pale Ember, Pink = Radiant Ember, Blue (the cyan team colour) = Astral Ember.
                     bool isYellow = topLeft.TileType == TileID.TeamBlockYellow;
                     bool isPink = topLeft.TileType == TileID.TeamBlockPink;
-                    if (!isYellow && !isPink)
+                    bool isBlue = topLeft.TileType == TileID.TeamBlockBlue;
+                    if (!isYellow && !isPink && !isBlue)
                     {
                         continue;
                     }
@@ -261,7 +355,9 @@ namespace tsorcRevamp.Systems
                         continue;
                     }
 
+                    // Astral vessels keep Pale's frame X and move down a row in frame Y, so the claimed offset added to frame X stays free.
                     short baseFrameX = isPink ? EmberVessel.RadiantFrameOffset : EmberVessel.PaleFrameOffset;
+                    short baseFrameY = isBlue ? EmberVessel.AstralFrameYOffset : (short)0;
                     for (int dx = 0; dx < 2; dx++)
                     {
                         for (int dy = 0; dy < 2; dy++)
@@ -269,7 +365,7 @@ namespace tsorcRevamp.Systems
                             Tile part = Main.tile[x + dx, y + dy];
                             part.TileType = vesselType;
                             part.TileFrameX = (short)(baseFrameX + dx * 18);
-                            part.TileFrameY = (short)(dy * 18);
+                            part.TileFrameY = (short)(baseFrameY + dy * 18);
                             part.Slope = SlopeType.Solid;
                             part.IsHalfBlock = false;
                         }
@@ -324,6 +420,14 @@ namespace tsorcRevamp.Systems
             if (currentCap == MaxPreShmLevel + 1)
             {
                 announcementKey = "UI.WeaponReinforcement.CapUnlockedRadiant";
+            }
+            else if (currentCap == RadiantEmberShopLevel)
+            {
+                announcementKey = "UI.WeaponReinforcement.CapUnlockedRadiantShop";
+            }
+            else if (currentCap == AstralEmberFirstLevel)
+            {
+                announcementKey = "UI.WeaponReinforcement.CapUnlockedAstral";
             }
             else
             {
@@ -455,7 +559,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 2,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 185, 225, 250, 445, 530, 615, 715, 825, 955 },
+                    DamageByLevel = new[] { 120, 160, 205, 445, 560, 655, 765, 890, 1035 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [ArtemisBow.BracePerkLevel] = new ReinforcementPerk
@@ -485,7 +589,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 30, 52, 88, 130, 195, 375, 470, 545, 635, 735, 855 },
+                    DamageByLevel = new[] { 33, 60, 96, 140, 200, 420, 535, 620, 720, 835, 965 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [AncientFireAxeForm.HellfireChargePerkLevel] = new ReinforcementPerk
@@ -499,7 +603,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 30, 52, 88, 130, 195, 375, 470, 545, 635, 735, 855 },
+                    DamageByLevel = new[] { 22, 40, 66, 96, 138, 290, 370, 430, 495, 575, 665 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [AncientFireAxeForm.HellfireChargePerkLevel] = new ReinforcementPerk
@@ -541,7 +645,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 1,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 28, 54, 80, 118, 230, 310, 360, 420, 485, 560 },
+                    DamageByLevel = new[] { 32, 54, 80, 118, 230, 350, 410, 475, 550, 635 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [FreezeBolt.Tier2PerkLevel] = new ReinforcementPerk
@@ -584,7 +688,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 32, 36, 46, 62, 95, 215, 265, 305, 355, 410, 480 },
+                    DamageByLevel = new[] { 18, 32, 46, 62, 95, 215, 265, 305, 355, 410, 480 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [SerpentsFangItem.PerkTier2Level] = new ReinforcementPerk
@@ -751,7 +855,21 @@ namespace tsorcRevamp.Systems
             }
 
             byte displayedLevel = GetDisplayedLevel(item);
-            return GetDamageForLevel(entry, displayedLevel);
+            int levelDamage = GetDamageForLevel(entry, displayedLevel);
+
+            // Vanilla bakes a prefix's damage bonus into Item.damage, so apply the same multiplier to the level's damage.
+            // Without this a prefix only scaled the native damage and faded to nothing as the weapon levelled up.
+            // The multiplier is prefixed Item.damage over the unprefixed sample; vanilla rounds Item.damage, so it is ~1% coarse.
+            float prefixDamageMult = 1f;
+            int unprefixedDamage = ContentSamples.ItemsByType[item.type].damage;
+
+            if (item.prefix > 0 && unprefixedDamage > 0)
+            {
+                prefixDamageMult = item.damage / (float)unprefixedDamage;
+            }
+
+            int prefixedLevelDamage = (int)Math.Round(levelDamage * prefixDamageMult);
+            return prefixedLevelDamage;
         }
 
         public static byte GetWorldCapLevel()
@@ -767,23 +885,16 @@ namespace tsorcRevamp.Systems
             {
                 cap = Math.Max(cap, (byte)2);
 
-                // Count only the 7 required Hardmode bosses (Rage, Sorrow, Hunter, Destroyer, Triad, Machine, Golem).
-                // Plantera and Empress of Light are excluded; 6 kills unlocks +5 in time for Golem and Attraidies.
+                // Count only the 7 required Hardmode bosses (Rage, Sorrow, Hunter, Destroyer, Triad, Machine, Golem = Ornstein & Smough).
+                // Plantera, Duke Fishron and Empress of Light are optional and excluded. Thresholds come from HardmodeBossesForLevel.
                 int keyHardmodeBosses = ProgressionScaling.HardmodeBossesDowned;
 
-                if (keyHardmodeBosses >= 2)
+                for (byte level = 3; level <= MaxPreShmLevel; level++)
                 {
-                    cap = Math.Max(cap, (byte)3);
-                }
-
-                if (keyHardmodeBosses >= 4)
-                {
-                    cap = Math.Max(cap, (byte)4);
-                }
-
-                if (keyHardmodeBosses >= 6)
-                {
-                    cap = Math.Max(cap, (byte)5);
+                    if (keyHardmodeBosses >= HardmodeBossesForLevel[level])
+                    {
+                        cap = Math.Max(cap, level);
+                    }
                 }
             }
 
@@ -818,7 +929,7 @@ namespace tsorcRevamp.Systems
                     return LangUtils.GetTextValue("UI.WeaponReinforcement.GateWallOfFlesh");
                 }
 
-                int requiredHardmode = (targetLevel - 2) * 2;
+                int requiredHardmode = HardmodeBossesForLevel[targetLevel];
                 int killedHardmode = Math.Min(requiredHardmode, ProgressionScaling.HardmodeBossesDowned);
                 return LangUtils.GetTextValue("UI.WeaponReinforcement.GateHardmodeProgress", requiredHardmode, killedHardmode);
             }
@@ -849,14 +960,22 @@ namespace tsorcRevamp.Systems
                 };
             }
 
+            // +6..+10: Radiant Embers 1, 1, 2 for +6..+8, then Astral Embers 1, 2 for +9 and +10 (from AstralEmberFirstLevel).
             int shmIndex = Math.Clamp(targetLevel - MaxPreShmLevel - 1, 0, 4);
-            int[] radiantCounts = { 1, 1, 2, 2, 3 };
+            int[] shmEmberCounts = { 1, 1, 2, 1, 2 };
             int[] shmSouls = { 20000, 25000, 30000, 35000, 50000 };
+
+            int emberItemType = ModContent.ItemType<RadiantEmber>();
+
+            if (targetLevel >= AstralEmberFirstLevel)
+            {
+                emberItemType = ModContent.ItemType<AstralEmber>();
+            }
 
             return new ReinforcementCost
             {
-                MaterialItemType = ModContent.ItemType<RadiantEmber>(),
-                MaterialCount = radiantCounts[shmIndex],
+                MaterialItemType = emberItemType,
+                MaterialCount = shmEmberCounts[shmIndex],
                 DarkSouls = shmSouls[shmIndex]
             };
         }
@@ -1088,6 +1207,13 @@ namespace tsorcRevamp.Systems
 
         public override bool InstancePerEntity => true;
 
+        // Only registered iconic weapons carry upgrade data, so every other item skips the save tag and the per-item net byte.
+        // Type-only check, so it is valid before SetDefaults (lateInstantiation false). TryGetEntry builds the registry on demand.
+        public override bool AppliesToEntity(Item entity, bool lateInstantiation)
+        {
+            return WeaponReinforcement.TryGetEntry(entity.type, out _);
+        }
+
         public override GlobalItem Clone(Item from, Item to)
         {
             WeaponReinforcementGlobalItem clone = (WeaponReinforcementGlobalItem)base.Clone(from, to);
@@ -1132,40 +1258,22 @@ namespace tsorcRevamp.Systems
             UpgradesEarned = reader.ReadByte();
         }
 
-        public override void ModifyItemLoot(Item item, ItemLoot itemLoot)
-        {
-            if (WeaponReinforcement.TryGetBossBagShardDrop(item.type, out BossShardDrop drop))
-            {
-                itemLoot.Add(ItemDropRule.ByCondition(
-                    WeaponReinforcement.FirstBagCondition,
-                    drop.ShardItemType,
-                    1,
-                    drop.Count,
-                    drop.Count));
-            }
-        }
-
         public override void ModifyWeaponDamage(Item item, Player player, ref StatModifier damage)
         {
-            if (!WeaponReinforcement.Enabled || UpgradesEarned == 0)
+            if (!WeaponReinforcement.Enabled)
             {
                 return;
             }
 
-            if (!WeaponReinforcement.TryGetEntry(item.type, out WeaponReinforcementEntry entry))
-            {
-                return;
-            }
+            // Move the weapon from its (prefixed) Item.damage to its prefixed level damage. Base is added before the
+            // class/generic % multipliers, so those still scale the whole figure. The table is authoritative, so this
+            // also corrects a SetDefaults damage that drifted from the native entry.
+            int effectiveBaseDamage = WeaponReinforcement.GetEffectiveBaseDamage(item);
+            int damageDifference = effectiveBaseDamage - item.damage;
 
-            byte displayedLevel = WeaponReinforcement.GetDisplayedLevel(item);
-            int targetDamage = WeaponReinforcement.GetDamageForLevel(entry, displayedLevel);
-            int nativeDamage = WeaponReinforcement.GetDamageForLevel(entry, entry.NativeLevel);
-            int flatIncrease = targetDamage - nativeDamage;
-
-            if (flatIncrease > 0)
+            if (damageDifference != 0)
             {
-                // Apply as Base damage so vanilla prefixes and class % bonuses multiply cleanly on top.
-                damage.Base += flatIncrease;
+                damage.Base += damageDifference;
             }
         }
 
@@ -1224,6 +1332,26 @@ namespace tsorcRevamp.Systems
     }
 
     /// <summary>
+    /// Injects first-open Pale / Radiant Ember rewards into boss bags from WeaponReinforcement's central registry.
+    /// Kept apart from WeaponReinforcementGlobalItem, which only attaches to iconic weapons.
+    /// </summary>
+    public class WeaponReinforcementBossBagLoot : GlobalItem
+    {
+        public override void ModifyItemLoot(Item item, ItemLoot itemLoot)
+        {
+            if (WeaponReinforcement.TryGetBossBagShardDrop(item.type, out BossShardDrop drop))
+            {
+                itemLoot.Add(ItemDropRule.ByCondition(
+                    WeaponReinforcement.FirstBagCondition,
+                    drop.ShardItemType,
+                    1,
+                    drop.Count,
+                    drop.Count));
+            }
+        }
+    }
+
+    /// <summary>
     /// Injects first-kill Pale / Radiant Ember drops for non-bag invaders and minibosses
     /// from WeaponReinforcement's central registry, and adds post-Attraidies Pale Ember stock to the Demolitionist.
     /// </summary>
@@ -1248,6 +1376,20 @@ namespace tsorcRevamp.Systems
                 () => WeaponReinforcement.Enabled && tsorcRevampWorld.SuperHardMode);
 
             shop.Add(paleEmberShopItem, shmReinforcementCondition);
+
+            // Sell Radiant Embers once the world cap reaches +8, so an SHM weapon found late can be bought up to +8 with souls.
+            // +9 and +10 still need Astral Embers from boss kills.
+            Item radiantEmberShopItem = new Item(ModContent.ItemType<RadiantEmber>())
+            {
+                shopCustomPrice = WeaponReinforcement.RadiantEmberShopDarkSoulPrice,
+                shopSpecialCurrency = tsorcRevamp.DarkSoulCustomCurrencyId
+            };
+
+            Condition radiantShopCondition = new Condition(
+                "",
+                () => WeaponReinforcement.Enabled && WeaponReinforcement.GetWorldCapLevel() >= WeaponReinforcement.RadiantEmberShopLevel);
+
+            shop.Add(radiantEmberShopItem, radiantShopCondition);
         }
 
         public override void ModifyNPCLoot(NPC npc, NPCLoot npcLoot)
@@ -1268,6 +1410,22 @@ namespace tsorcRevamp.Systems
                     1,
                     drop.Count,
                     drop.Count));
+            }
+
+            // Astral Embers: the twelve SHM bosses (not Gwyn, who ends the game) drop them on their first kill once that kill
+            // unlocks +9 or later. GetShmBossTypes lists the twelve first and Gwyn last, so an index under ShmBossCount is one of the twelve.
+            int[] shmBossTypes = ProgressionScaling.GetShmBossTypes();
+            int shmBossIndex = Array.IndexOf(shmBossTypes, npc.type);
+            bool dropsAstralEmbers = shmBossIndex >= 0 && shmBossIndex < ProgressionScaling.ShmBossCount;
+
+            if (dropsAstralEmbers)
+            {
+                npcLoot.Add(ItemDropRule.ByCondition(
+                    WeaponReinforcement.AstralEmberKillCondition,
+                    ModContent.ItemType<AstralEmber>(),
+                    1,
+                    WeaponReinforcement.AstralEmberDropCount,
+                    WeaponReinforcement.AstralEmberDropCount));
             }
         }
     }

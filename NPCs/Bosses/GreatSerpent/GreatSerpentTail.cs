@@ -42,7 +42,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             NPC.scale = 1f;
             NPC.timeLeft = 22750;
             NPC.damage = 0; //0 except during the overhead tail stab, where SerpentAI sets it (see TailStab)
-            NPC.defense = 40;
+            NPC.defense = 10;
             NPC.HitSound = SoundID.NPCHit13;
             NPC.DeathSound = SoundID.NPCDeath8;
             NPC.lifeMax = 20000;
