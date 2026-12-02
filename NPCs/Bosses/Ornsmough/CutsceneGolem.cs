@@ -11,8 +11,9 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 {
     /// <summary>
-    /// The idol the altar wakes in the intro: a scripted stand-in drawn from Golem's vanilla textures. It is never struck.
-    /// The director removes it silently, so downedGolemBoss, the death message and every loot rule stay untouched.
+    /// Stands in for the real Golem once the Wardens' scene starts: the same body on the same spot, drawn from Golem's vanilla
+    /// textures, but scripted and never struck. The director removes it silently, so no loot rule or flag ever fires. Spawned
+    /// outside that scene it is meaningless, so it removes itself.
     /// </summary>
     public class CutsceneGolem : ModNPC
     {
@@ -27,8 +28,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private static readonly Vector2 LeftFistOffset = new Vector2(-84f, -9f);
         private static readonly Vector2 RightFistOffset = new Vector2(78f, -9f);
 
-        private const int WakeTicks = 40;
-        private const int SecondHopTick = 95;
+        private const int FlareTicks = 40; // eyes flare as the camera arrives, then it hops at the player
+        private const int HopTick = 45;
         private const float HopUpSpeed = 5.25f;   // 35t airtime at gravity 0.3
         private const float HopForwardSpeed = 2.3f; // about 5 tiles per hop
 
@@ -74,6 +75,17 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             ScriptTicks++;
             NPC.damage = 0;
 
+            if (Main.netMode != NetmodeID.MultiplayerClient && !OrnsmoughDirector.IntroRunning)
+            {
+                NPC.active = false;
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, NPC.whoAmI);
+                }
+
+                return;
+            }
+
             bool grounded = NPC.velocity.Y == 0f;
             if (grounded)
             {
@@ -88,8 +100,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             KindleEyes();
 
-            bool hopTick = ScriptTicks == WakeTicks || ScriptTicks == SecondHopTick;
-            if (hopTick && Main.netMode != NetmodeID.MultiplayerClient)
+            if (ScriptTicks == HopTick && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 NPC.TargetClosest(true);
                 NPC.velocity = new Vector2(NPC.direction * HopForwardSpeed, -HopUpSpeed);
@@ -99,7 +110,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         private void KindleEyes()
         {
-            if (Main.dedServ || ScriptTicks > WakeTicks)
+            if (Main.dedServ || ScriptTicks > FlareTicks)
             {
                 return;
             }

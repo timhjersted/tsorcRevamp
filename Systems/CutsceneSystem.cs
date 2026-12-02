@@ -114,6 +114,9 @@ namespace tsorcRevamp.Systems
         /// <summary>Above 0: the scene ends by fading to black over the first half of these ticks, cutting the camera back to
         /// the player while the screen is black, then fading back in over the second half. 0 = glide back with the bars.</summary>
         public int FadeOutTicks;
+
+        /// <summary>Keeps the boss health bars drawn over the letterbox while the rest of the HUD is hidden.</summary>
+        public bool ShowBossBars;
     }
 
     /// <summary>
@@ -174,6 +177,7 @@ namespace tsorcRevamp.Systems
         // in ResetSceneState.
         private static int cameraInTicks = BarEaseTicks;
         private static int fadeOutTicks;
+        private static bool showBossBars;
 
         // Local only: Enter's state last frame, so holding Enter fires one skip request, not one per tick.
         private static bool enterWasDown;
@@ -289,6 +293,7 @@ namespace tsorcRevamp.Systems
 
                 packet.Write((short)cast.CameraInTicks);
                 packet.Write((short)cast.FadeOutTicks);
+                packet.Write(cast.ShowBossBars);
             }
 
             packet.Send();
@@ -570,6 +575,7 @@ namespace tsorcRevamp.Systems
 
                 cast.CameraInTicks = reader.ReadInt16();
                 cast.FadeOutTicks = reader.ReadInt16();
+                cast.ShowBossBars = reader.ReadBoolean();
             }
 
             Begin(sceneId, duration, focus, anchor, cast);
@@ -623,6 +629,7 @@ namespace tsorcRevamp.Systems
                 leadPlayer = cast.LeadPlayer;
                 allowSkip = cast.AllowSkip;
                 fadeOutTicks = cast.FadeOutTicks;
+                showBossBars = cast.ShowBossBars;
 
                 if (cast.CameraInTicks > 0)
                 {
@@ -656,6 +663,7 @@ namespace tsorcRevamp.Systems
             allowSkip = false;
             cameraInTicks = BarEaseTicks;
             fadeOutTicks = 0;
+            showBossBars = false;
             lineActive = false;
             LineFinished = false;
             SkipRequested = false;
@@ -1113,6 +1121,22 @@ namespace tsorcRevamp.Systems
             layers.Insert(insertIndex, memoryLayer);
             layers.Insert(insertIndex + 1, barLayer);
             layers.Insert(insertIndex + 2, bubbleLayer);
+
+            if (showBossBars)
+            {
+                GameInterfaceLayer bossBarLayer = new LegacyGameInterfaceLayer("tsorcRevamp: Cutscene Boss Bars", DrawBossBars, InterfaceScaleType.UI);
+                layers.Insert(insertIndex + 3, bossBarLayer);
+            }
+        }
+
+        private static bool DrawBossBars()
+        {
+            if (Main.HealthBarDrawSettings != 0)
+            {
+                Main.BigBossProgressBar.Draw(Main.spriteBatch);
+            }
+
+            return true;
         }
 
         private static bool DrawBars()

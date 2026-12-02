@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
@@ -25,6 +26,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         ChargedRock,   // Rock + a lightning puff on landing
         Lance,         // sticks in a tile, then detonates
         Shock,         // ai1 = radius, ai2 = live ticks
+        GroundWave,    // velocity.X = signed speed, ai1 = reach tiles, ai2 = armed-after ticks; damage 0 = visual only
+        SlamDisk,      // Shock's hit disk with no drawing of its own: the floor wave and dust are the picture
         Constellation, // Center = sky anchor; ai1 = player, ai2 = star count * 1000 + boss whoAmI
         QuakePulse,    // ai1 = boss feet y, ai2 = boss x
         GolemShatter,  // ai1 = dash direction
@@ -33,8 +36,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
     /// <summary>
     /// Every projectile of the Ornstein and Smough fight, one per ai[0] mode. Hitboxes come from Colliding so one fixed
-    /// projectile size serves every mode (size and collision flags are not synced). All visuals are dust plus jagged
-    /// MagicPixel lightning: the leading edge of a directional bolt is its velocity.
+    /// projectile size serves every mode (size and collision flags are not synced). Lightning is drawn with vanilla's
+    /// lightning beam texture, ground waves with the real floor tiles they pass, rocks from the rubble sheet. The leading
+    /// edge of a directional bolt is its velocity.
     /// </summary>
     public class WardenLightning : ModProjectile
     {
@@ -53,6 +57,18 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const float RockGravity = 0.25f;
         private const int LanceFuseTicks = 40;
         private const int QuakeCrippleTicks = 8 * 60;
+
+        // Ground wave: each floor column it reaches heaves up and settles over ColumnTicks, throwing ChipsPerColumn pieces
+        // of its own tile that fall and fade over ChipTicks. Super Smough's wave (faster than HeavyWaveSpeed) heaves higher.
+        private const int ColumnTicks = 22;
+        private const int ChipTicks = 34;
+        private const int ChipsPerColumn = 2;
+        private const float ColumnLift = 14f;
+        private const float HeavyColumnLift = 20f;
+        private const float HeavyWaveSpeed = 8f;
+        private const float ChipGravity = 0.28f;
+        private const int RubbleCellSize = 34;
+        private const int RubbleVariants = 3;
 
         // Constellation timing (spec B8): fade 15t, lines to t45, wave k locks at 45 + 14k and fires 10t later.
         private const int StarFadeTicks = 15;
@@ -73,6 +89,18 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private Vector2[] lockedStarAims;
         private bool[] waveFizzled;
 
+        private struct HeavedColumn
+        {
+            public int TileX;
+            public int TileY;
+            public float BornAge;
+        }
+
+        // Local to each machine: every client replays the same deterministic travel, so nothing here is synced.
+        private List<HeavedColumn> heavedColumns;
+        private float waveSpeed;
+        private bool waveStopped;
+
         /// <summary>Server only. expertDamage 0 makes a visual / utility projectile.</summary>
         public static int Spawn(IEntitySource source, Vector2 position, Vector2 velocity, WardenBoltMode mode, int expertDamage, float ai1 = 0f, float ai2 = 0f)
         {
@@ -90,8 +118,16 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return Projectile.NewProjectile(source, position, velocity, ModContent.ProjectileType<WardenLightning>(), damage, 3f, Main.myPlayer, (float)mode, ai1, ai2);
         }
 
+        /// <summary>Server only: the floor itself heaving outward both ways from an impact. expertDamage 0 is only a picture,
+        /// for impacts whose damage travels as lightning at the same speed.</summary>
+        public static void SpawnGroundWavePair(IEntitySource source, float startX, float aroundY, float speed, int reachTiles, int armedAfterTicks, int expertDamage)
+        {
+            SpawnCrawlerPair(source, startX, aroundY, speed, reachTiles, armedAfterTicks, expertDamage, WardenBoltMode.GroundWave);
+        }
+
         /// <summary>Server only: one floor crawler each way from a floor point near startX.</summary>
-        public static void SpawnCrawlerPair(IEntitySource source, float startX, float aroundY, float speed, int reachTiles, int armedAfterTicks, int expertDamage)
+        public static void SpawnCrawlerPair(IEntitySource source, float startX, float aroundY, float speed, int reachTiles, int armedAfterTicks, int expertDamage,
+            WardenBoltMode mode = WardenBoltMode.Crawler)
         {
             for (int direction = -1; direction <= 1; direction += 2)
             {
@@ -102,7 +138,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 }
 
                 Vector2 position = new Vector2(spawnX, groundY - 10f);
-                Spawn(source, position, new Vector2(direction * speed, 0f), WardenBoltMode.Crawler, expertDamage, reachTiles, armedAfterTicks);
+                Spawn(source, position, new Vector2(direction * speed, 0f), mode, expertDamage, reachTiles, armedAfterTicks);
             }
         }
 
@@ -162,7 +198,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     TickLance();
                     break;
                 case WardenBoltMode.Shock:
+                case WardenBoltMode.SlamDisk:
                     TickShock();
+                    break;
+                case WardenBoltMode.GroundWave:
+                    TickGroundWave();
                     break;
                 case WardenBoltMode.Constellation:
                     TickConstellation();
@@ -221,11 +261,117 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             Lighting.AddLight(Projectile.Center, 0.5f, 0.45f, 0.2f);
-            if (!Main.dedServ && Main.rand.NextBool(2))
+            if (Main.dedServ)
             {
-                Vector2 dustPoint = Projectile.Bottom + new Vector2(Main.rand.NextFloat(-12f, 12f), -3f);
-                Dust spark = Dust.NewDustPerfect(dustPoint, DustID.Electric, new Vector2(direction, Main.rand.NextFloat(-2.2f, -0.6f)), 80, default, 0.85f);
+                return;
+            }
+
+            // Two body sparks and one hot glint a tick, spread back along the step so the floor trail has no gaps.
+            for (int i = 0; i < 3; i++)
+            {
+                bool glint = i == 2;
+                int sparkType = glint ? DustID.AncientLight : DustID.Electric;
+                float sparkScale = glint ? Main.rand.NextFloat(0.5f, 0.8f) : Main.rand.NextFloat(0.95f, 1.25f);
+                Vector2 sparkPoint = Projectile.Bottom + new Vector2(-direction * speed * Main.rand.NextFloat() + Main.rand.NextFloat(-8f, 8f), -3f);
+                Vector2 sparkVelocity = new Vector2(direction * Main.rand.NextFloat(0.4f, 1.6f), -Main.rand.NextFloat(1f, 3.4f));
+                Dust spark = Dust.NewDustPerfect(sparkPoint, sparkType, sparkVelocity, 35, default, sparkScale);
                 spark.noGravity = true;
+            }
+        }
+
+        // Travels like a crawler, but the body of it is the floor: every column it crosses is recorded and drawn heaving up.
+        // It stops dealing damage when it stops travelling, then lives on until the last column and chips have settled.
+        private void TickGroundWave()
+        {
+            heavedColumns ??= new List<HeavedColumn>();
+
+            if (Age == 1f)
+            {
+                waveSpeed = Math.Abs(Projectile.velocity.X);
+            }
+
+            if (waveStopped)
+            {
+                if (Age - StuckFlag >= ChipTicks)
+                {
+                    Projectile.Kill();
+                }
+
+                return;
+            }
+
+            int direction = Math.Sign(Projectile.velocity.X);
+            float lifeTicks = Projectile.ai[1] * 16f / Math.Max(1f, waveSpeed);
+            if (!SnapCrawlerToGround(direction) || Age >= lifeTicks)
+            {
+                waveStopped = true;
+                StuckFlag = Age;
+                Projectile.velocity = Vector2.Zero;
+                return;
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int tileX = (int)((Projectile.Center.X + direction * 10f) / 16f);
+            bool newColumn = heavedColumns.Count == 0 || heavedColumns[heavedColumns.Count - 1].TileX != tileX;
+            if (!newColumn)
+            {
+                return;
+            }
+
+            HeavedColumn column = new HeavedColumn();
+            column.TileX = tileX;
+            column.TileY = (int)((Projectile.Bottom.Y + 4f) / 16f);
+            column.BornAge = Age;
+            heavedColumns.Add(column);
+            SpawnColumnDust(column, direction);
+        }
+
+        // Per column: 8 chunks of the tile's own dust, 4 fast grit sparks off the lip and 2 billows of brown dust that outlive
+        // them. At 5 to 9 px/t that is 4 to 8 motes per tick along the front.
+        private void SpawnColumnDust(HeavedColumn column, int direction)
+        {
+            Tile floorTile = Main.tile[column.TileX, column.TileY];
+            Vector2 lip = new Vector2(column.TileX * 16f + 8f, column.TileY * 16f);
+
+            for (int i = 0; i < 8; i++)
+            {
+                int dustIndex = WorldGen.KillTile_MakeTileDust(column.TileX, column.TileY, floorTile);
+                if (dustIndex >= Main.maxDust)
+                {
+                    break;
+                }
+
+                Dust chunk = Main.dust[dustIndex];
+                chunk.position = lip + new Vector2(Main.rand.NextFloat(-9f, 9f), Main.rand.NextFloat(-6f, 2f));
+                chunk.velocity = new Vector2(direction * Main.rand.NextFloat(0.4f, 2.2f), -Main.rand.NextFloat(1.4f, 4.6f));
+                chunk.scale = Main.rand.NextFloat(0.95f, 1.45f);
+                chunk.alpha = 20;
+                chunk.noGravity = false;
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 gritVelocity = new Vector2(direction * Main.rand.NextFloat(1.5f, 4.5f), -Main.rand.NextFloat(3.5f, 7f));
+                Dust grit = Dust.NewDustPerfect(lip, DustID.GoldFlame, gritVelocity, 15, default, Main.rand.NextFloat(0.55f, 0.9f));
+                grit.noGravity = true;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                Vector2 hazeVelocity = new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), -Main.rand.NextFloat(0.4f, 1.2f));
+                Dust haze = Dust.NewDustPerfect(lip + new Vector2(Main.rand.NextFloat(-8f, 8f), -4f), DustID.Smoke, hazeVelocity, 120, new Color(122, 92, 64), Main.rand.NextFloat(0.6f, 0.8f));
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
+
+            if (heavedColumns.Count % 3 == 1)
+            {
+                SoundEngine.PlaySound(SoundID.Tink with { Volume = 0.45f, Pitch = -0.5f, MaxInstances = 4 }, lip);
             }
         }
 
@@ -356,7 +502,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         {
             Projectile.velocity.Y += RockGravity;
             Projectile.rotation += 0.2f * Math.Sign(Projectile.velocity.X);
-            SpawnTrailDust(DustID.Stone, 2f, 1f);
+            SpawnTrailDust(DustID.Lihzahrd, 1f, 1.1f);
+            SpawnTrailDust(DustID.Stone, 1f, 1f);
 
             if (!Main.dedServ && (int)Age % 4 == 0)
             {
@@ -634,7 +781,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 {
                     for (int puff = 0; puff < 8; puff++)
                     {
-                        Dust fizzle = Dust.NewDustPerfect(star, DustID.Smoke, Main.rand.NextVector2Circular(1.5f, 1.5f), 120, default, 0.9f);
+                        Dust fizzle = Dust.NewDustPerfect(star, DustID.Smoke, Main.rand.NextVector2Circular(1.5f, 1.5f), 110, new Color(150, 130, 90), 0.9f);
                         fizzle.noGravity = true;
                     }
                 }
@@ -669,6 +816,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return Age < Projectile.ai[1];
                 case WardenBoltMode.Crawler:
                     return Age >= Projectile.ai[2];
+                case WardenBoltMode.GroundWave:
+                    return Projectile.damage > 0 && !waveStopped && Age >= Projectile.ai[2];
                 case WardenBoltMode.SkyStrike:
                     return Age >= Projectile.ai[1] && Age < Projectile.ai[1] + StrikeLiveTicks;
                 case WardenBoltMode.Annulus:
@@ -680,6 +829,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 case WardenBoltMode.Lance:
                     return StuckFlag <= 0f;
                 case WardenBoltMode.Shock:
+                case WardenBoltMode.SlamDisk:
                     return Age <= Projectile.ai[2];
                 default:
                     return false;
@@ -691,6 +841,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             switch (Mode)
             {
                 case WardenBoltMode.Crawler:
+                case WardenBoltMode.GroundWave:
                 {
                     Rectangle crawlerBox = new Rectangle((int)Projectile.Center.X - 14, (int)Projectile.Bottom.Y - 20, 28, 20);
                     return crawlerBox.Intersects(targetHitbox);
@@ -726,6 +877,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 }
 
                 case WardenBoltMode.Shock:
+                case WardenBoltMode.SlamDisk:
                     return NearestDistance(Projectile.Center, targetHitbox) <= Projectile.ai[1];
 
                 default:
@@ -779,9 +931,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     break;
                 case WardenBoltMode.Rock:
                 case WardenBoltMode.ChargedRock:
-                    dustCount = 30;
-                    dustType = DustID.Stone;
                     SoundEngine.PlaySound(SoundID.Item89 with { Volume = 0.55f, MaxInstances = 4 }, Projectile.Center);
+                    BreakRock();
                     break;
             }
 
@@ -789,6 +940,31 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             {
                 Dust burst = Dust.NewDustPerfect(Projectile.Center, dustType, Main.rand.NextVector2Circular(5f, 5f), 40, default, 1.15f);
                 burst.noGravity = dustType == DustID.Electric;
+            }
+        }
+
+        // 30 falling chunks, 14 fast grit sparks and 9 billows of dust where a thrown rock breaks.
+        private void BreakRock()
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                int chunkType = i % 3 == 0 ? DustID.Stone : DustID.Lihzahrd;
+                Vector2 chunkVelocity = new Vector2(Main.rand.NextFloat(-4.5f, 4.5f), -Main.rand.NextFloat(0.5f, 5.5f));
+                Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(12f, 12f), chunkType, chunkVelocity, 25, default, Main.rand.NextFloat(1f, 1.5f));
+            }
+
+            for (int i = 0; i < 14; i++)
+            {
+                Dust grit = Dust.NewDustPerfect(Projectile.Center, DustID.GoldFlame, Main.rand.NextVector2Unit() * Main.rand.NextFloat(4f, 8f), 15, default, Main.rand.NextFloat(0.55f, 0.9f));
+                grit.noGravity = true;
+            }
+
+            for (int i = 0; i < 9; i++)
+            {
+                Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(10f, 10f), DustID.Smoke, Main.rand.NextVector2Circular(1.6f, 1.2f), 120, new Color(122, 92, 64), Main.rand.NextFloat(0.6f, 0.8f));
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.7f);
+                haze.noGravity = true;
+                haze.noLight = true;
             }
         }
 
@@ -816,25 +992,59 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             DrawJaggedBolt(seed, from, to, edge, core, thickness, segments, jitter);
         }
 
-        /// <summary>Draws one jagged bolt. The same seed gives the same shape, so callers choose how often it flickers.</summary>
+        /// <summary>Draws one jagged bolt with short forks. The same seed gives the same shape, so callers choose how often it
+        /// flickers. Every segment is kinked again at its middle, so even a short bolt never shows a straight strip.</summary>
         public static void DrawJaggedBolt(int seed, Vector2 from, Vector2 to, Color edge, Color core, float thickness, int segments, float jitter)
         {
             Random random = new Random(seed);
-            Vector2 normal = (to - from).SafeNormalize(Vector2.UnitX).RotatedBy(MathHelper.PiOver2);
-            Vector2 previous = from;
+            Vector2 along = (to - from).SafeNormalize(Vector2.UnitX);
+            Vector2 normal = along.RotatedBy(MathHelper.PiOver2);
+            int kinks = segments * 2;
+            Vector2[] points = new Vector2[kinks + 1];
+            points[0] = from;
+            points[kinks] = to;
 
-            for (int i = 1; i <= segments; i++)
+            for (int i = 1; i < kinks; i++)
             {
-                Vector2 point = Vector2.Lerp(from, to, i / (float)segments);
-                if (i < segments)
-                {
-                    float offset = ((float)random.NextDouble() * 2f - 1f) * jitter;
-                    point += normal * offset;
-                }
+                float offset = ((float)random.NextDouble() * 2f - 1f) * jitter;
+                points[i] = Vector2.Lerp(from, to, i / (float)kinks) + normal * offset;
+            }
 
-                DrawBeam(previous, point, edge, thickness * 2.2f);
-                DrawBeam(previous, point, core, thickness);
-                previous = point;
+            DrawLightningPath(points, edge, core, thickness);
+
+            // One thinner fork per three segments, leaving a kink at 30 to 55 degrees either way.
+            float forkLength = Vector2.Distance(from, to) / segments * 0.9f;
+            for (int fork = 0; fork < segments / 3; fork++)
+            {
+                int rootIndex = random.Next(1, kinks);
+                float side = random.Next(2) * 2 - 1;
+                float angle = side * (0.5f + (float)random.NextDouble() * 0.45f);
+                Vector2 forkDirection = along.RotatedBy(angle);
+                Vector2 elbow = points[rootIndex] + forkDirection * forkLength * 0.55f;
+                Vector2 tip = elbow + forkDirection.RotatedBy(-angle * 0.7f) * forkLength * 0.6f;
+                DrawLightningPath(new[] { points[rootIndex], elbow, tip }, edge * 0.7f, core * 0.7f, thickness * 0.65f);
+            }
+        }
+
+        /// <summary>A lightning strand through world points, layered the way vanilla draws its own: a faint wide glow, a brighter
+        /// middle and a thin hot core. The beam texture is a flat 21px strip, so the widths carry the falloff: thickness 2
+        /// gives about 8, 4 and 2 pixels.</summary>
+        private static void DrawLightningPath(Vector2[] points, Color edge, Color core, float thickness)
+        {
+            Texture2D beamTexture = TextureAssets.Extra[33].Value;
+            Color[] passColors = { edge * 0.3f, edge * 0.75f, core };
+            float[] passScales = { 0.19f, 0.095f, 0.048f };
+
+            for (int pass = 0; pass < passColors.Length; pass++)
+            {
+                DelegateMethods.c_1 = passColors[pass];
+                DelegateMethods.f_1 = 1f;
+                Vector2 beamScale = new Vector2(passScales[pass] * thickness);
+
+                for (int i = 1; i < points.Length; i++)
+                {
+                    Utils.DrawLaser(Main.spriteBatch, beamTexture, points[i - 1] - Main.screenPosition, points[i] - Main.screenPosition, beamScale, DelegateMethods.LightningLaserDraw);
+                }
             }
         }
 
@@ -900,8 +1110,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 {
                     float armed = MathHelper.Clamp(Age / Math.Max(1f, Projectile.ai[2]), 0.3f, 1f);
                     Vector2 bottom = Projectile.Bottom;
-                    DrawLightning(bottom + new Vector2(-16f, -2f), bottom + new Vector2(0f, -20f), GoldEdge * 0.5f * armed, GoldCore * armed, 1.5f, 3, 4f);
-                    DrawLightning(bottom + new Vector2(16f, -2f), bottom + new Vector2(0f, -20f), GoldEdge * 0.5f * armed, GoldCore * armed, 1.5f, 3, 4f, 1);
+                    DrawLightning(bottom + new Vector2(-20f, -2f), bottom + new Vector2(2f, -24f), GoldEdge * 0.6f * armed, GoldCore * armed, 1.6f, 4, 6f);
+                    DrawLightning(bottom + new Vector2(20f, -2f), bottom + new Vector2(-2f, -24f), GoldEdge * 0.6f * armed, GoldCore * armed, 1.6f, 4, 6f, 1);
+                    DrawLightning(bottom + new Vector2(-24f, -3f), bottom + new Vector2(24f, -3f), StormBlue * 0.5f * armed, GoldCore * 0.8f * armed, 1.2f, 5, 5f, 2);
                     break;
                 }
 
@@ -917,13 +1128,14 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     DrawCrescent();
                     break;
 
+                case WardenBoltMode.GroundWave:
+                    DrawGroundWave();
+                    break;
+
                 case WardenBoltMode.Rock:
                 case WardenBoltMode.ChargedRock:
-                {
-                    Vector2 corner = new Vector2(9f).RotatedBy(Projectile.rotation);
-                    DrawBeam(Projectile.Center - corner, Projectile.Center + corner, new Color(112, 96, 82), 13f);
+                    DrawRock(lightColor);
                     break;
-                }
 
                 case WardenBoltMode.Lance:
                 {
@@ -933,12 +1145,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 }
 
                 case WardenBoltMode.Shock:
-                {
-                    float radius = Projectile.ai[1];
-                    DrawLightning(Projectile.Center - new Vector2(radius, 0f), Projectile.Center + new Vector2(radius, 0f), GoldEdge * 0.5f, GoldCore, 2f, 5, 8f);
-                    DrawLightning(Projectile.Center - new Vector2(0f, radius), Projectile.Center + new Vector2(0f, radius), GoldEdge * 0.5f, GoldCore, 2f, 5, 8f, 1);
+                    DrawShock();
                     break;
-                }
 
                 case WardenBoltMode.Constellation:
                     DrawConstellation();
@@ -964,21 +1172,134 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             float fade = 1f - MathHelper.Clamp((Age - markTicks - StrikeLiveTicks) / StrikeLingerTicks, 0f, 1f);
-            DrawLightning(top, floor, GoldEdge * 0.6f * fade, GoldCore * fade, halfWidth * 0.3f, 8, halfWidth * 0.6f);
+            // Two strands wandering across most of the column, so the strike looks as wide as it hits.
+            DrawLightning(top, floor, GoldEdge * fade, GoldCore * fade, 4.5f, 9, halfWidth * 0.75f);
+            DrawLightning(top, floor, StormBlue * 0.8f * fade, GoldCore * 0.8f * fade, 2.2f, 11, halfWidth, 53);
         }
 
+        // The floor heaving: each recorded column draws its own surface tile as a loose block pushed up out of the floor, and
+        // two quarter-tile chips thrown off it. Lift follows a fast rise and slow settle, in 2px steps to stay on the pixel grid.
+        private void DrawGroundWave()
+        {
+            if (heavedColumns == null)
+            {
+                return;
+            }
+
+            float lift = waveSpeed > HeavyWaveSpeed ? HeavyColumnLift : ColumnLift;
+
+            foreach (HeavedColumn column in heavedColumns)
+            {
+                Tile floorTile = Main.tile[column.TileX, column.TileY];
+                if (!floorTile.HasTile)
+                {
+                    continue;
+                }
+
+                Texture2D tileTexture = FloorTileTexture(floorTile, column);
+                float columnAge = Age - column.BornAge;
+                Vector2 tileCorner = new Vector2(column.TileX * 16f, column.TileY * 16f);
+                Color light = Lighting.GetColor(column.TileX, column.TileY - 1);
+
+                if (columnAge < ColumnTicks)
+                {
+                    float progress = (float)Math.Pow(columnAge / ColumnTicks, 0.55f);
+                    float raise = 2f * (float)Math.Floor(Math.Sin(progress * MathHelper.Pi) * lift * 0.5f);
+
+                    // Frame (162, 54) is the stand-alone block every standard tile sheet has, edged on all four sides.
+                    int blockVariant = (column.TileX & 1) * 18;
+                    Rectangle looseBlock = new Rectangle(162 + blockVariant, 54, 16, 16);
+                    Vector2 blockPosition = tileCorner - new Vector2(0f, raise) - Main.screenPosition;
+                    Main.EntitySpriteDraw(tileTexture, blockPosition, looseBlock, light, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+                }
+
+                if (columnAge >= ChipTicks)
+                {
+                    continue;
+                }
+
+                Random random = new Random(column.TileX * 7919 + column.TileY);
+                float fade = MathHelper.Clamp((ChipTicks - columnAge) / 8f, 0f, 1f);
+
+                for (int i = 0; i < ChipsPerColumn; i++)
+                {
+                    float launchX = ((float)random.NextDouble() * 2f - 1f) * 2.2f;
+                    float launchY = -3f - (float)random.NextDouble() * 2.6f;
+                    float spin = ((float)random.NextDouble() * 2f - 1f) * 0.22f;
+                    int corner = random.Next(4);
+
+                    Vector2 travel = new Vector2(launchX * columnAge, launchY * columnAge + 0.5f * ChipGravity * columnAge * columnAge);
+                    Vector2 chipCenter = tileCorner + new Vector2(8f, -2f) + travel;
+                    chipCenter.Y = Math.Min(chipCenter.Y, tileCorner.Y - 3f);
+                    Rectangle chipSource = new Rectangle(162 + (corner & 1) * 8, 54 + (corner >> 1) * 8, 8, 8);
+                    Main.EntitySpriteDraw(tileTexture, chipCenter - Main.screenPosition, chipSource, light * fade, spin * columnAge, new Vector2(4f), 1f, SpriteEffects.None, 0);
+                }
+            }
+        }
+
+        private static Texture2D FloorTileTexture(Tile floorTile, HeavedColumn column)
+        {
+            Main.instance.LoadTiles(floorTile.TileType);
+
+            if (floorTile.TileColor == PaintID.None)
+            {
+                return TextureAssets.Tile[floorTile.TileType].Value;
+            }
+
+            Texture2D painted = Main.instance.TilePaintSystem.TryGetTileAndRequestIfNotReady(floorTile.TileType, 0, floorTile.TileColor);
+            return painted ?? TextureAssets.Tile[floorTile.TileType].Value;
+        }
+
+        private void DrawRock(Color lightColor)
+        {
+            Texture2D rubble = ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(WardenLightning)) + "_Rubble").Value;
+            int variant = Projectile.identity % RubbleVariants;
+            Rectangle cell = new Rectangle(variant * RubbleCellSize, 0, RubbleCellSize, RubbleCellSize);
+            Main.EntitySpriteDraw(rubble, Projectile.Center - Main.screenPosition, cell, lightColor, Projectile.rotation, new Vector2(RubbleCellSize * 0.5f), 1f, SpriteEffects.None, 0);
+
+            if (Mode == WardenBoltMode.ChargedRock)
+            {
+                Vector2 arm = Projectile.rotation.ToRotationVector2() * 20f;
+                DrawLightning(Projectile.Center - arm, Projectile.Center + arm, StormBlue * 0.55f, GoldCore * 0.9f, 1.4f, 4, 9f);
+            }
+        }
+
+        // Six arcs jumping from the centre to the edge of the hit disk, fading over the disk's whole life.
+        private void DrawShock()
+        {
+            const int Arms = 6;
+            float radius = Projectile.ai[1];
+            float fade = 1f - MathHelper.Clamp(Age / (Projectile.ai[2] + 6f), 0f, 1f);
+            float turn = Projectile.identity * 0.7f;
+
+            for (int i = 0; i < Arms; i++)
+            {
+                Vector2 reach = (turn + MathHelper.TwoPi * i / Arms).ToRotationVector2() * radius;
+                DrawLightning(Projectile.Center, Projectile.Center + reach, GoldEdge * 0.6f * fade, GoldCore * fade, 1.8f, 4, radius * 0.16f, i * 97);
+            }
+        }
+
+        // The ring is one closed strand of lightning. Its points wander across most of the hit band, so the picture is as wide
+        // as the damage; a second strand with its own shape fills the gaps.
         private void DrawAnnulus()
         {
-            const int Segments = 56;
+            const int Segments = 48;
             float radius = AnnulusRadius;
-            Vector2 previous = Projectile.Center + new Vector2(radius, 0f);
+            int flickerStep = (int)(Main.GameUpdateCount / 3);
 
-            for (int i = 1; i <= Segments; i++)
+            for (int strand = 0; strand < 2; strand++)
             {
-                Vector2 point = Projectile.Center + (MathHelper.TwoPi * i / Segments).ToRotationVector2() * radius;
-                DrawBeam(previous, point, GoldEdge * 0.4f, AnnulusHalfBand * 1.2f);
-                DrawBeam(previous, point, GoldCore, 3f);
-                previous = point;
+                Random random = new Random(Projectile.identity * 31 + flickerStep * 7 + strand * 131);
+                Vector2[] points = new Vector2[Segments + 1];
+
+                for (int i = 0; i < Segments; i++)
+                {
+                    float wander = ((float)random.NextDouble() * 2f - 1f) * AnnulusHalfBand * 0.7f;
+                    points[i] = Projectile.Center + (MathHelper.TwoPi * i / Segments).ToRotationVector2() * (radius + wander);
+                }
+
+                points[Segments] = points[0];
+                DrawLightningPath(points, GoldEdge * 0.6f, GoldCore, 2.2f);
             }
         }
 

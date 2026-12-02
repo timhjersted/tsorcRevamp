@@ -328,12 +328,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     UsefulFunctions.ScreenShake(NPC.Bottom, NormalSlamShake, 16, distanceFalloff: 1600f);
                 }
 
-                for (int i = 0; i < 26; i++)
-                {
-                    float offsetX = Main.rand.NextFloat(-96f, 96f);
-                    Vector2 point = new Vector2(headPoint.X + offsetX, NPC.Bottom.Y - 4f);
-                    Dust.NewDustPerfect(point, DustID.Stone, new Vector2(0f, Main.rand.NextFloat(-5f, -1f)), 0, default, 1.2f);
-                }
+                SpawnSlamDust(new Vector2(headPoint.X, NPC.Bottom.Y - 4f));
             }
 
             if (!IsServerSide)
@@ -357,17 +352,51 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
         }
 
-        // Phase one: short jumpable shockwaves. Super Smough: long lightning crawlers on every impact.
+        // Under the hammer head and under a Bound landing: 38 chunks of brick, 18 fast grit sparks, 12 billows of dust.
+        private static void SpawnSlamDust(Vector2 impact)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < 38; i++)
+            {
+                int chunkType = i % 3 == 0 ? DustID.Stone : DustID.Lihzahrd;
+                float offsetX = Main.rand.NextFloat(-70f, 70f);
+                Vector2 chunkVelocity = new Vector2(offsetX * 0.05f, -Main.rand.NextFloat(1.5f, 6.5f));
+                Dust.NewDustPerfect(impact + new Vector2(offsetX, 0f), chunkType, chunkVelocity, 20, default, Main.rand.NextFloat(1f, 1.5f));
+            }
+
+            for (int i = 0; i < 18; i++)
+            {
+                Vector2 gritVelocity = new Vector2(Main.rand.NextFloat(-8f, 8f), -Main.rand.NextFloat(2f, 8f));
+                Dust grit = Dust.NewDustPerfect(impact, DustID.GoldFlame, gritVelocity, 10, default, Main.rand.NextFloat(0.6f, 0.95f));
+                grit.noGravity = true;
+            }
+
+            for (int i = 0; i < 12; i++)
+            {
+                Vector2 hazeVelocity = new Vector2(Main.rand.NextFloat(-2.4f, 2.4f), -Main.rand.NextFloat(0.3f, 1.4f));
+                Dust haze = Dust.NewDustPerfect(impact + new Vector2(Main.rand.NextFloat(-50f, 50f), 0f), DustID.Smoke, hazeVelocity, 120, new Color(122, 92, 64), Main.rand.NextFloat(0.6f, 0.85f));
+                haze.fadeIn = Main.rand.NextFloat(1.4f, 1.7f);
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
+        }
+
+        // Phase one: the floor heaves outward, short and jumpable. Super Smough: lightning runs along a longer, higher heave.
         private void ThrowImpactWaves(float originX)
         {
             IEntitySource source = NPC.GetSource_FromThis();
             if (Empowered)
             {
+                WardenLightning.SpawnGroundWavePair(source, originX, NPC.Bottom.Y - 8f, 9f, 24, 12, 0);
                 WardenLightning.SpawnCrawlerPair(source, originX, NPC.Bottom.Y - 8f, 9f, 24, 12, CrawlerExpert);
             }
             else
             {
-                WardenLightning.SpawnCrawlerPair(source, originX, NPC.Bottom.Y - 8f, 5f, 6, 8, WaveExpert);
+                WardenLightning.SpawnGroundWavePair(source, originX, NPC.Bottom.Y - 8f, 5f, 6, 8, WaveExpert);
             }
         }
 
@@ -700,6 +729,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 }
 
                 case BoundRecover:
+                    if (MoveTicks == 1)
+                    {
+                        SpawnSlamDust(NPC.Bottom - new Vector2(0f, 4f));
+                    }
+
                     NPC.noGravity = false;
                     NPC.velocity.X *= 0.8f;
                     CustomRotation = CustomRotation.AngleLerp(-0.3f, 0.06f);
@@ -721,17 +755,19 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             bool storm = CurrentMove == WardenMove.StormBound;
             int diskDamage = BoundExpert;
 
-            WardenLightning.Spawn(source, NPC.Bottom - new Vector2(0f, 20f), Vector2.Zero, WardenBoltMode.Shock, diskDamage, BoundDiskRadius, BoundDiskLiveTicks);
+            WardenBoltMode diskMode = Empowered ? WardenBoltMode.Shock : WardenBoltMode.SlamDisk;
+            WardenLightning.Spawn(source, NPC.Bottom - new Vector2(0f, 20f), Vector2.Zero, diskMode, diskDamage, BoundDiskRadius, BoundDiskLiveTicks);
             WardenLightning.Spawn(source, NPC.Bottom, Vector2.Zero, WardenBoltMode.Burst, 0, 0f, NormalSlamShake);
 
             if (Empowered)
             {
+                WardenLightning.SpawnGroundWavePair(source, NPC.Center.X, NPC.Bottom.Y - 8f, 9f, 24, 12, 0);
                 WardenLightning.SpawnCrawlerPair(source, NPC.Center.X, NPC.Bottom.Y - 8f, 9f, 24, 12, CrawlerExpert);
             }
             else
             {
                 // The jumpable ground ring reaches 220px from the landing: 14 tiles of travel total at 5 px/t.
-                WardenLightning.SpawnCrawlerPair(source, NPC.Center.X, NPC.Bottom.Y - 8f, 5f, 14, 8, WaveExpert);
+                WardenLightning.SpawnGroundWavePair(source, NPC.Center.X, NPC.Bottom.Y - 8f, 5f, 14, 8, WaveExpert);
             }
 
             if (storm)

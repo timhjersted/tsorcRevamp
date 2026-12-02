@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.Audio;
 using Terraria.DataStructures;
+using Terraria.GameContent;
 using Terraria.GameContent.Events;
 using Terraria.GameContent.ItemDropRules;
+using Terraria.GameContent.UI.BigProgressBar;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
@@ -194,7 +197,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const int RegroupTicks = 360;
         private const float GroundRiseLimit = 64f;
         private const int CustomSafetyTicks = 900;
-        private const float ArmedSpeedShare = 0.30f;
 
         // ── Subclass contract ────────────────────────────────────────────────────
         protected abstract int PairedAuthoredLife { get; }
@@ -234,14 +236,59 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return null;
                 }
 
+                // The link must be mutual, so a reused NPC slot or a Warden paired elsewhere never counts.
                 NPC partnerNpc = Main.npc[PartnerWhoAmI];
-                if (!partnerNpc.active)
+                bool linkedBack = partnerNpc.active && partnerNpc.type != NPC.type
+                    && partnerNpc.ModNPC is WardenPuppet other && other.PartnerWhoAmI == NPC.whoAmI;
+                if (!linkedBack)
                 {
                     return null;
                 }
 
-                return partnerNpc.ModNPC as WardenPuppet;
+                return (WardenPuppet)partnerNpc.ModNPC;
             }
+        }
+
+        /// <summary>Server: links two Wardens as a pair. The first one named presses; the other flanks.</summary>
+        public static void Pair(WardenPuppet presser, WardenPuppet flanker)
+        {
+            presser.PartnerWhoAmI = flanker.NPC.whoAmI;
+            flanker.PartnerWhoAmI = presser.NPC.whoAmI;
+            presser.Role = DuoRole.Paired;
+            flanker.Role = DuoRole.Paired;
+            presser.HasPressToken = true;
+            flanker.HasPressToken = false;
+            presser.NPC.netUpdate = true;
+            flanker.NPC.netUpdate = true;
+        }
+
+        // Wardens spawned one at a time (debug mods, the rematch selector) find each other here. An empowered survivor has
+        // already had its partner and stays alone.
+        private WardenPuppet FindUnpairedWarden()
+        {
+            if (Empowered)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC candidate = Main.npc[i];
+                bool otherWarden = candidate.active && candidate.type != NPC.type && candidate.ModNPC is WardenPuppet;
+                if (!otherWarden)
+                {
+                    continue;
+                }
+
+                WardenPuppet warden = (WardenPuppet)candidate.ModNPC;
+                bool free = !warden.Empowered && !warden.CutsceneHold && warden.Role != DuoRole.Fallen && warden.Partner == null;
+                if (free)
+                {
+                    return warden;
+                }
+            }
+
+            return null;
         }
 
         protected Player TargetPlayer => Main.player[NPC.target];
@@ -250,7 +297,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         protected static MeleeComboStep WeightedStep(ComboMotion motion, int telegraph, int easeInTicks, int easeOutTicks, float decay, int pause, float damage, float reach, float stepIn = 0f)
         {
             int attackTicks = easeInTicks + easeOutTicks;
-            float armedSettleTicks = easeOutTicks * (float)Math.Log(1f / ArmedSpeedShare) / decay;
             return new MeleeComboStep
             {
                 Motion = motion,
@@ -746,10 +792,18 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             WardenPuppet partner = Partner;
-            if (Role == DuoRole.Paired && partner == null)
+            if (partner == null)
             {
-                Role = DuoRole.Alone;
-                NPC.netUpdate = true;
+                partner = FindUnpairedWarden();
+                if (partner != null)
+                {
+                    Pair(this, partner);
+                }
+                else if (Role == DuoRole.Paired)
+                {
+                    Role = DuoRole.Alone;
+                    NPC.netUpdate = true;
+                }
             }
 
             if (!NPC.HasValidTarget)
@@ -1170,9 +1224,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         // ── Death handoff ────────────────────────────────────────────────────────
         public override bool CheckDead()
         {
-            if (!IsServerSide)
+            // A fallen Warden is only waiting to be absorbed; nothing may finish it off early.
+            if (Role == DuoRole.Fallen)
             {
-                return base.CheckDead();
+                NPC.life = 1;
+                return false;
             }
 
             WardenPuppet partner = Partner;
@@ -1182,6 +1238,20 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 return base.CheckDead();
             }
 
+            // A client only predicts the strike: it keeps the body standing until the server's handoff arrives.
+            if (!IsServerSide)
+            {
+                NPC.life = 1;
+                return false;
+            }
+
+            FallToPartner(partner);
+            return false;
+        }
+
+        /// <summary>Server: this Warden falls and its partner starts absorbing it.</summary>
+        internal void FallToPartner(WardenPuppet partner)
+        {
             NPC.life = 1;
             NPC.dontTakeDamage = true;
             Role = DuoRole.Fallen;
@@ -1189,7 +1259,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             OrnsmoughDirector.BeginEmpowerment(partner, this);
             NPC.netUpdate = true;
             partner.NPC.netUpdate = true;
-            return false;
         }
 
         public override bool CheckActive()
@@ -1244,6 +1313,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             NPC.damage = 0;
             NPC.knockBackResist = 0f;
             NPC.boss = true;
+            NPC.BossBar = ModContent.GetInstance<WardenBossBar>();
             NPC.rarity = 26;
             NPC.value = 293650f;
             NPC.HitSound = SoundID.NPCHit4;
@@ -1345,27 +1415,65 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private enum Script
         {
             None,
+            GolemFight,
             Intro,
             Entrance,
             Empower,
         }
 
-        private const string IntroScene = "OrnsmoughIntro";
+        public const string IntroScene = "OrnsmoughIntro";
         private const string EntranceScene = "OrnsmoughEntrance";
         private const string EmpowerScene = "OrnsmoughEmpower";
-        private const int IntroTicks = 312;
+
+        // The real Golem fights for this long before the Wardens take over. Breaking it sooner starts the scene at once.
+        private const int GolemFightTicks = 5 * 60;
+
+        /*
+         * Intro beats, in ticks from the start of the scene:
+         *   0    camera glides onto the Golem and pushes in
+         *   45   the Golem hops toward the player (CutsceneGolem)
+         *   100  camera swings to the empty floor behind it
+         *   150  the Wardens arrive in a lightning column
+         *   175  Ornstein couches his spear; camera pulls back to hold him and the Golem
+         *   ~218 his tip reaches the Golem and it shatters (235 at the latest)
+         *   +25  Smough walks up beside him, camera settles on the pair
+         *   345  bars open, both are released
+         */
+        private const int IntroTicks = 345;
+        private const int LookBehindTick = 100;
+        private const int BurstTick = 150;
+        private const int SkewerTellTick = 175;
+        private const int ShatterLatestTick = 235;
+        private const int SettleDelayTicks = 25;
+        private const float SkewerTipReach = 170f; // half the Golem's body plus the couched spear ahead of Ornstein
         private const int EntranceTicks = 120;
         private const int EmpowerTicks = 300;
         private const int SkipCloseTicks = 20;
-        private const float GolemDistance = 24f * 16f;
-        private const float DuoPastGolem = 18f * 16f;
-        private const float EntranceDistance = 22f * 16f;
-        private const int RunwayTilesNeeded = 44;
+        private const int ZoomOutTicks = 25;
+        private const int CameraInTicks = 35;
+        private const float SceneZoom = 1.15f;
+        private const float EmpowerZoom = 1.3f;
+        private const float CameraLift = 70f;
+
+        // Staging distances in tiles. Rooms too small for the full distance shorten it down to the minimum, then swap sides.
+        private const int DuoPastGolemTiles = 18;
+        private const int EntranceTiles = 22;
+        private const int MinimumStageTiles = 10;
+        private const int WallClearanceTiles = 5;
+        private const float CastRange = 160f * 16f;
         private const int HiddenFully = 255;
         private const int FallenDimmedHidden = 102; // 60% alpha at the start of the scene
 
+        private static readonly int[] GolemParts =
+        {
+            NPCID.Golem, NPCID.GolemHead, NPCID.GolemFistLeft, NPCID.GolemFistRight, NPCID.GolemHeadFree,
+        };
+
         private static Script activeScript;
         private static int scriptTick;
+        private static int settleTick;
+        private static bool golemBroken;
+        private static bool replayIntro;
         private static int golemIndex = -1;
         private static int ornsteinIndex = -1;
         private static int smoughIndex = -1;
@@ -1374,60 +1482,55 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private static int empowerStartLife;
         private static int empowerTargetLife;
         private static Vector2 duoPoint;
-        private static float floorY;
         private static int enterSide = 1;
 
-        /// <summary>True while the duo, the cutscene Golem or one of their scenes is alive (Lihzahrd debuff exemption).</summary>
+        internal static bool IntroRunning => activeScript == Script.Intro;
+
+        /// <summary>True while the duo, the Golem or one of their scenes is alive (Lihzahrd debuff exemption). Clients never
+        /// run the scripts, so they answer from the NPCs alone.</summary>
         public static bool EncounterActive
         {
             get
             {
-                if (activeScript != Script.None)
+                if (activeScript != Script.None || WardensPresent)
                 {
                     return true;
                 }
 
-                int ornsteinType = ModContent.NPCType<Ornstein>();
-                int smoughType = ModContent.NPCType<Smough>();
-                int golemType = ModContent.NPCType<CutsceneGolem>();
-                for (int i = 0; i < Main.maxNPCs; i++)
-                {
-                    NPC npc = Main.npc[i];
-                    bool partOfEncounter = npc.active && (npc.type == ornsteinType || npc.type == smoughType || npc.type == golemType);
-                    if (partOfEncounter)
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                return NPC.AnyNPCs(NPCID.Golem) || NPC.AnyNPCs(ModContent.NPCType<CutsceneGolem>());
             }
         }
 
+        private static bool WardensPresent => NPC.AnyNPCs(ModContent.NPCType<Ornstein>()) || NPC.AnyNPCs(ModContent.NPCType<Smough>());
+
         public override void Load()
         {
-            On_NPC.SpawnOnPlayer += SwapGolemSummon;
+            On_NPC.SpawnOnPlayer += InterceptGolemSummon;
         }
 
         public override void Unload()
         {
-            On_NPC.SpawnOnPlayer -= SwapGolemSummon;
+            On_NPC.SpawnOnPlayer -= InterceptGolemSummon;
         }
 
         public override void OnWorldLoad()
         {
             ResetScript();
+            replayIntro = false;
         }
 
         public override void OnWorldUnload()
         {
             ResetScript();
+            replayIntro = false;
         }
 
         private static void ResetScript()
         {
             activeScript = Script.None;
             scriptTick = 0;
+            settleTick = 0;
+            golemBroken = false;
             golemIndex = -1;
             ornsteinIndex = -1;
             smoughIndex = -1;
@@ -1435,11 +1538,13 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             fallenIndex = -1;
         }
 
-        // Altar (SP and message 61), Essence of Terraria and the rematch selector all arrive here.
-        private static void SwapGolemSummon(On_NPC.orig_SpawnOnPlayer orig, int playerIndex, int npcType)
+        // ── Triggers ─────────────────────────────────────────────────────────────
+        // The altar (SP and message 61) and Essence of Terraria arrive here. Once the full scene has been watched the Golem
+        // is skipped before it can spawn or announce itself; otherwise the real one spawns and WatchForGolem takes over.
+        private static void InterceptGolemSummon(On_NPC.orig_SpawnOnPlayer orig, int playerIndex, int npcType)
         {
-            bool swap = npcType == NPCID.Golem && Main.netMode != NetmodeID.MultiplayerClient;
-            if (!swap)
+            bool golemSummon = npcType == NPCID.Golem && Main.netMode != NetmodeID.MultiplayerClient;
+            if (!golemSummon)
             {
                 orig(playerIndex, npcType);
                 return;
@@ -1451,35 +1556,156 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             Player player = Main.player[playerIndex];
-            enterSide = ChooseEntrySide(player);
-
-            if (tsorcRevampWorld.OrnsmoughIntroSeen)
+            if (CutsceneSystem.HasSeen(IntroScene) && !replayIntro)
             {
                 BeginEntrance(player);
+                return;
             }
-            else
+
+            orig(playerIndex, npcType);
+
+            // Vanilla refuses to spawn it without an altar in reach; summons from elsewhere drop it in above the player.
+            if (!NPC.AnyNPCs(NPCID.Golem))
             {
-                tsorcRevampWorld.OrnsmoughIntroSeen = true;
-                BeginIntro(player);
+                SpawnGolemAbove(player);
             }
         }
 
-        // The Wardens come from the right whenever the room allows it; a wall close on that side flips the staging.
-        private static int ChooseEntrySide(Player player)
+        private static void SpawnGolemAbove(Player player)
         {
-            int startTileX = (int)(player.Center.X / 16f);
-            int tileY = (int)(player.Center.Y / 16f);
+            IEntitySource source = new EntitySource_BossSpawn(player);
+            int spawnX = (int)player.Center.X + player.direction * 12 * 16;
+            NPC.NewNPC(source, spawnX, (int)player.Bottom.Y - 10 * 16, NPCID.Golem, 0, 0f, 0f, 0f, 0f, player.whoAmI);
+        }
 
-            for (int offset = 1; offset <= RunwayTilesNeeded; offset++)
+        // Every other way of spawning a Golem (rematch selector, debug mods, commands) creates the NPC directly, so the
+        // encounter watches for the NPC itself instead of for a summon.
+        private static void WatchForGolem()
+        {
+            int found = NPC.FindFirstNPC(NPCID.Golem);
+            if (found < 0)
             {
-                int tileX = Utils.Clamp(startTileX + offset, 1, Main.maxTilesX - 2);
-                if (WorldGen.SolidTile(tileX, tileY))
+                return;
+            }
+
+            if (WardensPresent)
+            {
+                RemoveGolem();
+                return;
+            }
+
+            if (CutsceneSystem.HasSeen(IntroScene) && !replayIntro)
+            {
+                Player nearest = NearestPlayer(Main.npc[found].Center);
+                RemoveGolem();
+                BeginEntrance(nearest);
+                return;
+            }
+
+            activeScript = Script.GolemFight;
+            scriptTick = 0;
+            golemBroken = false;
+            golemIndex = found;
+        }
+
+        /// <summary>OrnsmoughGolemGuard: the head or body was about to die, so the Wardens arrive early.</summary>
+        internal static void ReportGolemBroken()
+        {
+            golemBroken = true;
+        }
+
+        private static void TickGolemFight()
+        {
+            bool golemAlive = golemIndex >= 0 && Main.npc[golemIndex].active && Main.npc[golemIndex].type == NPCID.Golem;
+            if (!golemAlive)
+            {
+                // It left on its own (everyone died or ran): nothing was watched, so the next Golem starts over.
+                ResetScript();
+                return;
+            }
+
+            NPC golem = Main.npc[golemIndex];
+            Player nearest = NearestPlayer(golem.Center);
+            if (!nearest.active || nearest.dead || nearest.Distance(golem.Center) > CastRange)
+            {
+                return;
+            }
+
+            if (golemBroken || scriptTick >= GolemFightTicks)
+            {
+                BeginIntro(golem, nearest);
+            }
+        }
+
+        /// <summary>Removes an actor without a kill: no loot, no OnKill, no flags. Marked as handled for the vanish log.</summary>
+        private static void RemoveSilently(NPC npc)
+        {
+            npc.GetGlobalNPC<BossVanishTracker>().KilledNormally = true;
+            npc.active = false;
+            npc.life = 0;
+
+            if (Main.netMode == NetmodeID.Server)
+            {
+                NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, npc.whoAmI);
+            }
+        }
+
+        private static void RemoveGolem()
+        {
+            int propType = ModContent.NPCType<CutsceneGolem>();
+
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC npc = Main.npc[i];
+                bool golemPiece = npc.active && (npc.type == propType || Array.IndexOf(GolemParts, npc.type) >= 0);
+                if (golemPiece)
                 {
-                    return -1;
+                    RemoveSilently(npc);
+                }
+            }
+        }
+
+        // ── Staging ──────────────────────────────────────────────────────────────
+        // Open floor-level tiles from a point toward one side, stopping at a wall the 3-tile-tall Wardens could not pass.
+        private static int OpenTilesToward(Vector2 floorPoint, int side, int maxTiles)
+        {
+            int startTileX = (int)(floorPoint.X / 16f);
+            int floorTileY = (int)(floorPoint.Y / 16f);
+
+            for (int offset = 1; offset <= maxTiles; offset++)
+            {
+                int tileX = Utils.Clamp(startTileX + side * offset, 1, Main.maxTilesX - 2);
+                bool blocked = WorldGen.SolidTile(tileX, floorTileY - 2) || WorldGen.SolidTile(tileX, floorTileY - 3);
+                if (blocked)
+                {
+                    return offset - 1;
                 }
             }
 
-            return 1;
+            return maxTiles;
+        }
+
+        // Puts the Wardens wantedTiles from the anchor on the preferred side, shortened for a near wall, or on the other
+        // side when there is less than MinimumStageTiles of room. Sets enterSide and duoPoint.
+        private static void StageDuo(Vector2 anchorFloor, int preferredSide, int wantedTiles)
+        {
+            int probeTiles = wantedTiles + WallClearanceTiles;
+            enterSide = preferredSide;
+            int stageTiles = OpenTilesToward(anchorFloor, enterSide, probeTiles) - WallClearanceTiles;
+
+            if (stageTiles < MinimumStageTiles)
+            {
+                int otherTiles = OpenTilesToward(anchorFloor, -preferredSide, probeTiles) - WallClearanceTiles;
+                if (otherTiles > stageTiles)
+                {
+                    enterSide = -preferredSide;
+                    stageTiles = otherTiles;
+                }
+            }
+
+            stageTiles = Math.Max(2, stageTiles);
+            float duoX = anchorFloor.X + enterSide * stageTiles * 16f;
+            duoPoint = new Vector2(duoX, FindFloorBelow(duoX, anchorFloor.Y - 32f));
         }
 
         private static float FindFloorBelow(float worldX, float startY)
@@ -1500,33 +1726,19 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return (tileY + 1) * 16f;
         }
 
-        private static void BeginIntro(Player player)
-        {
-            float golemX = player.Center.X + enterSide * GolemDistance;
-            floorY = FindFloorBelow(golemX, player.Bottom.Y);
-            float duoX = golemX + enterSide * DuoPastGolem;
-            duoPoint = new Vector2(duoX, FindFloorBelow(duoX, floorY - 32f));
-
-            IEntitySource source = new EntitySource_BossSpawn(player);
-            golemIndex = NPC.NewNPC(source, (int)golemX, (int)floorY, ModContent.NPCType<CutsceneGolem>(), 0, 0f, 0f, 0f, 0f, player.whoAmI);
-
-            activeScript = Script.Intro;
-            scriptTick = 0;
-
-            Vector2 cameraPoint = (player.Center + new Vector2(golemX, floorY - 70f)) * 0.5f;
-            CutsceneSystem.Start(IntroScene, IntroTicks, CutsceneFocus.AtPoint(cameraPoint), -1, EveryoneCast(player.whoAmI));
-        }
-
-        // Holds every player, as a scene without a cast does, but gives the summoner the Skip button.
-        private static CutsceneCast EveryoneCast(int leadPlayer)
+        // Holds the players at the fight and gives the nearest one the Skip button. Anyone elsewhere in the world plays on.
+        private static CutsceneCast NearbyCast(int leadPlayer, Vector2 stageCenter)
         {
             CutsceneCast cast = new CutsceneCast();
             cast.LeadPlayer = leadPlayer;
             cast.AllowSkip = true;
+            cast.CameraInTicks = CameraInTicks;
 
             for (int i = 0; i < Main.maxPlayers; i++)
             {
-                if (Main.player[i].active)
+                Player player = Main.player[i];
+                bool atTheFight = player.active && (i == leadPlayer || player.Distance(stageCenter) <= CastRange);
+                if (atTheFight)
                 {
                     cast.Players.Add(i);
                 }
@@ -1535,43 +1747,56 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return cast;
         }
 
-        /// <summary>Skip runs the scene to its end: Wardens spawned, the Golem gone, both released into the fight.</summary>
-        private static void SkipOpening()
+        // ── Opening scenes ───────────────────────────────────────────────────────
+        private static void BeginIntro(NPC golem, Player lead)
         {
-            CutsceneSystem.SetSkipAllowed(false);
+            Vector2 golemBottom = golem.Bottom;
+            Vector2 golemVelocity = golem.velocity;
+            RemoveGolem();
 
-            if (WardenAt(ornsteinIndex) == null || WardenAt(smoughIndex) == null)
+            // The stand-in takes over on the same spot, mid-jump included, and falls the rest of the way.
+            IEntitySource source = new EntitySource_BossSpawn(lead);
+            golemIndex = NPC.NewNPC(source, (int)golemBottom.X, (int)golemBottom.Y, ModContent.NPCType<CutsceneGolem>(), 0, 0f, 0f, 0f, 0f, lead.whoAmI);
+            NPC standIn = Main.npc[golemIndex];
+            standIn.velocity = new Vector2(0f, Math.Max(0f, golemVelocity.Y));
+            standIn.netUpdate = true;
+
+            Vector2 golemFloor = new Vector2(golemBottom.X, FindFloorBelow(golemBottom.X, golemBottom.Y - 24f));
+            int sideBehindGolem = Math.Sign(golemBottom.X - lead.Center.X);
+            if (sideBehindGolem == 0)
             {
-                SpawnWardens(NearestPlayer(duoPoint));
+                sideBehindGolem = 1;
             }
 
-            bool golemAlive = golemIndex >= 0 && Main.npc[golemIndex].active && Main.npc[golemIndex].type == ModContent.NPCType<CutsceneGolem>();
-            if (golemAlive)
-            {
-                NPC golem = Main.npc[golemIndex];
-                golem.active = false;
-                golem.life = 0;
-                if (Main.netMode == NetmodeID.Server)
-                {
-                    NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, golem.whoAmI);
-                }
-            }
+            StageDuo(golemFloor, sideBehindGolem, DuoPastGolemTiles);
 
-            FinishOpening();
-            CutsceneSystem.FinishIn(SkipCloseTicks);
+            activeScript = Script.Intro;
+            scriptTick = 0;
+            settleTick = 0;
+
+            CutsceneSystem.Start(IntroScene, IntroTicks, CutsceneFocus.OnNpc(golemIndex), -1, NearbyCast(lead.whoAmI, golemBottom));
+            CutsceneSystem.SetZoom(SceneZoom, 60);
         }
 
-        private static void BeginEntrance(Player player)
+        private static void BeginEntrance(Player lead)
         {
-            float duoX = player.Center.X + enterSide * EntranceDistance;
-            duoPoint = new Vector2(duoX, FindFloorBelow(duoX, player.Bottom.Y));
+            Vector2 leadFloor = new Vector2(lead.Center.X, FindFloorBelow(lead.Center.X, lead.Bottom.Y - 8f));
+            int probeTiles = EntranceTiles + WallClearanceTiles;
+            int preferredSide = 1;
+            if (OpenTilesToward(leadFloor, -1, probeTiles) > OpenTilesToward(leadFloor, 1, probeTiles))
+            {
+                preferredSide = -1;
+            }
+
+            StageDuo(leadFloor, preferredSide, EntranceTiles);
 
             activeScript = Script.Entrance;
             scriptTick = 0;
 
-            Vector2 cameraPoint = (player.Center + duoPoint) * 0.5f;
-            CutsceneSystem.Start(EntranceScene, EntranceTicks, CutsceneFocus.AtPoint(cameraPoint), -1, EveryoneCast(player.whoAmI));
-            SpawnWardens(player);
+            CutsceneFocus focus = CutsceneFocus.AtPoint(duoPoint - new Vector2(0f, CameraLift));
+            CutsceneSystem.Start(EntranceScene, EntranceTicks, focus, -1, NearbyCast(lead.whoAmI, duoPoint));
+            CutsceneSystem.SetZoom(SceneZoom, 50);
+            SpawnWardens(lead);
         }
 
         private static void SpawnWardens(Player player)
@@ -1585,19 +1810,15 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             WardenPuppet ornstein = (WardenPuppet)Main.npc[ornsteinIndex].ModNPC;
             WardenPuppet smough = (WardenPuppet)Main.npc[smoughIndex].ModNPC;
-            ornstein.PartnerWhoAmI = smoughIndex;
-            smough.PartnerWhoAmI = ornsteinIndex;
-            smough.HasPressToken = true;
+            WardenPuppet.Pair(smough, ornstein);
 
             foreach (WardenPuppet warden in new[] { ornstein, smough })
             {
                 warden.CutsceneHold = true;
                 warden.ScriptFaceX = player.Center.X;
+                warden.StartsHidden = true;
                 warden.NPC.netUpdate = true;
             }
-
-            ornstein.StartsHidden = true;
-            smough.StartsHidden = true;
         }
 
         public static void BeginEmpowerment(WardenPuppet survivor, WardenPuppet fallen)
@@ -1628,13 +1849,22 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             fallen.ScriptHiddenTarget = FallenDimmedHidden;
 
             int viewer = Player.FindClosest(survivor.NPC.position, survivor.NPC.width, survivor.NPC.height);
-            CutsceneSystem.Start(EmpowerScene, EmpowerTicks, CutsceneFocus.BetweenNpcs(survivorIndex, fallenIndex), survivorIndex, EveryoneCast(viewer));
+            CutsceneCast cast = NearbyCast(viewer, survivor.NPC.Center);
+            cast.ShowBossBars = true;
+            CutsceneSystem.Start(EmpowerScene, EmpowerTicks, CutsceneFocus.BetweenNpcs(survivorIndex, fallenIndex), survivorIndex, cast);
         }
 
+        // ── Per-tick scripts (server / single player) ────────────────────────────
         public override void PostUpdateNPCs()
         {
-            if (Main.netMode == NetmodeID.MultiplayerClient || activeScript == Script.None)
+            if (Main.netMode == NetmodeID.MultiplayerClient)
             {
+                return;
+            }
+
+            if (activeScript == Script.None)
+            {
+                WatchForGolem();
                 return;
             }
 
@@ -1649,6 +1879,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             switch (activeScript)
             {
+                case Script.GolemFight:
+                    TickGolemFight();
+                    break;
                 case Script.Intro:
                     TickIntro();
                     break;
@@ -1677,17 +1910,19 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return Main.player[index];
         }
 
-        private void TickIntro()
+        private static void TickIntro()
         {
-            const int BurstTick = 150;
-            const int SkewerTellTick = 175;
-            const int ShatterTick = 215;
-            const int SettleTick = 240;
-
             NPC golem = null;
             if (golemIndex >= 0 && Main.npc[golemIndex].active && Main.npc[golemIndex].type == ModContent.NPCType<CutsceneGolem>())
             {
                 golem = Main.npc[golemIndex];
+            }
+
+            Vector2 cameraLift = new Vector2(0f, CameraLift);
+
+            if (scriptTick == LookBehindTick)
+            {
+                CutsceneSystem.SetFocus(CutsceneFocus.AtPoint(duoPoint - cameraLift), 35);
             }
 
             if (scriptTick == BurstTick)
@@ -1701,21 +1936,23 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (scriptTick == SkewerTellTick && ornstein != null && golem != null)
             {
                 ornstein.StartScriptedSkewer(golem.Center);
+                Vector2 lanePoint = (duoPoint + new Vector2(golem.Center.X, duoPoint.Y)) * 0.5f;
+                CutsceneSystem.SetFocus(CutsceneFocus.AtPoint(lanePoint - cameraLift), 25);
+                CutsceneSystem.SetZoom(1f, 25);
             }
 
-            if (scriptTick == ShatterTick && golem != null)
+            if (golem != null && ornstein != null && scriptTick > SkewerTellTick)
             {
-                float direction = -enterSide;
-                WardenLightning.Spawn(golem.GetSource_FromAI(), golem.Center, Vector2.Zero, WardenBoltMode.GolemShatter, 0, direction);
-                golem.active = false;
-                golem.life = 0;
-                if (Main.netMode == NetmodeID.Server)
+                bool tipArrived = Math.Abs(ornstein.NPC.Center.X - golem.Center.X) <= SkewerTipReach;
+                if (tipArrived || scriptTick >= ShatterLatestTick)
                 {
-                    NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, golem.whoAmI);
+                    WardenLightning.Spawn(golem.GetSource_FromAI(), golem.Center, Vector2.Zero, WardenBoltMode.GolemShatter, 0, -enterSide);
+                    RemoveSilently(golem);
+                    settleTick = scriptTick + SettleDelayTicks;
                 }
             }
 
-            if (scriptTick == SettleTick && ornstein != null && smough != null)
+            if (settleTick > 0 && scriptTick == settleTick && ornstein != null && smough != null)
             {
                 Player viewer = NearestPlayer(ornstein.NPC.Center);
                 smough.ScriptWalkX = ornstein.NPC.Center.X + enterSide * 56f;
@@ -1723,16 +1960,30 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 ornstein.ScriptFaceX = viewer.Center.X;
                 smough.NPC.netUpdate = true;
                 ornstein.NPC.netUpdate = true;
+                CutsceneSystem.SetFocus(CutsceneFocus.BetweenNpcs(ornsteinIndex, smoughIndex), 30);
+                CutsceneSystem.SetZoom(SceneZoom, 30);
+            }
+
+            if (scriptTick == IntroTicks - ZoomOutTicks)
+            {
+                CutsceneSystem.SetZoom(1f, ZoomOutTicks);
             }
 
             if (scriptTick >= IntroTicks)
             {
+                CutsceneSystem.MarkSeen(IntroScene);
+                replayIntro = false;
                 FinishOpening();
             }
         }
 
-        private void TickEntrance()
+        private static void TickEntrance()
         {
+            if (scriptTick == EntranceTicks - ZoomOutTicks)
+            {
+                CutsceneSystem.SetZoom(1f, ZoomOutTicks);
+            }
+
             if (scriptTick >= EntranceTicks)
             {
                 FinishOpening();
@@ -1746,7 +1997,30 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             ResetScript();
         }
 
-        private void TickEmpower()
+        /// <summary>Skip runs the scene to its end: Wardens spawned, the Golem gone, both released into the fight.</summary>
+        private static void SkipOpening()
+        {
+            CutsceneSystem.SetSkipAllowed(false);
+
+            if (WardenAt(ornsteinIndex) == null || WardenAt(smoughIndex) == null)
+            {
+                SpawnWardens(NearestPlayer(duoPoint));
+            }
+
+            RemoveGolem();
+
+            if (activeScript == Script.Intro)
+            {
+                CutsceneSystem.MarkSeen(IntroScene);
+                replayIntro = false;
+            }
+
+            FinishOpening();
+            CutsceneSystem.SetZoom(1f, SkipCloseTicks);
+            CutsceneSystem.FinishIn(SkipCloseTicks);
+        }
+
+        private static void TickEmpower()
         {
             const int RaiseTick = 60;
             const int AbsorbTick = 180;
@@ -1778,10 +2052,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     survivor.ScriptGrow = false;
                 }
 
-                survivor.Role = DuoRole.Alone;
-                survivor.PartnerWhoAmI = -1;
-                survivor.ReleaseFromCutscene();
-                ResetScript();
+                FinishEmpowerment(survivor);
+                CutsceneSystem.SetZoom(1f, SkipCloseTicks);
                 CutsceneSystem.FinishIn(SkipCloseTicks);
                 return;
             }
@@ -1796,6 +2068,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     fallen.ScriptHiddenTarget = HiddenFully;
                     fallen.NPC.netUpdate = true;
                 }
+
+                CutsceneSystem.SetFocus(CutsceneFocus.OnNpc(survivorIndex), 45);
+                CutsceneSystem.SetZoom(EmpowerZoom, AbsorbTick - RaiseTick);
             }
 
             if (scriptTick >= RaiseTick && scriptTick < AbsorbTick && (scriptTick - RaiseTick) % 30 == 0)
@@ -1825,13 +2100,23 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 survivor.ScriptGrow = false;
             }
 
+            if (scriptTick == EmpowerTicks - ZoomOutTicks)
+            {
+                CutsceneSystem.SetZoom(1f, ZoomOutTicks);
+            }
+
             if (scriptTick >= EmpowerTicks)
             {
-                survivor.Role = DuoRole.Alone;
-                survivor.PartnerWhoAmI = -1;
-                survivor.ReleaseFromCutscene();
-                ResetScript();
+                FinishEmpowerment(survivor);
             }
+        }
+
+        private static void FinishEmpowerment(WardenPuppet survivor)
+        {
+            survivor.Role = DuoRole.Alone;
+            survivor.PartnerWhoAmI = -1;
+            survivor.ReleaseFromCutscene();
+            ResetScript();
         }
 
         private static void PlayChime(Vector2 position, float pitch)
@@ -1858,14 +2143,169 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 return;
             }
 
-            NPC fallenNpc = fallen.NPC;
-            WardenLightning.Spawn(fallenNpc.GetSource_FromAI(), fallenNpc.Center, Vector2.Zero, WardenBoltMode.Burst, 0, 0f, 10f);
-            fallenNpc.active = false;
-            fallenNpc.life = 0;
-            if (Main.netMode == NetmodeID.Server)
+            WardenLightning.Spawn(fallen.NPC.GetSource_FromAI(), fallen.NPC.Center, Vector2.Zero, WardenBoltMode.Burst, 0, 0f, 10f);
+            RemoveSilently(fallen.NPC);
+        }
+
+        // ── Debug command entry points ───────────────────────────────────────────
+        /// <summary>Clears the stage, then runs one part of the encounter around the caller. Returns what it did.</summary>
+        internal static string RunTest(Player caller, string part)
+        {
+            for (int i = 0; i < Main.maxNPCs; i++)
             {
-                NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, fallenNpc.whoAmI);
+                NPC npc = Main.npc[i];
+                if (npc.active && npc.ModNPC is WardenPuppet)
+                {
+                    RemoveSilently(npc);
+                }
             }
+
+            RemoveGolem();
+            ResetScript();
+
+            switch (part)
+            {
+                case "intro":
+                    replayIntro = true;
+                    SpawnGolemAbove(caller);
+                    return "Golem spawned: five seconds of fighting, then the full scene.";
+
+                case "entrance":
+                    BeginEntrance(caller);
+                    return "Playing the short entrance.";
+            }
+
+            // The rest start from a live pair, with no opening scene.
+            Vector2 callerFloor = new Vector2(caller.Center.X, FindFloorBelow(caller.Center.X, caller.Bottom.Y - 8f));
+            StageDuo(callerFloor, caller.direction, EntranceTiles);
+            SpawnWardens(caller);
+            WardenPuppet ornstein = WardenAt(ornsteinIndex);
+            WardenPuppet smough = WardenAt(smoughIndex);
+            ornstein.ReleaseFromCutscene();
+            smough.ReleaseFromCutscene();
+
+            if (part == "ornstein")
+            {
+                smough.FallToPartner(ornstein);
+                return "Smough fell: Ornstein absorbs him.";
+            }
+
+            if (part == "smough")
+            {
+                ornstein.FallToPartner(smough);
+                return "Ornstein fell: Smough absorbs him.";
+            }
+
+            ResetScript();
+            return "Both Wardens spawned and released.";
+        }
+    }
+
+    /// <summary>The real Golem in this encounter can't be killed, so it never pays loot or sets its flag: the killing blow on
+    /// its body or head brings the Wardens in early instead. Runs on clients too, where strikes are predicted.</summary>
+    public class OrnsmoughGolemGuard : GlobalNPC
+    {
+        public override bool AppliesToEntity(NPC entity, bool lateInstantiation)
+        {
+            return entity.type == NPCID.Golem || entity.type == NPCID.GolemHead
+                || entity.type == NPCID.GolemFistLeft || entity.type == NPCID.GolemFistRight;
+        }
+
+        public override bool CheckDead(NPC npc)
+        {
+            npc.life = 1;
+            npc.dontTakeDamage = true;
+
+            bool coreBroken = npc.type == NPCID.Golem || npc.type == NPCID.GolemHead;
+            if (coreBroken && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                OrnsmoughDirector.ReportGolemBroken();
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>One boss bar slot drawing both Wardens, stacked. Vanilla only ever tracks a single bar, so whichever Warden it
+    /// picks draws the pair: Smough in the usual place, Ornstein above him. A fallen Warden's bar drops out.</summary>
+    public class WardenBossBar : ModBossBar
+    {
+        private const float StackSpacing = 48f;
+
+        public override bool? ModifyInfo(ref BigProgressBarInfo info, ref float life, ref float lifeMax, ref float shield, ref float shieldMax)
+        {
+            NPC tracked = Main.npc[info.npcIndexToAimAt];
+            bool trackable = tracked.active && tracked.ModNPC is WardenPuppet warden && warden.Role != DuoRole.Fallen;
+            if (!trackable)
+            {
+                return false;
+            }
+
+            life = tracked.life;
+            lifeMax = tracked.lifeMax;
+            return true;
+        }
+
+        public override bool PreDraw(SpriteBatch spriteBatch, NPC npc, ref BossBarDrawParams drawParams)
+        {
+            int[] drawOrder = { ModContent.NPCType<Smough>(), ModContent.NPCType<Ornstein>() };
+            Vector2 barCenter = drawParams.BarCenter;
+
+            foreach (int wardenType in drawOrder)
+            {
+                int wardenIndex = NPC.FindFirstNPC(wardenType);
+                if (wardenIndex < 0)
+                {
+                    continue;
+                }
+
+                NPC wardenNpc = Main.npc[wardenIndex];
+                WardenPuppet warden = (WardenPuppet)wardenNpc.ModNPC;
+                int headSlot = wardenNpc.GetBossHeadTextureIndex();
+                if (warden.Role == DuoRole.Fallen || headSlot < 0)
+                {
+                    continue;
+                }
+
+                Texture2D icon = TextureAssets.NpcHeadBoss[headSlot].Value;
+                BossBarDrawParams wardenBar = drawParams;
+                wardenBar.BarCenter = barCenter;
+                wardenBar.IconTexture = icon;
+                wardenBar.IconFrame = icon.Frame();
+                wardenBar.Life = wardenNpc.life;
+                wardenBar.LifeMax = wardenNpc.lifeMax;
+                BossBarLoader.DrawFancyBar_TML(spriteBatch, wardenBar);
+                barCenter.Y -= StackSpacing;
+            }
+
+            return false;
+        }
+    }
+
+    public class OrnsmoughCommand : ModCommand
+    {
+        private static readonly string[] Parts = { "intro", "entrance", "fight", "ornstein", "smough" };
+
+        public override CommandType Type => CommandType.World;
+        public override string Command => "ornsmough";
+        public override string Usage => "/ornsmough intro|entrance|fight|ornstein|smough";
+        public override string Description => "Debug: plays part of the Ornstein and Smough fight where you stand. The last two empower that boss.";
+
+        public override void Action(CommandCaller caller, string input, string[] args)
+        {
+            if (args.Length != 1 || Array.IndexOf(Parts, args[0].ToLowerInvariant()) < 0)
+            {
+                caller.Reply(Usage, Color.OrangeRed);
+                return;
+            }
+
+            if (CutsceneSystem.IsActive)
+            {
+                caller.Reply("A cutscene is already playing.", Color.OrangeRed);
+                return;
+            }
+
+            caller.Reply(OrnsmoughDirector.RunTest(caller.Player, args[0].ToLowerInvariant()), Color.Gold);
         }
     }
 }

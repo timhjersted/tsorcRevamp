@@ -488,7 +488,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         /*
          * Dragon Rush: the long-range couched charge. Spear level and tip forward the whole way, like the Skewer.
-         * Tell 46t (aim tracks to t38, gold aim line the full distance, tip charge, thunder at t1).
+         * Tell 46t (aim tracks to t38, couched pose, tip charge, thunder at t1).
          * Dash: 6t squared ramp to 26 px/t (28 as Giant), overshoots 220px past the locked point, 110px slide-out,
          *   live the whole dash. 90 tiles + 220px = 1660px needs ~67t at 26 px/t, so the 84t cap only stops a blocked dash.
          * Counter: roll through it (the spear passes in ~3t at that speed) or jump it. Recovery 64t, the longest punish he has.
@@ -627,11 +627,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
                     CustomRotation = CustomRotation.AngleLerp(couchRotation, 0.25f);
                     SpawnTipCharge(MoveTicks / (float)tellTicks);
-                    if (MoveTicks >= 10 && MoveTicks <= lockTick)
-                    {
-                        SpawnAimLine(NPC.Center, MovePoint);
-                    }
-
                     if (server && MoveTicks >= tellTicks && !HoldCustomTellForLock() && CurrentMove != WardenMove.LockCancel)
                     {
                         int damage = SkewerExpert;
@@ -709,6 +704,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             {
                 _dashRemaining = Math.Abs(MovePoint.X - NPC.Center.X) + overshoot;
                 SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.65f, Pitch = 0.2f }, NPC.Center);
+                SpawnTipRelease();
             }
 
             // Squared ramp out of the tell, full speed, then a linear slide over the last 110px.
@@ -756,6 +752,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             NPC.gfxOffY = gfxOffset;
         }
 
+        // The charge at the spear tip, which is every lightning move's tell: two sparks a tick drawn in, plus one to three hot
+        // glints on the tip itself as it fills. The gathering ring tightens from 48px to 14px, so release is readable.
         private void SpawnTipCharge(float progress)
         {
             if (Main.dedServ)
@@ -764,30 +762,45 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             Vector2 tip = WeaponPoint(SpearReach);
-            float ringRadius = MathHelper.Lerp(44f, 14f, MathHelper.Clamp(progress, 0f, 1f));
-            Vector2 from = tip + Main.rand.NextVector2CircularEdge(ringRadius, ringRadius);
-            Dust spark = Dust.NewDustPerfect(from, DustID.Electric, (tip - from) * 0.14f, 70, default, 0.9f);
-            spark.noGravity = true;
-            Lighting.AddLight(tip, 0.5f, 0.45f, 0.2f);
+            float charge = MathHelper.Clamp(progress, 0f, 1f);
+            float ringRadius = MathHelper.Lerp(48f, 14f, charge);
+
+            for (int i = 0; i < 2; i++)
+            {
+                int sparkType = i == 0 ? DustID.Electric : DustID.GoldFlame;
+                Vector2 from = tip + Main.rand.NextVector2CircularEdge(ringRadius, ringRadius);
+                Dust spark = Dust.NewDustPerfect(from, sparkType, (tip - from) * 0.14f, 35, default, Main.rand.NextFloat(0.95f, 1.3f));
+                spark.noGravity = true;
+            }
+
+            int glintCount = 1 + (int)(charge * 2f);
+            for (int i = 0; i < glintCount; i++)
+            {
+                Dust glint = Dust.NewDustPerfect(tip + Main.rand.NextVector2Circular(5f, 5f), DustID.AncientLight, Main.rand.NextVector2Circular(1.2f, 1.2f), 0, default, Main.rand.NextFloat(0.55f, 0.9f));
+                glint.noGravity = true;
+            }
+
+            Lighting.AddLight(tip, 0.5f + 0.4f * charge, 0.45f + 0.35f * charge, 0.2f);
         }
 
-        private void SpawnAimLine(Vector2 from, Vector2 to)
+        // The charge letting go, on the tick a dash, dive or throw starts: 16 sparks thrown out from the tip.
+        private void SpawnTipRelease()
         {
-            if (Main.dedServ || MoveTicks % 4 != 0)
+            if (Main.dedServ)
             {
                 return;
             }
 
-            // One mote per ~48px, never fewer than 8, so a 90-tile rush line reads as solidly as a short one.
-            int motes = Math.Max(8, (int)(Vector2.Distance(from, to) / 48f));
-            for (int i = 1; i <= motes; i++)
+            Vector2 tip = WeaponPoint(SpearReach);
+            for (int i = 0; i < 16; i++)
             {
-                Vector2 point = Vector2.Lerp(from, to, i / (float)motes);
-                Dust line = Dust.NewDustPerfect(point, DustID.GoldFlame, Vector2.Zero, 100, Color.White, 0.8f);
-                line.noGravity = true;
+                int sparkType = i % 3 == 0 ? DustID.AncientLight : DustID.Electric;
+                Dust spark = Dust.NewDustPerfect(tip, sparkType, Main.rand.NextVector2Unit() * Main.rand.NextFloat(3f, 7.5f), 15, default, Main.rand.NextFloat(0.7f, 1.2f));
+                spark.noGravity = true;
             }
         }
 
+        // At 22 to 28 px/t: four body motes a tick spread along the step (about 6px apart), one tip spark and a puff of haze.
         private void SpawnDashTrail()
         {
             if (Main.dedServ)
@@ -796,10 +809,26 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
 
             Lighting.AddLight(NPC.Center, 0.8f, 0.7f, 0.3f);
-            Dust trail = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.GoldFlame, -NPC.velocity.X * 0.3f, 0f, 100, default, 1.3f);
-            trail.noGravity = true;
-            Dust streak = Dust.NewDustPerfect(WeaponPoint(SpearReach), DustID.Electric, -NPC.velocity * 0.15f, 60, default, 0.9f);
+
+            for (int i = 0; i < 4; i++)
+            {
+                int bodyType = i % 2 == 0 ? DustID.GoldFlame : DustID.Electric;
+                Vector2 stepBack = NPC.velocity * ((i + Main.rand.NextFloat()) / 4f);
+                Vector2 bodyPoint = NPC.Center - stepBack + Main.rand.NextVector2Circular(12f, 22f);
+                Dust trail = Dust.NewDustPerfect(bodyPoint, bodyType, -NPC.velocity * 0.12f, 45, default, Main.rand.NextFloat(1f, 1.4f));
+                trail.noGravity = true;
+            }
+
+            Dust streak = Dust.NewDustPerfect(WeaponPoint(SpearReach), DustID.AncientLight, -NPC.velocity * 0.15f, 0, default, Main.rand.NextFloat(0.75f, 1.05f));
             streak.noGravity = true;
+
+            if (MoveTicks % 2 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(10f, 16f), DustID.Smoke, -NPC.velocity * 0.05f, 140, new Color(150, 120, 70), Main.rand.NextFloat(0.6f, 0.8f));
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
         }
 
         // ── Leaping Plunge ───────────────────────────────────────────────────────
@@ -841,35 +870,91 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
          *     start in the last 10t. Strike 40t (Snap ease), live the whole sweep. Recovery 26t: 8t held, then the spear
          *     turns back over the top (the short way, ~131 deg) to the carry.
          *   Vault (deck card, 7-20 tiles): the same tell without the hop, aim locks at t24, then a 36t low arc (apex 96px)
-         *     that lands 150px past the player. The sweep runs from 20% to 80% of the flight, so the blade passes through
-         *     the player as he goes over. Live from 15% to 85% of the flight. Lands into a 36t recovery.
+         *     that lands 150px past the player. The sweep takes 62% of the flight, timed so the spear points straight down
+         *     on the tick he is over the player. Live for the whole sweep. Lands into a 36t recovery.
          * Counter: roll through the sweep (the blade crosses a standing player in ~12t), or for the vault, run under
          * the jump early. Neither has projectiles.
          */
-        private const byte ReapTell = 0;
-        private const byte ReapStrike = 1;
-        private const byte ReapRecover = 2;
-        private const int ReapTellTicks = 30;
+        public const byte ReapTell = 0;
+        public const byte ReapStrike = 1;
+        public const byte ReapRecover = 2;
+        public const int ReapTellTicks = 30;
         private const int ReapDropTicks = 10;
-        private const int ReapStrikeTicks = 40;
+        public const int ReapStrikeTicks = 40;
         private const int ReapHoldTicks = 8;
-        private const int ReapRecoveryTicks = 26;
-        private const int VaultRecoveryTicks = 36;
+        public const int ReapRecoveryTicks = 26;
+        public const int VaultRecoveryTicks = 36;
         private const int VaultAimLockTick = 24;
-        private const int VaultAirTicks = 36;
-        private const float VaultApexLift = 96f;
-        private const float VaultOvershoot = 150f;
-        private const float VaultMinRange = 7f * 16f;
-        private const float VaultMaxRange = 20f * 16f;
-        private const float VaultSweepStart = 0.2f;
-        private const float VaultSweepEnd = 0.8f;
-        private const float VaultLiveStart = 0.15f;
-        private const float VaultLiveEnd = 0.85f;
+        public const int VaultAirTicks = 36;
+        public const float VaultApexLift = 96f;
+        public const float VaultOvershoot = 150f;
+        public const float VaultMinRange = 7f * 16f;
+        public const float VaultMaxRange = 20f * 16f;
+        // The sweep is smoothstepped over VaultSweepSpan of the flight. The spear points straight down 61.6% of the way round
+        // its arc, which a smoothstep reaches at 57.8% of its time: that moment is placed over the player.
+        private const float VaultSweepSpan = 0.62f;
+        private const float VaultDownShare = 0.578f;
         private const float ReapStartRotation = 0.2f;
         private const float ReapEndRotation = 3.7f;
         private const float ReapCockedRotation = -1.3f;
-        private const float ReapHopBackSpeed = 2.5f;
-        private const int ReapHopTicks = 10;
+        public const float ReapHopBackSpeed = 2.5f;
+        public const int ReapHopTicks = 10;
+
+        /// <summary>How far through its sweep the vaulting spear is, 0 before and 1 after. playerProgress is where along the
+        /// flight he is directly over the player.</summary>
+        public static float VaultSweepProgress(float flightProgress, float playerProgress)
+        {
+            float sweepStart = playerProgress - VaultDownShare * VaultSweepSpan;
+            return MathHelper.Clamp((flightProgress - sweepStart) / VaultSweepSpan, 0f, 1f);
+        }
+
+        /// <summary>One tick of the spear's angle through the reap moves, from the angle it had last tick. The swing preview
+        /// tool replays the moves through this same function.</summary>
+        public static float StepReapRotation(byte stage, int moveTicks, bool vault, float playerProgress, float rotation)
+        {
+            switch (stage)
+            {
+                case ReapTell:
+                    // Lift high, then drop to the sweep's start in the last ReapDropTicks.
+                    if (moveTicks < ReapTellTicks - ReapDropTicks)
+                    {
+                        return rotation.AngleLerp(ReapCockedRotation, 0.18f);
+                    }
+
+                    return rotation.AngleLerp(ReapStartRotation, 0.35f);
+
+                case ReapStrike:
+                    if (vault)
+                    {
+                        float flightProgress = MathHelper.Clamp(moveTicks / (float)VaultAirTicks, 0f, 1f);
+                        float sweep = VaultSweepProgress(flightProgress, playerProgress);
+                        return MathHelper.Lerp(ReapStartRotation, ReapEndRotation, sweep * sweep * (3f - 2f * sweep));
+                    }
+
+                    float strikeProgress = MathHelper.Clamp(moveTicks / (float)ReapStrikeTicks, 0f, 1f);
+                    return SwingEase.Apply(ReapStartRotation, ReapEndRotation, strikeProgress, SwingEaseStyle.Snap);
+
+                default:
+                    // Hold the finished pose, then AngleLerp back to the carry, which takes the short way over the top
+                    // instead of unwinding the whole sweep back under the body.
+                    if (moveTicks > ReapHoldTicks)
+                    {
+                        return rotation.AngleLerp(-0.3f, 0.12f);
+                    }
+
+                    return rotation;
+            }
+        }
+
+        // Where along the flight he passes over the player, from the locked take-off and landing points.
+        private float VaultPlayerProgress
+        {
+            get
+            {
+                float flightLength = Math.Max(1f, Math.Abs(MovePoint.X - MoveStart.X));
+                return MathHelper.Clamp(1f - VaultOvershoot / flightLength, 0.3f, 0.8f);
+            }
+        }
 
         /// <summary>Where the vault lands: VaultOvershoot past the player on the ground under that point.</summary>
         private Vector2 VaultLanding(Player target, int direction)
@@ -913,6 +998,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private void TickReap(Player target, bool server)
         {
             bool vault = CurrentMove == WardenMove.ReapingVault;
+            CustomRotation = StepReapRotation(MoveStage, MoveTicks, vault, VaultPlayerProgress, CustomRotation);
 
             switch (MoveStage)
             {
@@ -934,17 +1020,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     else
                     {
                         NPC.velocity.X *= 0.8f;
-                    }
-
-                    // Lift high, then drop to the sweep's start in the last ReapDropTicks.
-                    int dropStart = ReapTellTicks - ReapDropTicks;
-                    if (MoveTicks < dropStart)
-                    {
-                        CustomRotation = CustomRotation.AngleLerp(ReapCockedRotation, 0.18f);
-                    }
-                    else
-                    {
-                        CustomRotation = CustomRotation.AngleLerp(ReapStartRotation, 0.35f);
                     }
 
                     SpawnTipCharge(MoveTicks / (float)ReapTellTicks);
@@ -974,7 +1049,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 {
                     int strikeTicks = vault ? VaultAirTicks : ReapStrikeTicks;
                     float progress = MathHelper.Clamp(MoveTicks / (float)strikeTicks, 0f, 1f);
-                    float sweepT = progress;
                     bool live = true;
 
                     if (vault)
@@ -987,27 +1061,28 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                         NPC.velocity = desiredBottom - NPC.Bottom;
                         SpawnDashTrail();
 
-                        sweepT = MathHelper.Clamp((progress - VaultSweepStart) / (VaultSweepEnd - VaultSweepStart), 0f, 1f);
-                        live = progress >= VaultLiveStart && progress <= VaultLiveEnd;
+                        float sweep = VaultSweepProgress(progress, VaultPlayerProgress);
+                        live = sweep > 0f && sweep < 1f;
                     }
                     else
                     {
                         NPC.velocity.X *= 0.85f;
                     }
 
-                    CustomRotation = SwingEase.Apply(ReapStartRotation, ReapEndRotation, sweepT, SwingEaseStyle.Snap);
-
-                    if (MoveTicks == 1 && server)
+                    // The crescent starts with the sweep and lasts as long: the whole strike grounded, VaultSweepSpan of a vault.
+                    int arcStartTick = 1;
+                    int arcTicks = strikeTicks;
+                    if (vault)
                     {
-                        // The crescent lasts as long as the sweep itself: the whole strike grounded, 60% of the flight in a vault.
-                        int arcTicks = strikeTicks;
-                        if (vault)
-                        {
-                            arcTicks = (int)(strikeTicks * (VaultSweepEnd - VaultSweepStart));
-                        }
+                        float sweepStart = VaultPlayerProgress - VaultDownShare * VaultSweepSpan;
+                        arcStartTick = Math.Max(1, (int)(sweepStart * strikeTicks));
+                        arcTicks = (int)(strikeTicks * VaultSweepSpan);
+                    }
 
-                        float sweep = (ReapEndRotation - ReapStartRotation) * MoveDirection;
-                        VanillaSwordArcSettings settings = SwingArcSettings(sweep, SpearReach, arcTicks);
+                    if (MoveTicks == arcStartTick && server)
+                    {
+                        float arcSweep = (ReapEndRotation - ReapStartRotation) * MoveDirection;
+                        VanillaSwordArcSettings settings = SwingArcSettings(arcSweep, SpearReach, arcTicks);
                         settings.Easing = VanillaSwordArcEasing.EaseOut;
                         VanillaSwordArc.SpawnForNPC(NPC.GetSource_FromAI(), NPC, 0, 0f, Main.myPlayer, settings, Vector2.Zero, hostile: false);
                     }
@@ -1048,13 +1123,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 {
                     NPC.noGravity = false;
                     NPC.velocity.X *= 0.8f;
-
-                    // Hold the finished pose, then AngleLerp back to the carry, which takes the short way over the top
-                    // instead of unwinding the whole sweep back under the body.
-                    if (MoveTicks > ReapHoldTicks)
-                    {
-                        CustomRotation = CustomRotation.AngleLerp(-0.3f, 0.12f);
-                    }
 
                     int recoveryTicks = vault ? VaultRecoveryTicks : ReapRecoveryTicks;
                     if (server && MoveTicks >= recoveryTicks)
@@ -1138,7 +1206,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     }
 
                     CustomRotation = CustomRotation.AngleLerp(BladeRotationToward(MoveAim), 0.35f);
-                    SpawnAimLine(NPC.Center, NPC.Center + MoveAim * 320f);
+                    SpawnTipCharge(MoveTicks / (float)PlungeHangTicks);
 
                     if (server && MoveTicks >= PlungeHangTicks && !HoldCustomTellForLock() && CurrentMove != WardenMove.LockCancel)
                     {
@@ -1152,6 +1220,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     NPC.noGravity = true;
                     NPC.velocity = MoveAim * PlungeDiveSpeed;
                     CustomRotation = BladeRotationToward(MoveAim);
+                    if (MoveTicks == 1)
+                    {
+                        SpawnTipRelease();
+                    }
+
                     MarkLive();
                     TickBladeHit();
                     SpawnDashTrail();
@@ -1215,6 +1288,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             if (MoveStage == 1)
             {
+                if (MoveTicks == 1)
+                {
+                    SpawnTipRelease();
+                }
+
                 CustomRotation = CustomRotation.AngleLerp(-0.3f, 0.1f);
                 if (server && MoveTicks >= recoveryTicks)
                 {
@@ -1232,11 +1310,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             CustomRotation = CustomRotation.AngleLerp(BladeRotationToward(MoveAim), 0.25f);
             SpawnTipCharge(MoveTicks / (float)tellTicks);
-
-            if (MoveTicks >= 10)
-            {
-                SpawnAimLine(WeaponPoint(SpearReach), WeaponPoint(SpearReach) + MoveAim * 360f);
-            }
 
             bool ready = server && MoveTicks >= tellTicks;
             if (!ready)
