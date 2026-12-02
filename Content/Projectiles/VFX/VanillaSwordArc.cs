@@ -11,6 +11,15 @@ using tsorcRevamp.NPCs.Invaders;
 
 namespace tsorcRevamp.Content.Projectiles.VFX
 {
+    /// <summary>
+    /// An NPC that is not a PuppetNPC but swings a drawn blade a tracked arc can follow (TrackPuppetBlade). Return false while
+    /// no swing is live; the arc then fades where the blade last was.
+    /// </summary>
+    public interface ISwordArcSource
+    {
+        bool TryGetSwordArcBlade(out Vector2 pivot, out Vector2 direction, out float progress);
+    }
+
     public enum VanillaSwordArcTexture : short
     {
         NightsEdge = ProjectileID.NightsEdge,
@@ -127,7 +136,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
         public Vector2 WorldVelocity;
         public bool FollowAnchorRotation;
 
-        // Opt in for puppet weapons when the arc must follow the live hand and blade pose.
+        // Opt in when the arc must follow the live hand and blade pose: a PuppetNPC's, or any ISwordArcSource's.
         public bool TrackPuppetBlade;
 
         // With TrackPuppetBlade: follow a dual-wielding puppet's BACK-hand weapon instead of the front one.
@@ -312,10 +321,9 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             // hand/pivot instead of falling back to the NPC's centre on the following frame.
             if (resolvedSettings.TrackPuppetBlade
                 && anchorType == VanillaSwordArcAnchor.NPC
-                && anchorIndex >= 0 && anchorIndex < Main.maxNPCs
-                && Main.npc[anchorIndex].ModNPC is PuppetNPC puppet)
+                && anchorIndex >= 0 && anchorIndex < Main.maxNPCs)
             {
-                arc.TryTrackPuppetBlade(puppet);
+                arc.TryTrackBlade(Main.npc[anchorIndex]);
             }
 
             projectile.netUpdate = true;
@@ -369,9 +377,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                     }
 
                     NPC npc = Main.npc[anchorIndex];
-                    if (settings.TrackPuppetBlade
-                        && npc.ModNPC is PuppetNPC puppet
-                        && TryTrackPuppetBlade(puppet))
+                    if (settings.TrackPuppetBlade && TryTrackBlade(npc))
                     {
                         // The helper above has already snapped this frame to the live hand pose.
                     }
@@ -399,11 +405,22 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             return true;
         }
 
-        bool TryTrackPuppetBlade(PuppetNPC puppet)
+        bool TryTrackBlade(NPC npc)
         {
-            if (!puppet.TryGetMeleeSlashTrailPose(out Vector2 pivot,
-                out Vector2 direction, out _, out float progress, out _,
-                out _, out _, out _, settings.TrackPuppetBackHand))
+            Vector2 pivot;
+            Vector2 direction;
+            float progress;
+
+            if (npc.ModNPC is PuppetNPC puppet)
+            {
+                if (!puppet.TryGetMeleeSlashTrailPose(out pivot,
+                    out direction, out _, out progress, out _,
+                    out _, out _, out _, settings.TrackPuppetBackHand))
+                {
+                    return false;
+                }
+            }
+            else if (npc.ModNPC is not ISwordArcSource source || !source.TryGetSwordArcBlade(out pivot, out direction, out progress))
             {
                 return false;
             }

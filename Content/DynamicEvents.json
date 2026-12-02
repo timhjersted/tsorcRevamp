@@ -8370,5 +8370,33 @@
         "CustomSouls": null
       }
     ]
+  },
+  {
+    "EventID": "033ced43-ad54-4146-9e22-7c83347fcfe5",
+    "CenterX": 6766.0,
+    "CenterY": 1622.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [],
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/Ornstein",
+        "SpawnX": 6794.0,
+        "SpawnY": 1589.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
   }
 ]

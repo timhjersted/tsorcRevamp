@@ -1,7 +1,9 @@
 using Microsoft.Xna.Framework;
 using System.Collections.Generic;
+using System.IO;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -15,13 +17,15 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Demons
 {
-    // Ancient Demon of the Abyss — SHM wandering elite, tier 3 of the demon family (shared AI in NPCs/Bosses/Demons/DemonBase.cs).
+    // Ancient Demon of the Abyss — SHM boss, tier 3 of the demon family (shared AI in NPCs/Bosses/Demons/DemonBase.cs). It has no random
+    // spawns in the normal world: map events place it. In the Primordial Age a wild one (Wild) wanders underground.
     // Element: bright red flame with black smoke; every hit adds a Destined Death stack (max 12) and refreshes Abyss 30s.
     // Signatures:
     //   Doom Orb       (bag x1) darkness gathers over the horns → a harmless orb drifts 10 tiles above the player and
     //                  fires 4 straight bolts, each glinting 20t first, then implodes. Max one alive.
     //   Death's Grasp  (phase 2, bag x1) fire pools at its feet → a low red-black wave crawls along the floor to where the
     //                  player stood (jump it), simmers 30t, then erupts into a 12-tile column (leave the spot).
+    [AutoloadBossHead]
     [LegacyName("AncientDemonOfTheAbyss")]
     class AncientDemon : DemonBase
     {
@@ -52,19 +56,60 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override void SetDefaults()
         {
+            NPC.boss = true;
             NPC.npcSlots = 7;
             NPC.width = 50;
             NPC.height = 120;
             NPC.damage = 110;
             NPC.defense = 70;
-            NPC.lifeMax = 15000; // Systems/EnemyBalance.cs overrides (SHM 35000)
+            NPC.lifeMax = 300000; // the Expert total
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
-            NPC.value = 60000;
-            Banner = NPC.type;
-            BannerItem = ModContent.ItemType<Banners.AncientDemonOfTheAbyssBanner>();
+            NPC.value = 500000; // Dark Souls on Expert = value / 10 = 50000, first kill only (a boss)
+            // A boss earns no banner kills. The banner item stays for worlds that have one.
+            // Banner = NPC.type;
+            // BannerItem = ModContent.ItemType<Banners.AncientDemonOfTheAbyssBanner>();
             SetSharedDefaults();
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.AncientDemon.DespawnHandler"), Color.Red, DustID.RedTorch);
+        }
+
+        // A quarter of the boss value, like the wild Hellkite Drake: a boss pays souls once per world, a wild one on every kill.
+        const float WildSoulValue = 125000f;
+
+        /// <summary>
+        /// Spawned naturally in the Primordial Age: the same fight, but an ordinary enemy. It despawns when left behind, does not count
+        /// as a living boss (which would stop every other spawn), and its death is not a boss kill. Server-decided, synced.
+        /// </summary>
+        public bool Wild;
+
+        public override void OnSpawn(IEntitySource source)
+        {
+            if (source is EntitySource_SpawnNPC && tsorcRevampWorld.PrimordialAge)
+            {
+                Wild = true;
+                ApplyWildState();
+                NPC.netUpdate = true;
+            }
+        }
+
+        void ApplyWildState()
+        {
+            NPC.boss = false;
+            NPC.value = WildSoulValue;
+        }
+
+        protected override void SendSignatureState(BinaryWriter writer)
+        {
+            writer.Write(Wild);
+        }
+
+        protected override void ReceiveSignatureState(BinaryReader reader)
+        {
+            Wild = reader.ReadBoolean();
+            if (Wild)
+            {
+                ApplyWildState();
+            }
         }
 
         protected override void InitializeStats()
@@ -141,7 +186,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         void TickDoomOrb(Player target)
         {
-            Vector2 orbSpot = Horns - new Vector2(0f, OrbSpawnHeight);
+            Vector2 orbSpot = CastHand - new Vector2(0f, OrbSpawnHeight);
 
             // Tell: black smoke and red embers drawn into a point above the horns, body flushing red.
             if (AttackTimer <= OrbTellTicks)
@@ -244,7 +289,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         }
 
                         float crawlDistance = MathHelper.Clamp(System.Math.Abs(deltaX), GraspMinDistance, GraspMaxRange);
-                        Vector2 spawn = NPC.Bottom + new Vector2(direction * NPC.width * 0.5f, -12f);
+                        // The hand projects onto the existing floor plane; a raised palm must not spawn a floating wave.
+                        Vector2 spawn = new Vector2(CastHand.X, NPC.Bottom.Y - 12f);
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, Vector2.Zero, ModContent.ProjectileType<DemonGraspWave>(), graspDamage, 0f, Main.myPlayer, direction, crawlDistance);
                     }
                 }
@@ -260,24 +306,17 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
+        public override void BossLoot(ref string name, ref int potionType)
+        {
+            potionType = ItemID.SuperHealingPotion;
+        }
+
         public override void ModifyNPCLoot(NPCLoot npcLoot)
         {
             npcLoot.Add(new CommonDrop(ModContent.ItemType<StrengthPotion>(), 100, 10, 10, 40));
             npcLoot.Add(new CommonDrop(ModContent.ItemType<FlameOfTheAbyss>(), 1, 2, 4));
             npcLoot.Add(new CommonDrop(ModContent.ItemType<CursedSoul>(), 1, 5, 10));
             npcLoot.Add(ItemDropRule.Common(ModContent.ItemType<Humanity>(), 1, 1, 2));
-        }
-
-        protected override void SpawnDeathGores()
-        {
-            int[] gores = { 1, 2, 3, 2, 3 };
-
-            for (int i = 0; i < gores.Length; i++)
-            {
-                Vector2 velocity = new Vector2(Main.rand.Next(-30, 31) * 0.2f, Main.rand.Next(-30, 31) * 0.2f);
-                int goreType = Mod.Find<ModGore>("Great Abyss Demon Gore " + gores[i]).Type;
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, velocity, goreType, 1f);
-            }
         }
     }
 }

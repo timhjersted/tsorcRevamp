@@ -17,10 +17,10 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Demons
 {
     // Defiled Demon — late pre-HM boss near the Fire Temple, tier 2 of the demon family (shared AI in DemonBase.cs).
-    // Element: black flame; breath builds one Blight per tick of exposure, with pale-gold accents.
-    // Other hits build Curse (lob/fountain +15, punisher +20, contact +25). Phase 2 adds a reversed second breath sweep.
-    // Signature: Fire Fountain — eight shells thrown up off its shoulders that hang overhead, glint, and dive at the player
-    // one by one, while it walks again underneath them.
+    // Element: black flame; breath builds two Blight per tick of exposure (none while rolling), with pale-gold accents.
+    // Other hits build Curse (lob/fountain +15, punisher +20, contact +25). Phase 2 adds a second, re-aimed breath.
+    // Signature: Fire Fountain — eight shells thrown up off its shoulders that hang overhead, lock onto where the player is
+    // standing 15t before they drop, and dive there one by one, while it walks again underneath them.
     [AutoloadBossHead]
     class DefiledDemon : DemonBase
     {
@@ -68,6 +68,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             lobDamage = 22;
             punisherDamage = 26;
             fountainDamage = 22;
+            thrownWeaponDamage = 27; // doubled for hostile projectiles: the same 55 as its own hands
         }
 
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
@@ -121,7 +122,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 {
                     for (int i = 0; i < 2; i++)
                     {
-                        Vector2 spot = Horns + new Vector2(Main.rand.NextFloat(-30f, 30f), Main.rand.NextFloat(0f, 20f));
+                        Vector2 spot = CastHand + new Vector2(Main.rand.NextFloat(-30f, 30f), Main.rand.NextFloat(0f, 20f));
                         Vector2 riseVelocity = new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), -Main.rand.NextFloat(2f, 4f) * (0.5f + progress));
                         Dust smoke = Dust.NewDustPerfect(spot, DemonElement.FlameDust(Tier), riseVelocity, 60, default, MathHelper.Lerp(1.2f, 2f, progress));
                         smoke.noGravity = true;
@@ -129,10 +130,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
                     if (Main.rand.NextBool(3))
                     {
-                        DemonElement.SpawnAccent(Tier, Horns - new Vector2(30f, 0f), 60, 16, new Vector2(0f, -3f), 1.3f);
+                        DemonElement.SpawnAccent(Tier, CastHand - new Vector2(30f, 0f), 60, 16, new Vector2(0f, -3f), 1.3f);
                     }
 
-                    Lighting.AddLight(Horns, DemonElement.LightColor(Tier) * (0.4f + progress));
+                    Lighting.AddLight(CastHand, DemonElement.LightColor(Tier) * (0.4f + progress));
                 }
 
                 return;
@@ -144,7 +145,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (firstBurst || secondBurst)
             {
                 PlaySound(SoundID.Item45 with { Volume = 0.7f, Pitch = -0.4f });
-                EmitBurst(Horns, 18, 4f);
+                EmitBurst(CastHand, 18, 4f);
 
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
@@ -163,7 +164,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         float spreadX = (slot - 1.5f) * FountainSpreadSpeed;
                         Vector2 velocity = new Vector2(spreadX, -FountainLaunchSpeed + Main.rand.NextFloat(-0.4f, 0.4f));
                         float dropTick = FountainFirstDropDelay + shellIndex * FountainDropInterval - burstOffset;
-                        Vector2 spawn = Horns + new Vector2(spreadX * 8f, 0f);
+                        Vector2 spawn = CastHand + new Vector2(spreadX * 8f, 0f);
 
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, velocity, ModContent.ProjectileType<DemonFireball>(), fountainDamage, 0f, Main.myPlayer, (float)Tier, DemonFireball.ModeFountain, dropTick);
                     }
@@ -204,18 +205,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<StrengthPotion>(), 1, 1, 2));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<BattlefrontPotion>(), 1, 1, 2));
             npcLoot.Add(notExpertCondition);
-        }
-
-        protected override void SpawnDeathGores()
-        {
-            int[] gores = { 1, 2, 3, 2, 3 };
-
-            for (int i = 0; i < gores.Length; i++)
-            {
-                Vector2 velocity = new Vector2(Main.rand.Next(-30, 31) * 0.2f, Main.rand.Next(-30, 31) * 0.2f);
-                int goreType = Mod.Find<ModGore>("Ancient Demon Gore " + gores[i]).Type;
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, velocity, goreType, 1f);
-            }
         }
     }
 }

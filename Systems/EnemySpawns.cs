@@ -850,15 +850,16 @@ namespace tsorcRevamp.Systems
             Spawn("AbyssLurker", Invasion.None & Water.Dry & Evil, shm: 0.1f);
             Spawn("AbyssLurker", Invasion.None & Water.Dry & Depth.Underworld, shm: 0.2f);
 
+            // A boss since 2026-12-02, so no random spawns any more. The old rules:
             // Super Hardmode only. The old tests compared the player's pixel position with tile counts, so the "deep cavern" and
             // "outer map" checks matched almost everywhere; the tile bands they were written for are used here: rows from 60% of
             // the map down to the underworld, and the outer 30% on each side. A blood moon doubles every weight.
-            Spawn("AncientDemon", Depth.Underworld, shm: 0.001f);
-            Spawn("AncientDemon", Depth.Underworld & Region.OutsideSpan(0.3f, 0.7f), shm: 0.002f);
-            Spawn("AncientDemon", Depth.Rows(0.6f, 1f) & !Depth.Underworld, shm: 0.0005f);
-            Spawn("AncientDemon", Depth.Underworld & Time.BloodMoon, shm: 0.002f);
-            Spawn("AncientDemon", Depth.Underworld & Region.OutsideSpan(0.3f, 0.7f) & Time.BloodMoon, shm: 0.004f);
-            Spawn("AncientDemon", Depth.Rows(0.6f, 1f) & !Depth.Underworld & Time.BloodMoon, shm: 0.001f);
+            // Spawn("AncientDemon", Depth.Underworld, shm: 0.001f);
+            // Spawn("AncientDemon", Depth.Underworld & Region.OutsideSpan(0.3f, 0.7f), shm: 0.002f);
+            // Spawn("AncientDemon", Depth.Rows(0.6f, 1f) & !Depth.Underworld, shm: 0.0005f);
+            // Spawn("AncientDemon", Depth.Underworld & Time.BloodMoon, shm: 0.002f);
+            // Spawn("AncientDemon", Depth.Underworld & Region.OutsideSpan(0.3f, 0.7f) & Time.BloodMoon, shm: 0.004f);
+            // Spawn("AncientDemon", Depth.Rows(0.6f, 1f) & !Depth.Underworld & Time.BloodMoon, shm: 0.001f);
 
             // Wyvern Fortress: common while the Wyvern Mage lives, rare after it falls, and back in Super Hardmode until the Shadow falls.
             Spawn("Archdeacon", WyvernFortress & !Slain.WyvernMage, hm: 0.3f);

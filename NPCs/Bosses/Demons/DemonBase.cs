@@ -9,6 +9,7 @@ using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
+using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
 using tsorcRevamp.Content.Projectiles.VFX;
@@ -16,29 +17,34 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Demons
 {
-    // Shared AI for the demon family — three tiers of one walking caster on the same 16-frame sheet:
+    // Shared AI for the demon family — three walking casters using the approved articulated v3 body:
     //   Oolacile Demon (Bosses/OolacileDemon, early PHM boss) · Defiled Demon (Bosses/DefiledDemon, late PHM boss)
-    //   · Ancient Demon of the Abyss (Demons/AncientDemon, SHM elite).
+    //   · Ancient Demon of the Abyss (Demons/AncientDemon, SHM boss).
     // A tier supplies stats, its DemonTier (palette + on-hit debuff, Content/Projectiles/Enemy/DemonFamily), its signature
-    // card(s), gores and loot; everything else lives here. Plan: tsorcDocs/AncientDemonFamily_RevampProposal.md.
+    // card(s) and loot; everything else lives here.
     //
     // Neutral: FighterAI walk straight at the player (no kite band — the body itself is a threat that forces movement).
     // Every NeutralPause the server deals a card from an AttackBag:
     //   Demon Breath  walking mouth-ember tell (staggerable for 2/3, then a commit flash), with normal gravity throughout.
-    //                 Sweeps across the player → panting recovery. Phase 2 on T2/T3: a second, reversed sweep.
+    //                 T1/T3 sweep across the player (T3 phase 2: a second, reversed sweep). T2 starts on the player and turns
+    //                 slowly after them, twice in phase 2. The facing is locked while it burns.
     //   Cinder Lob    horn gather (T3: mouth), one pulse per shell → 3/5/7 fireballs solved to land on and past the player.
-    //   Demon Leap    skid back → a distance-solved leap that lands its body on the player (on a cooldown, and as a
-    //                 gap-closer past LeapBagMaxRange) — a dodge check, not a reposition.
+    //   Demon Leap    a tracked ballistic leap (on a cooldown, and as a gap-closer past LeapBagMaxRange): T1 lands an overhead
+    //                 axe cut, T2 falls spear first, T3 brings down its hammer, then (phase 2) its chained mace.
+    //   Weapon moves  Pick the move first, run into its range (RunIn), then swing; see MeleeBand.
+    //   Chain         T3 phase 2: the mace is wheeled round 2.5-3.5 times, faster and wider, before every throw. Between attacks it
+    //                 hangs from the hand and drags along the floor behind it (DemonChain, presentation only).
+    //   Throws        T1 phase 2: Axe Cast → leap to the axe → rising cut. T2 phase 1: Spear Cast → run in and breathe → fetch it.
     //   + the tier's signature card(s).
     // Outside the bag: Punisher (one heavy shot when the player is past 40 tiles or 90t out of sight), Lost-Sight Blink (2s without sight,
     // 1s warning, checked every neutral tick), and the one-time phase-2 Roar at 50% life (it refills the bag).
-    // The sheet only walks and jumps, so every tell is dust, light, an additive body flash and sound — off the body only
-    // (no floor markers, aim lines or shrinking rings).
+    // The rig follows the spell clocks and owns the axe, spear, hammer and connected chain-head paths.
+    // Death (Dying): drops its weapon, staggers at the player clutching its chest, falls, burns away; then the ordinary kill.
     // Poise: only the breath tell can be broken (AttackTelegraphing); other tells and actives are hyper-armored
     // (AttackCommitted); every recovery has no armor — those are the punish windows.
     // MP: the server deals cards and locks every aim (sweep angle/side, leap velocity, landing tick); those + state/timers
     // are synced in SendExtraAI and every machine runs the same timeline. Projectiles spawn on the server; dust/sound on clients.
-    abstract class DemonBase : ModNPC, IStaggerable, IDebugAttackLabel, IHitReactor
+    abstract class DemonBase : ModNPC, IStaggerable, IDebugAttackLabel, IHitReactor, ISwordArcSource
     {
         protected enum DemonAttack : byte
         {
@@ -52,19 +58,51 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             FireFountain, // T2 signature
             DoomOrb,      // T3 signature
             DeathsGrasp,  // T3 phase-2 signature
+            AxeAdvance,
+            AxeRise,
+            AxeCombo,
+            AxeJumpSlam,
+            SpearThrust,
+            SpearSweep,
+            RuinBreaker,
+            BasaltPursuit,
+            HammerShatter,
+            ObsidianChainfall,
+            ObsidianChainrise,
+            LowCageLash,
+            AxePursuit,
+            SpearLance,
+            HammerReentry,
+            ChainCross,
+            RunIn,        // sprint into range, then start pendingAttack
+            AxeCast,      // T1 phase 2: throw the axe at the player's feet
+            AxeReclaim,   // leap to it, tear it out of the ground, rising cut
+            SpearRise,    // T2: thrust that arcs up into a jumping player
+            TripleStab,   // T2: overhead stabs into the ground, up to three, re-aimed each time
+            SpearCast,    // T2 phase 1: throw the spear, then run in and breathe
+            FetchWeapon,  // walk back to a planted weapon and take it
+            Dying,        // 1 life, untouchable and harmless until the death scene has played
         }
 
         // Per-tier tables, indexed by (int)Tier = { Oolacile, Defiled, Ancient }. Ticks unless noted.
         // Walk time between attacks (+0..NeutralPauseRandom). Oolacile's legacy AI fired a volley every ~3s while walking,
         // so its gap stays short enough that the next tell starts ~1.2-1.8s after a recovery (~0.8-1.5s after the roar).
-        static readonly int[] NeutralPauseTicks = { 70, 120, 100 };
-        static readonly int[] NeutralPausePhaseTwoTicks = { 50, 120, 100 };
+        static readonly int[] NeutralPauseTicks = { 70, 120, 80 };
+        static readonly int[] NeutralPausePhaseTwoTicks = { 50, 120, 60 };
         const int NeutralPauseRandom = 40;
 
         static readonly int[] BreathTellTicks = { 70, 60, 50 };
-        // Defiled sustains each 90-degree sweep for 120 ticks; halve its turn rate to preserve the same firing arc.
-        static readonly int[] BreathSweepTicks = { 45, 120, 75 };
-        static readonly float[] BreathDegreesPerTick = { 1.2f, 0.75f, 1.8f };
+        static readonly int[] BreathSweepTicks = { 45, 120, 75 };           // T2: how long the first stream burns
+        static readonly float[] BreathDegreesPerTick = { 1.2f, 0.6f, 1.8f }; // T2: the fastest it can turn after the player
+
+        // Aim limits in degrees below level, in front of the body. The mouth is 88px ahead and 152px up, so anything steeper points
+        // back under the chin and used to spin the whole demon round mid-breath.
+        const float BreathHighestAim = -50f;
+        const float BreathLowestAim = 78f;
+
+        // T2, phase 2: after the first stream it re-aims for BreathReaimTicks (mouth still lit, free to turn) and burns again.
+        const int BreathReaimTicks = 24;
+        const int BreathSecondTicks = 80;
         static readonly int[] BreathRecoveryTicks = { 45, 40, 35 };
         const int BreathShotInterval = 3;
         const float BreathMaxRange = 420f;   // DemonBreath reach is 9 px/t x 50t = 450px
@@ -83,16 +121,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         const float PunisherMinRange = 640f;  // 40 tiles
         const int PunisherNoSightTicks = 90;  // 1.5s unseen; fires before the 2s blink
 
-        static readonly int[] LeapTellTicks = { 30, 26, 22 };
-        static readonly int[] LeapRecoveryTicks = { 35, 30, 25 };
         const int LeapCooldownTicks = 480;
-        const float LeapBagMinRange = 100f;
+        const float WeaponLeapMinRange = 140f;
         const float LeapBagMaxRange = 400f;   // 25 tiles; past this the leap is a gap-closer
         const float LeapGapCloserMaxRange = 640f;
-        const float LeapHorizontalSpeed = 11f;    // airtime = distance / this, clamped below
-        const int LeapMinAirTicks = 28;
-        const int LeapMaxAirTicks = 50;           // 640px → 50t, vy ≈ -7.6, apex ≈ 6 tiles
-        const int LeapBailTicks = 150;            // never landed (fell into a pit): end the attack anyway
         const float NpcGravity = 0.3f;            // vanilla NPC gravity, added after AI() each tick
 
         // Aggressive blink: 2s without sight → 1s warning (FighterAI's teleport mist) → appears near the player.
@@ -103,13 +135,139 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         const int RoarTicks = 60;
         const int FloorScanTiles = 25;
 
-        // Sprite geometry: 204x138 frames, art faces LEFT, frame bottom drawn 4px below the hitbox bottom.
-        const float FrameWidth = 204f;
-        const float FrameHeight = 138f;
-        const float MouthFrameX = 78f;
-        const float MouthFrameY = 53f;
-        const float HornsFrameX = 106f;
-        const float HornsFrameY = 18f;
+        // Weapon times/poses come from the approved native clips, not PuppetNPC's player-armor swing clock.
+        static readonly int[] WeaponGroundCooldownTicks = { 110, 110, 110 };
+        const int WeaponJumpCooldownTicks = 360;
+        const int WeaponFlightBailTicks = 180;
+        const float WeaponTargetHeightTolerance = 32f; // Axe Pursuit: flat ground only
+        const float MeleeFloorStep = 56f;              // everything else: the player's FLOOR may be this far off its own
+        const float TellStepSpeed = 1.9f;              // px/t it may shuffle in or out during a tell to fit the swing to the gap
+        const float BackstepMaxSpeed = 8f;             // too close for the swing: it skids back up to ~57px first (decays 0.86/t)
+        const float ReentryBackstepMaxSpeed = 14f;     // Hammer Re-entry is all backstep: up to ~100px on top of its own spring, from nose to nose
+        const float TurnMargin = 30f;                  // the player must be this far past its centre before a tell turns round
+
+        // Run-in on FighterAI, so steps, slopes and doors work, until the pending move is in range. px/t, per tier.
+        static readonly float[] RunSpeeds = { 4.5f, 4.5f, 5.4f };
+        static readonly float[] RunSpeedsPhaseTwo = { 5.2f, 5.2f, 6.2f };
+        const float RunInMaxGap = 900f;
+        const int RunInMaxTicks = 150;
+        const int RunInBlindTicks = 30;
+        const float RunStrideDistance = 160f; // px per 64-tick run cycle; AuthorCombatPolish.RUN_STRIDE
+
+        // Tracked leaps, after Owl Father's High Leaping Slam: steer a little while rising, aim once more at the top, then fall
+        // fast on a locked line. Lead is how many ticks of the player's own movement the aim runs ahead.
+        const float LeapLeadTicks = 10f;
+        const float LeapApexLead = 0.75f; // fraction of the remaining fall
+        const float LeapMaxLead = 140f;
+        const float LeapAscentSteering = 0.10f;
+        const int LeapStrikeLeadTicks = 10; // a downswing starts this long before touchdown
+        const float MaceLeapMaxBackstep = 200f; // T3's chained leap lands its mace 330px out, so up close it springs back off the player
+
+        // Chain Cross goes on to its second cut only with the player this far in front (measured from where the first one ended).
+        const float ChainCrossNear = 70f;
+        const float ChainCrossFar = 350f;
+
+        // Thrown weapon.
+        const float ThrowSpeed = 13f;
+        const int ThrowMinTicks = 20;
+        const int ThrowMaxTicks = 42;
+        const float ThrowMinGap = 250f;
+        const float ThrowMaxGap = 620f;
+        const int ReclaimReadTicks = 12;    // the planted axe is left standing this long before the crouch
+        const int ReclaimCrouchTicks = 16;
+        const int FetchMaxTicks = 220;
+        const int SpearRiseCooldownTicks = 240;
+        const int StabCount = 3;
+
+        // Death scene. Ticks; the poses are the DeathStagger, DeathWalk and DeathFall clips.
+        const int DeathStaggerTicks = 44;
+        const int DeathAirHoldTick = 12;        // killed in the air: it hangs on this pose until it lands
+        const int DeathWalkMinTicks = 70;
+        const int DeathWalkMaxTicks = 170;
+        const int DeathReachedTicks = 24;       // walks at least this long when the player is already at arm's length
+        const float DeathWalkSpeed = 1.25f;
+        const float DeathStopGap = 78f;         // its reaching hand is about there
+        const float DeathStrideDistance = 58f;  // px per 64-tick cycle; AuthorCombatPolish.DEATH_STRIDE
+        const int DeathKneesTick = 24;
+        const int DeathLieTick = 96;
+        const int DeathDissolveTick = 122;
+        const int DeathDissolveTicks = 56;
+
+        // Dirt plume off a heavy ground hit: its top climbs to plumeHeight over PlumeTicks, then the clods rain back.
+        const int PlumeTicks = 14;
+
+        DemonBodyRig weaponRig;
+        int weaponPoseTick;
+        int weaponFacing = -1;
+        Vector2 weaponLaunchVelocity;
+        bool weaponLaunched;
+        bool weaponLanded;
+        bool weaponStrikeStarted;
+        int weaponPreviousTick;
+        Vector2 weaponPreviousFeet;
+        bool weaponSweepReady;
+        bool weaponLandingCuePlayed;
+        int weaponGroundCooldown;
+        int weaponJumpCooldown;
+        int spearRiseCooldown;                 // server only
+        DemonAttack pendingAttack;             // what RunIn is running towards
+        bool weaponAway;                       // thrown: no melee until it is back in the hand
+        bool weaponPickup;                     // FetchWeapon has arrived and is playing the pick-up clip
+        float weaponSlide;                     // px/t of run-up momentum still carrying it into a tell
+        float weaponFootwork;                  // px/t of tell shuffle this tick; derived, not synced
+        float weaponLegBlend;                  // how far the walk cycle shows through a tell's legs; derived
+        int deathFallTick;                     // AttackTimer when it fell; 0 = still on its feet
+
+        // Local presentation on each client, never synced.
+        DemonChain chain;                      // T3 phase 2
+        int chainFacing;
+        DemonDroppedWeapon droppedWeapon;
+        bool deathBegun;
+        int deathAirTicks;
+        int deathBlockedTicks;
+        Vector2 plumePoint;
+        float plumeHeight;
+        float plumeHalfWidth;
+        int plumeTick = PlumeTicks;
+
+        int leapTakeoffTick;
+        int leapAirTicks;                      // predicted airtime, used to stretch the authored rise over the real flight
+        bool leapRetargeted;
+        int stabsDone;
+        int sweepFacing = -1;                  // facing locked while a breath burns
+        const int AxePursuitCooldownTicks = 300;
+        const int PursuitFlightTicks = 52;
+        int axePursuitCooldown;
+        float weaponApproachDistance;
+        bool weaponFollowupCancelled;
+        bool weaponFollowupDecided;
+#if DEBUG
+        DemonAttack debugQueuedAttack;
+#endif
+
+        // Native stride is 64 ticks at the approved 1.1 px/t walk. Actual horizontal travel advances its phase.
+        const float BodyStrideDistance = 70.4f;
+        const float BodyHeadAimLimitDegrees = 8f;
+        DemonBodyRig bodyRig;
+        float bodyStrideTick;
+        float bodyMovementBlend;
+        bool bodyAirborne;
+        int bodyAirTicks;
+        float bodyLaunchVelocityY;
+        int bodyLandingTicks = 16;
+        int bodyTurnTicks = 18;
+        int bodyLastFacing = -1;
+        Vector2 bodyPreviousPosition;
+        bool bodyMotionInitialized;
+
+        // Clip changes dissolve over PoseFadeTicks (the death scene's: DeathFadeTicks) instead of snapping. Local presentation, identical on every machine.
+        const int PoseFadeTicks = 7;
+        const int DeathFadeTicks = 14;
+        int poseFadeTicks;
+        string resolvedAction = "idle";
+        string resolvedMovement = "walk_armed";
+        string shownAction = "idle";
+        string shownMovement = "walk_armed";
 
         protected DemonAttack State = DemonAttack.None;
         protected int AttackTimer;
@@ -117,8 +275,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected bool phaseTwo;
         float sweepCenterAngle;
         int sweepSide = 1;
-        Vector2 leapVelocity;
-        int leapLandedTick;
 
         // Local only, derived from the synced timeline each tick (no sync needed).
         protected float bodyFlash; // 0..1 additive tint re-draw, set by tells each tick
@@ -130,6 +286,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         bool bagIsPhaseTwo;
         int leapCooldown = LeapCooldownTicks / 2;
         int noSightTicks;
+        bool punishedLast;        // the last far-away choice was a punisher, so the next one closes in
         bool punisherFiredUnseen; // the 90t lost-sight shot already went this unseen stretch; cleared on regaining sight
         int hitReactLockout;
 
@@ -139,6 +296,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected int breathDamage;
         protected int lobDamage;
         protected int punisherDamage;
+        protected int thrownWeaponDamage;
 
         protected abstract DemonTier Tier { get; }
 
@@ -154,20 +312,75 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         /// <summary>Run one tick of a signature attack. Must set the poise flags and call EndAttack when done.</summary>
         protected abstract void TickSignature(Player target);
 
-        /// <summary>Death gores (client only).</summary>
-        protected abstract void SpawnDeathGores();
-
         protected virtual float WalkSpeed => 1f;
 
         protected int TierIndex => (int)Tier;
 
         protected tsorcRevampGlobalNPC Poise => NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
 
-        protected Vector2 Mouth => FramePoint(MouthFrameX, MouthFrameY);
+        protected Vector2 Mouth => GetBodySocket("mouth");
 
-        protected Vector2 Horns => FramePoint(HornsFrameX, HornsFrameY);
+        protected Vector2 Horns => GetBodySocket("horns");
 
-        bool Leaping => State == DemonAttack.Leap && AttackTimer > LeapTellTicks[TierIndex] && leapLandedTick == 0;
+        protected Vector2 CastHand => GetBodySocket("castHand");
+
+        // Leaps that come down on the weapon; the clip owns the pose and the landing.
+        bool WeaponLeap => State is DemonAttack.AxeJumpSlam or DemonAttack.BasaltPursuit or DemonAttack.Leap;
+
+        bool Leaping => (WeaponLeap || State == DemonAttack.AxeReclaim) && weaponLaunched && !weaponLanded;
+
+        // A weapon clip owns the whole body (pose, hits, turning). The two retrieval states only do once their clip is playing.
+        bool WeaponAttacking => WeaponLeap || State is DemonAttack.AxeAdvance or DemonAttack.AxeRise
+            or DemonAttack.AxeCombo or DemonAttack.SpearThrust or DemonAttack.SpearSweep
+            or DemonAttack.RuinBreaker or DemonAttack.HammerShatter
+            or DemonAttack.ObsidianChainfall or DemonAttack.ObsidianChainrise or DemonAttack.LowCageLash
+            or DemonAttack.AxePursuit or DemonAttack.SpearLance or DemonAttack.HammerReentry or DemonAttack.ChainCross
+            or DemonAttack.AxeCast or DemonAttack.SpearCast or DemonAttack.SpearRise or DemonAttack.TripleStab
+            || (State == DemonAttack.AxeReclaim && !weaponAway) || (State == DemonAttack.FetchWeapon && weaponPickup);
+
+        bool Running => State == DemonAttack.RunIn || (State == DemonAttack.FetchWeapon && !weaponPickup);
+
+        // Read by the thrown weapon, which dissolves once its owner no longer counts it as thrown.
+        internal bool WeaponAway => weaponAway;
+
+        string WeaponClip
+        {
+            get
+            {
+                return State switch
+                {
+                    DemonAttack.AxeAdvance => "AxeAdvancingOverhand",
+                    DemonAttack.AxeRise => "AxeUnderhandTwoHands",
+                    DemonAttack.AxeCombo => "AxeDownUp",
+                    DemonAttack.AxeJumpSlam => "AxeJumpSlam",
+                    DemonAttack.Leap when Tier == DemonTier.Oolacile => "AxeLeapOverhand",
+                    DemonAttack.Leap when Tier == DemonTier.Defiled => "RitualLeap",
+                    DemonAttack.Leap when phaseTwo => "ObsidianLeap",
+                    DemonAttack.Leap => "BasaltLeap",
+                    DemonAttack.AxeCast => "AxeThrow",
+                    DemonAttack.AxeReclaim => "AxeReclaim",
+                    DemonAttack.SpearThrust => "RitualThrust",
+                    DemonAttack.SpearSweep => "RitualSweep",
+                    DemonAttack.SpearLance => "RitualLance",
+                    DemonAttack.SpearRise => "RitualRise",
+                    DemonAttack.TripleStab when stabsDone > 0 => "RitualStabAgain",
+                    DemonAttack.TripleStab => "RitualStab",
+                    DemonAttack.SpearCast => "SpearThrow",
+                    DemonAttack.FetchWeapon => "SpearPickup",
+                    DemonAttack.RuinBreaker => "RuinBreaker",
+                    DemonAttack.BasaltPursuit => "BasaltPursuit",
+                    DemonAttack.HammerShatter => "HammerShatter",
+                    DemonAttack.ObsidianChainfall => "ObsidianChainfall",
+                    DemonAttack.ObsidianChainrise => "ObsidianChainrise",
+                    DemonAttack.LowCageLash => "LowCageLash",
+                    DemonAttack.AxePursuit => "AxeRisingPursuit",
+                    DemonAttack.HammerReentry => "BasaltReentry",
+                    DemonAttack.ChainCross when weaponFollowupCancelled => "ObsidianChainCrossCancel",
+                    DemonAttack.ChainCross => "ObsidianChainCross",
+                    _ => "idle"
+                };
+            }
+        }
 
         public string DebugAttackLabel
         {
@@ -182,11 +395,89 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
+#if DEBUG
+        // The World command queues on the server; it never replaces a live action or bypasses terrain/phase safety.
+        internal string QueueDebugMove(string requested)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return "Demon move requests must run on the server.";
+            }
+
+            if (requested == "status")
+            {
+                return $"Demon {NPC.whoAmI}: {State}, action {AttackTimer}t, pose {weaponPoseTick}t, phase2={phaseTwo}, "
+                    + $"facing={weaponFacing}, approach={weaponApproachDistance:F1}, airborne={weaponLaunched && !weaponLanded}, "
+                    + $"secondCancelled={weaponFollowupCancelled}, queued={debugQueuedAttack}.";
+            }
+
+            if (requested == "cancel")
+            {
+                debugQueuedAttack = DemonAttack.None;
+                if (WeaponAttacking)
+                {
+                    EndAttack();
+                }
+
+                return "Demon weapon action and queued request cleared.";
+            }
+
+            DemonAttack attack = requested switch
+            {
+                "pursuit" => DemonAttack.AxePursuit,
+                "lance" => DemonAttack.SpearLance,
+                "reentry" => DemonAttack.HammerReentry,
+                "cross" => DemonAttack.ChainCross,
+                _ => DemonAttack.None
+            };
+
+            // Any other move by its enum name: axecombo, axecast, triplestab... (see DemonMoveCommand's usage line).
+            if (attack == DemonAttack.None && !Enum.TryParse(requested, true, out attack))
+            {
+                return "Unknown move. " + DebugMoveList();
+            }
+
+            List<DemonAttack> allowed = DebugMoves();
+            if (!allowed.Contains(attack))
+            {
+                return "This demon cannot use that move in this phase. " + DebugMoveList();
+            }
+
+            debugQueuedAttack = attack;
+            AttackCooldown = Math.Min(AttackCooldown, 10);
+            NPC.netUpdate = true;
+            return $"Queued {attack} for demon {NPC.whoAmI}; waiting for neutral, support, range, sight and a clear route.";
+        }
+
+        // The current phase's bag plus the moves that are never dealt from it.
+        List<DemonAttack> DebugMoves()
+        {
+            List<DemonAttack> moves = new List<DemonAttack>();
+            bool savedPhase = bagIsPhaseTwo;
+            bagIsPhaseTwo = phaseTwo;
+            FillAttackBag(moves);
+            bagIsPhaseTwo = savedPhase;
+            moves.Add(DemonAttack.Punisher);
+            if (Tier == DemonTier.Defiled)
+            {
+                moves.Add(DemonAttack.SpearRise);
+            }
+
+            return moves;
+        }
+
+        string DebugMoveList()
+        {
+            return "Moves here: " + string.Join(", ", new HashSet<DemonAttack>(DebugMoves())).ToLowerInvariant();
+        }
+#endif
+
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[NPC.type] = 16;
             NPCID.Sets.TrailCacheLength[Type] = 8;
             NPCID.Sets.TrailingMode[Type] = 0;
+            NPCID.Sets.MustAlwaysDraw[Type] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.Confused] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.Poisoned] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.OnFire] = true;
@@ -195,10 +486,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         /// <summary>Levers every tier shares. Tier SetDefaults sets stats first, then calls this.</summary>
         protected void SetSharedDefaults()
         {
-            AnimationType = NPCID.GoblinWarrior; // vanilla walk/jump framing for the 16-frame sheet
+            AnimationType = -1;
             NPC.knockBackResist = 0f;
             NPC.lavaImmune = true;
-
+            bodyRig = new DemonBodyRig(Mod, Tier);
+            weaponRig = new DemonBodyRig(Mod, Tier);
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -209,21 +501,82 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             writer.Write(phaseTwo);
             writer.Write(sweepCenterAngle);
             writer.Write((sbyte)sweepSide);
-            writer.WriteVector2(leapVelocity);
-            writer.Write(leapLandedTick);
+            writer.Write(bodyStrideTick);
+            writer.Write(bodyMovementBlend);
+            writer.Write(bodyAirborne);
+            writer.Write(bodyAirTicks);
+            writer.Write(bodyLaunchVelocityY);
+            writer.Write(bodyLandingTicks);
+            writer.Write(bodyTurnTicks);
+            writer.Write((sbyte)bodyLastFacing);
+            writer.Write(weaponPoseTick);
+            writer.Write((sbyte)weaponFacing);
+            writer.WriteVector2(weaponLaunchVelocity);
+            writer.Write(weaponLaunched);
+            writer.Write(weaponLanded);
+            writer.Write(weaponStrikeStarted);
+            writer.Write(weaponApproachDistance);
+            writer.Write(weaponFollowupCancelled);
+            writer.Write(weaponFollowupDecided);
+            writer.Write((byte)pendingAttack);
+            writer.Write(weaponAway);
+            writer.Write(weaponPickup);
+            writer.Write(weaponSlide);
+            writer.Write(leapTakeoffTick);
+            writer.Write(leapAirTicks);
+            writer.Write(leapRetargeted);
+            writer.Write((byte)stabsDone);
+            writer.Write((sbyte)sweepFacing);
+            writer.Write(deathFallTick);
             SendSignatureState(writer);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
+            DemonAttack previousState = State;
+            int previousTimer = AttackTimer;
             State = (DemonAttack)reader.ReadByte();
             AttackTimer = reader.ReadInt32();
             AttackCooldown = reader.ReadInt32();
             phaseTwo = reader.ReadBoolean();
             sweepCenterAngle = reader.ReadSingle();
             sweepSide = reader.ReadSByte();
-            leapVelocity = reader.ReadVector2();
-            leapLandedTick = reader.ReadInt32();
+            bodyStrideTick = reader.ReadSingle();
+            bodyMovementBlend = reader.ReadSingle();
+            bodyAirborne = reader.ReadBoolean();
+            bodyAirTicks = reader.ReadInt32();
+            bodyLaunchVelocityY = reader.ReadSingle();
+            bodyLandingTicks = reader.ReadInt32();
+            bodyTurnTicks = reader.ReadInt32();
+            bodyLastFacing = reader.ReadSByte();
+            bodyPreviousPosition = NPC.position;
+            bodyMotionInitialized = true;
+            weaponPoseTick = reader.ReadInt32();
+            weaponFacing = reader.ReadSByte();
+            weaponLaunchVelocity = reader.ReadVector2();
+            weaponLaunched = reader.ReadBoolean();
+            weaponLanded = reader.ReadBoolean();
+            weaponStrikeStarted = reader.ReadBoolean();
+            weaponApproachDistance = reader.ReadSingle();
+            weaponFollowupCancelled = reader.ReadBoolean();
+            weaponFollowupDecided = reader.ReadBoolean();
+            pendingAttack = (DemonAttack)reader.ReadByte();
+            weaponAway = reader.ReadBoolean();
+            weaponPickup = reader.ReadBoolean();
+            weaponSlide = reader.ReadSingle();
+            leapTakeoffTick = reader.ReadInt32();
+            leapAirTicks = reader.ReadInt32();
+            leapRetargeted = reader.ReadBoolean();
+            stabsDone = reader.ReadByte();
+            sweepFacing = reader.ReadSByte();
+            deathFallTick = reader.ReadInt32();
+            weaponSweepReady = false;
+            if (State != previousState || AttackTimer < previousTimer)
+            {
+                // Late joins reconstruct the current pose instead of replaying an old landing burst.
+                weaponLandingCuePlayed = weaponLanded;
+            }
+
             ReceiveSignatureState(reader);
         }
 
@@ -239,9 +592,26 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         ///<summary>Poise break: whatever it was winding up or releasing is cancelled. Already-launched projectiles keep flying.</summary>
         public void OnStagger(NPC npc)
         {
+            // The killing blow can break poise too, and must not call the death scene off.
+            if (State == DemonAttack.Dying)
+            {
+                return;
+            }
+
+            if (WeaponAttacking)
+            {
+                weaponGroundCooldown = WeaponGroundCooldownTicks[TierIndex];
+                weaponJumpCooldown = WeaponJumpCooldownTicks;
+                if (State == DemonAttack.AxePursuit)
+                {
+                    axePursuitCooldown = AxePursuitCooldownTicks;
+                }
+
+                ClearWeaponMotion();
+            }
+
             State = DemonAttack.None;
             AttackTimer = 0;
-            leapLandedTick = 0;
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -258,13 +628,41 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 statsInitialized = true;
             }
 
+            if (State == DemonAttack.Dying)
+            {
+                ResolveBodyPose();
+                bodyRig.CapturePose();
+                bodyFlash = 0f;
+                TickDying();
+                return;
+            }
+
             despawnHandler.TargetAndDespawn(NPC.whoAmI);
+
+            if (!NPC.active)
+            {
+                State = DemonAttack.None;
+                ClearWeaponMotion();
+                return;
+            }
+
+            // What was on screen last tick, kept in case this tick changes clips (see PostAI's fade).
+            ResolveBodyPose();
+            bodyRig.CapturePose();
 
             tsorcRevampGlobalNPC globalNPC = Poise;
             globalNPC.AttackTelegraphing = false;
             globalNPC.AttackCommitted = false;
             bodyFlash = 0f;
             bodyFlashTint = DemonElement.TintColor(Tier);
+
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                weaponGroundCooldown = Math.Max(0, weaponGroundCooldown - 1);
+                weaponJumpCooldown = Math.Max(0, weaponJumpCooldown - 1);
+                axePursuitCooldown = Math.Max(0, axePursuitCooldown - 1);
+                spearRiseCooldown = Math.Max(0, spearRiseCooldown - 1);
+            }
 
             if (hitReactLockout > 0)
             {
@@ -284,7 +682,15 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (!targetValid)
             {
+                if (WeaponAttacking)
+                {
+                    EndAttack();
+                }
+
                 State = DemonAttack.None;
+#if DEBUG
+                debugQueuedAttack = DemonAttack.None;
+#endif
                 return;
             }
 
@@ -327,7 +733,22 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 // Lost-sight punisher: 90t unseen → one shot at the player's position, once per unseen stretch, even
                 // mid-pause. It overrides the neutral cooldown; the blink then follows once the shot's recovery ends.
                 bool unseenForPunisher = noSightTicks >= PunisherNoSightTicks && !punisherFiredUnseen;
-                bool grounded = NPC.velocity.Y == 0f;
+                bool grounded = StandingOnFloor() && NPC.velocity.Y >= 0f;
+
+                // Unarmed comes first: whatever interrupted the cast (breath finished, stagger, lost run-in), it goes back for its weapon.
+                if (Main.netMode != NetmodeID.MultiplayerClient && weaponAway && grounded && !blinkBusy)
+                {
+                    StartAttack(DemonAttack.FetchWeapon);
+                    return;
+                }
+
+                // Anti-jump: an airborne player in reach is answered as soon as the pause is nearly over, not on the next deal.
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackCooldown <= 40 && grounded && !blinkBusy && IsSpearRiseOpen(target, lineOfSight))
+                {
+                    StartAttack(DemonAttack.SpearRise);
+                    return;
+                }
+
                 if (Main.netMode != NetmodeID.MultiplayerClient && unseenForPunisher && grounded && !blinkBusy)
                 {
                     punisherFiredUnseen = true;
@@ -374,11 +795,40 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 case DemonAttack.Punisher:
                     TickPunisher(target);
                     break;
-                case DemonAttack.Leap:
-                    TickLeap();
-                    break;
                 case DemonAttack.Roar:
                     TickRoar();
+                    break;
+                case DemonAttack.RunIn:
+                    TickRunIn(target);
+                    break;
+                case DemonAttack.AxeReclaim:
+                    TickAxeReclaim(target);
+                    break;
+                case DemonAttack.FetchWeapon:
+                    TickFetchWeapon(target);
+                    break;
+                case DemonAttack.Leap:
+                case DemonAttack.AxeAdvance:
+                case DemonAttack.AxeRise:
+                case DemonAttack.AxeCombo:
+                case DemonAttack.AxeJumpSlam:
+                case DemonAttack.AxeCast:
+                case DemonAttack.SpearThrust:
+                case DemonAttack.SpearSweep:
+                case DemonAttack.SpearRise:
+                case DemonAttack.TripleStab:
+                case DemonAttack.SpearCast:
+                case DemonAttack.RuinBreaker:
+                case DemonAttack.BasaltPursuit:
+                case DemonAttack.HammerShatter:
+                case DemonAttack.ObsidianChainfall:
+                case DemonAttack.ObsidianChainrise:
+                case DemonAttack.LowCageLash:
+                case DemonAttack.AxePursuit:
+                case DemonAttack.SpearLance:
+                case DemonAttack.HammerReentry:
+                case DemonAttack.ChainCross:
+                    TickWeaponAttack(target);
                     break;
                 default:
                     TickSignature(target);
@@ -392,7 +842,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             tsorcRevampGlobalNPC globalNPC = Poise;
             bool teleportBusy = globalNPC.TeleportCountdown > 0 || globalNPC.TeleportAppearanceTimer > 0;
-            bool grounded = NPC.velocity.Y == 0f;
+            bool grounded = StandingOnFloor() && NPC.velocity.Y >= 0f;
 
             if (teleportBusy || !grounded)
             {
@@ -400,26 +850,61 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            bool belowHalf = NPC.life <= NPC.lifeMax / 2;
-            if (belowHalf && !phaseTwo)
+            if (TryEnterSecondPhase())
             {
-                phaseTwo = true;
-                StartAttack(DemonAttack.Roar);
                 return;
             }
+
+            bool weaponHazard = HasWeaponHazard(false);
+
+#if DEBUG
+            if (debugQueuedAttack != DemonAttack.None)
+            {
+                DemonAttack requested = debugQueuedAttack;
+                if (!DebugMoves().Contains(requested))
+                {
+                    debugQueuedAttack = DemonAttack.None;
+                }
+                else
+                {
+                    weaponGroundCooldown = 0;
+                    weaponJumpCooldown = 0;
+                    axePursuitCooldown = 0;
+                    spearRiseCooldown = 0;
+                    leapCooldown = 0;
+                    bool spell = !IsWeaponCard(requested) && requested != DemonAttack.SpearRise;
+                    bool rise = requested == DemonAttack.SpearRise && IsSpearRiseOpen(target, lineOfSight);
+                    if (spell || rise || IsWeaponOpen(requested, target, lineOfSight, false))
+                    {
+                        debugQueuedAttack = DemonAttack.None;
+                        StartMelee(requested, target);
+                    }
+                    else
+                    {
+                        AttackCooldown = 10;
+                    }
+
+                    return;
+                }
+            }
+#endif
 
             float distance = NPC.Distance(target.Center);
             bool farAway = distance > PunisherMinRange;
 
-            if (farAway)
+            // Out past 40 tiles it alternates: a punisher, then something that closes the distance.
+            if (farAway && !punishedLast)
             {
+                punishedLast = true;
                 StartAttack(DemonAttack.Punisher);
                 return;
             }
 
-            bool playerGrounded = target.velocity.Y == 0f;
+            punishedLast = false;
+
             bool gapToClose = distance > LeapBagMaxRange && distance <= LeapGapCloserMaxRange;
-            if (gapToClose && leapCooldown == 0 && lineOfSight && playerGrounded)
+            bool leapReady = leapCooldown == 0 && lineOfSight && CanLeap(DemonAttack.Leap, target);
+            if (gapToClose && leapReady)
             {
                 StartAttack(DemonAttack.Leap);
                 return;
@@ -437,9 +922,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
 
             bool targetHasFloor = TryFindFloor(target.Center.X, target.Bottom.Y - 32f, out _);
-
             bool IsOpen(DemonAttack attack)
             {
+                if (IsWeaponCard(attack))
+                {
+                    return IsWeaponOpen(attack, target, lineOfSight, weaponHazard);
+                }
+
                 if (attack == DemonAttack.Breath)
                 {
                     return lineOfSight && distance <= BreathMaxRange;
@@ -453,8 +942,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
                 if (attack == DemonAttack.Leap)
                 {
-                    bool inBand = distance >= LeapBagMinRange && distance <= LeapBagMaxRange;
-                    return leapCooldown == 0 && lineOfSight && inBand && playerGrounded;
+                    // Every leap lands its weapon on the player, so it needs room for it in front of the body.
+                    bool inBand = distance >= WeaponLeapMinRange && distance <= LeapBagMaxRange;
+                    return leapReady && inBand;
                 }
 
                 return IsSignatureOpen(attack, distance, lineOfSight);
@@ -462,11 +952,263 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (!attackBag.TryDraw(IsOpen, out DemonAttack picked))
             {
+                if (farAway)
+                {
+                    StartAttack(DemonAttack.Punisher);
+                    return;
+                }
+
                 AttackCooldown = 20;
                 return;
             }
 
-            StartAttack(picked);
+            StartMelee(picked, target);
+        }
+
+        // Server-only. Start the move now, or run at the player first when the swing would fall short from here.
+        void StartMelee(DemonAttack attack, Player target)
+        {
+            if (MeleeBand(attack, out _, out float far) && Math.Abs(target.Center.X - NPC.Center.X) > far)
+            {
+                pendingAttack = attack;
+                StartAttack(DemonAttack.RunIn);
+                return;
+            }
+
+            StartAttack(attack);
+        }
+
+        static bool IsWeaponCard(DemonAttack attack)
+        {
+            return attack is DemonAttack.AxeAdvance or DemonAttack.AxeRise or DemonAttack.AxeCombo
+                or DemonAttack.AxeJumpSlam or DemonAttack.AxeCast or DemonAttack.SpearThrust or DemonAttack.SpearSweep
+                or DemonAttack.TripleStab or DemonAttack.SpearCast
+                or DemonAttack.RuinBreaker or DemonAttack.BasaltPursuit or DemonAttack.ObsidianChainfall
+                or DemonAttack.ObsidianChainrise or DemonAttack.LowCageLash or DemonAttack.AxePursuit
+                or DemonAttack.SpearLance or DemonAttack.HammerReentry or DemonAttack.ChainCross;
+        }
+
+        // Centre-to-centre gaps at which a ground swing, including its own step, hits a player who stands still. Measured from the
+        // painted masks; re-measure after re-authoring a clip. False = not a ground swing, so it never runs in.
+        static bool MeleeBand(DemonAttack attack, out float near, out float far)
+        {
+            near = 0f;
+            far = 0f;
+
+            switch (attack)
+            {
+                case DemonAttack.AxeRise:
+                    near = 95f;
+                    far = 225f;
+                    return true;
+                case DemonAttack.AxeCombo:
+                    near = 185f;
+                    far = 325f;
+                    return true;
+                case DemonAttack.AxeAdvance:
+                    near = 235f;
+                    far = 370f;
+                    return true;
+                case DemonAttack.SpearSweep:
+                    near = 125f;
+                    far = 290f;
+                    return true;
+                case DemonAttack.SpearThrust:
+                    near = 50f;
+                    far = 335f;
+                    return true;
+                case DemonAttack.SpearLance:
+                    near = 110f;
+                    far = 300f;
+                    return true;
+                case DemonAttack.TripleStab:
+                    near = 150f;
+                    far = 255f;
+                    return true;
+                case DemonAttack.RuinBreaker:
+                    near = 260f;
+                    far = 365f;
+                    return true;
+                case DemonAttack.HammerReentry:
+                    near = 100f;
+                    far = 210f;
+                    return true;
+                case DemonAttack.ObsidianChainfall:
+                    near = 380f;
+                    far = 490f;
+                    return true;
+                case DemonAttack.ObsidianChainrise:
+                    near = 60f;
+                    far = 295f;
+                    return true;
+                case DemonAttack.LowCageLash:
+                    near = 60f;
+                    far = 470f;
+                    return true;
+                case DemonAttack.ChainCross:
+                    near = 365f;
+                    far = 470f;
+                    return true;
+            }
+
+            return false;
+        }
+
+        // The height that matters for a ground swing is the floor the player is over, so jumping does not switch melee off.
+        bool SharesFloor(Player target, float tolerance)
+        {
+            float targetFloor = target.Bottom.Y;
+            if (TryFindFloor(target.Center.X, target.Bottom.Y - 16f, out float floorY))
+            {
+                targetFloor = floorY;
+            }
+
+            return Math.Abs(targetFloor - NPC.Bottom.Y) <= tolerance;
+        }
+
+        // Straight up must be clear for the rise (launch speed squared over twice gravity) at takeoff.
+        bool CanLeap(DemonAttack attack, Player target)
+        {
+            LeapTuning(attack, Math.Abs(target.Center.X - NPC.Center.X), out float upSpeed, out _, out _);
+            float rise = upSpeed * upSpeed / (2f * NpcGravity);
+            bool overFloor = TryFindFloor(target.Center.X, target.Bottom.Y - 16f, out _);
+            return overFloor && StandingOnFloor() && HasHeadroom((int)(rise / 16f) + 1);
+        }
+
+        // T2's answer to jumping: the player is in the air (or standing well above its feet) inside the spear's rising arc.
+        bool IsSpearRiseOpen(Player target, bool lineOfSight)
+        {
+            if (Tier != DemonTier.Defiled || spearRiseCooldown > 0 || weaponAway || !lineOfSight)
+            {
+                return false;
+            }
+
+            bool airborne = target.velocity.Y != 0f || target.Bottom.Y < NPC.Bottom.Y - 48f;
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            float height = NPC.Bottom.Y - target.Center.Y;
+            return airborne && gap >= 40f && gap <= 260f && height >= 70f && height <= 330f;
+        }
+
+        // Called at a supported neutral boundary. Ancient waits out owned hazards before its single weapon change.
+        // The break clock flips phaseTwo after impact; cancellation before that leaves the transition pending.
+        bool TryEnterSecondPhase()
+        {
+            if (phaseTwo || State != DemonAttack.None)
+            {
+                return false;
+            }
+
+            bool belowHalf = NPC.life <= NPC.lifeMax / 2;
+            if (Tier == DemonTier.Ancient)
+            {
+                belowHalf = NPC.life < NPC.lifeMax * 0.5f;
+            }
+
+            if (!belowHalf)
+            {
+                return false;
+            }
+
+            if (Tier == DemonTier.Ancient)
+            {
+                if (HasWeaponHazard(true))
+                {
+                    AttackCooldown = 20;
+                    return true;
+                }
+
+                StartAttack(DemonAttack.HammerShatter);
+                return true;
+            }
+
+            phaseTwo = true;
+            StartAttack(DemonAttack.Roar);
+            return true;
+        }
+
+        // Server-only: is one of this demon's own spells still so live that a melee move on top would be unfair?
+        // T1: a Spirit Ring in its first half. T2: fountain shells still hanging. T3: a Death's Grasp on the floor, and for its weapon
+        // change (phaseChange) everything else as well. Children inherit source attribution, so bolts and eruptions count.
+        bool HasWeaponHazard(bool phaseChange)
+        {
+            int skullType = ModContent.ProjectileType<DemonSpiritSkull>();
+            int fireballType = ModContent.ProjectileType<DemonFireball>();
+            int orbType = ModContent.ProjectileType<DemonDoomOrb>();
+            int waveType = ModContent.ProjectileType<DemonGraspWave>();
+
+            foreach (Projectile projectile in Main.ActiveProjectiles)
+            {
+                bool relevant = false;
+                if (Tier == DemonTier.Oolacile)
+                {
+                    relevant = projectile.type == skullType && projectile.timeLeft > DemonSpiritSkull.RingLifetimeTicks / 2;
+                }
+                else if (Tier == DemonTier.Defiled)
+                {
+                    relevant = projectile.type == fireballType && projectile.ai[1] == DemonFireball.ModeFountain;
+                }
+                else
+                {
+                    relevant = projectile.type == waveType || (phaseChange && (projectile.type == fireballType || projectile.type == orbType));
+                }
+
+                if (relevant && projectile.GetGlobalProjectile<tsorcGlobalProjectile>().TryGetSourceNPC(out NPC owner)
+                    && owner.whoAmI == NPC.whoAmI)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Server-only gate for a weapon card. Ground swings open at any gap they can hit from or run into; leaps and throws have
+        // their own bands. A closed card waits in the bag.
+        bool IsWeaponOpen(DemonAttack attack, Player target, bool lineOfSight, bool weaponHazard)
+        {
+            if (weaponHazard || weaponAway || !lineOfSight || !StandingOnFloor())
+            {
+                return false;
+            }
+
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+
+            if (MeleeBand(attack, out float near, out float far))
+            {
+                // The two thrusts split the range: the standing one is for a player already in reach, the lance always runs in first.
+                // Hammer Re-entry opens by springing backwards, so running in to do it would be silly.
+                bool needsReach = attack is DemonAttack.SpearThrust or DemonAttack.HammerReentry;
+                if ((needsReach && gap > far) || (attack == DemonAttack.SpearLance && gap <= far))
+                {
+                    return false;
+                }
+
+                // The backstep and the tell's shuffle make ~110px of room between them, so point-blank is a fair place to start. Hammer
+                // Re-entry has its own spring back inside its band and opens even nose to nose.
+                bool room = gap >= near - 100f || attack == DemonAttack.HammerReentry;
+                return weaponGroundCooldown == 0 && room && gap <= RunInMaxGap && SharesFloor(target, MeleeFloorStep);
+            }
+
+            if (attack is DemonAttack.AxeJumpSlam or DemonAttack.BasaltPursuit)
+            {
+                return weaponJumpCooldown == 0 && gap >= 150f && gap <= 430f && CanLeap(attack, target);
+            }
+
+            if (attack is DemonAttack.AxeCast or DemonAttack.SpearCast)
+            {
+                bool hasFloor = TryFindFloor(target.Center.X, target.Bottom.Y - 16f, out float floorY);
+                bool level = hasFloor && Math.Abs(floorY - NPC.Bottom.Y) <= 96f;
+                return weaponGroundCooldown == 0 && level && gap >= ThrowMinGap && gap <= ThrowMaxGap
+                    && (attack == DemonAttack.SpearCast || HasHeadroom(6));
+            }
+
+            if (attack != DemonAttack.AxePursuit || Math.Abs(target.Bottom.Y - NPC.Bottom.Y) > WeaponTargetHeightTolerance)
+            {
+                return false;
+            }
+
+            return axePursuitCooldown == 0 && weaponGroundCooldown == 0 && weaponJumpCooldown == 0 && gap >= 280f && gap <= 400f
+                && TryAxePursuitPath(target, out _, out _);
         }
 
         // Breath and Lob x2 are the bread and butter; one Leap; then the tier's signature card(s).
@@ -478,18 +1220,111 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             cards.Add(DemonAttack.CinderLob);
             cards.Add(DemonAttack.Leap);
             AddSignatureCards(cards, bagIsPhaseTwo);
+
+            if (Tier == DemonTier.Oolacile)
+            {
+                cards.Add(DemonAttack.AxeAdvance);
+                cards.Add(DemonAttack.AxeRise);
+                cards.Add(DemonAttack.AxeJumpSlam);
+                cards.Add(DemonAttack.AxePursuit);
+                if (bagIsPhaseTwo)
+                {
+                    cards.Add(DemonAttack.AxeCombo);
+                    cards.Add(DemonAttack.AxeCombo);
+                    cards.Add(DemonAttack.AxeCast);
+                }
+            }
+            else if (Tier == DemonTier.Defiled)
+            {
+                cards.Add(DemonAttack.SpearThrust);
+                cards.Add(DemonAttack.SpearSweep);
+                cards.Add(DemonAttack.SpearLance);
+                cards.Add(DemonAttack.TripleStab);
+                if (bagIsPhaseTwo)
+                {
+                    cards.Add(DemonAttack.SpearLance);
+                }
+                else
+                {
+                    cards.Add(DemonAttack.SpearCast);
+                }
+            }
+            else if (bagIsPhaseTwo)
+            {
+                cards.Add(DemonAttack.ObsidianChainfall);
+                cards.Add(DemonAttack.ObsidianChainrise);
+                cards.Add(DemonAttack.LowCageLash);
+                cards.Add(DemonAttack.ChainCross);
+            }
+            else
+            {
+                cards.Add(DemonAttack.RuinBreaker);
+                cards.Add(DemonAttack.RuinBreaker);
+                cards.Add(DemonAttack.BasaltPursuit);
+                cards.Add(DemonAttack.HammerReentry);
+            }
         }
 
         // Server-only.
         void StartAttack(DemonAttack attack)
         {
+            float runUp = NPC.velocity.X;
+            bool wasRunning = Running;
             State = attack;
             AttackTimer = 0;
-            leapLandedTick = 0;
+            leapTakeoffTick = 0;
+            leapRetargeted = false;
+            weaponPickup = false;
+            stabsDone = 0;
+            weaponLaunched = false;
+            weaponLanded = false;
+            weaponStrikeStarted = false;
+            weaponFollowupDecided = false;
+            weaponSlide = 0f;
+
+            if (WeaponAttacking)
+            {
+                FaceTowards(Main.player[NPC.target].Center.X);
+                weaponFacing = NPC.direction;
+                weaponPoseTick = 0;
+                weaponSweepReady = false;
+                weaponLandingCuePlayed = false;
+                weaponFollowupCancelled = false;
+                weaponApproachDistance = 0f;
+                NPC.velocity.X = 0f;
+
+                // A run-in carries ~32px of momentum into the tell instead of stopping dead.
+                if (wasRunning && Math.Sign(runUp) == weaponFacing)
+                {
+                    weaponSlide = runUp;
+                }
+                else if (MeleeBand(attack, out float near, out float far))
+                {
+                    float missing = MathHelper.Lerp(near, far, 0.35f) - Math.Abs(Main.player[NPC.target].Center.X - NPC.Center.X);
+                    float fastest = BackstepMaxSpeed;
+                    if (attack == DemonAttack.HammerReentry)
+                    {
+                        fastest = ReentryBackstepMaxSpeed;
+                    }
+
+                    weaponSlide = -weaponFacing * MathHelper.Clamp(missing * 0.14f, 0f, fastest);
+                }
+
+                if (State == DemonAttack.AxePursuit && !TryAxePursuitPath(Main.player[NPC.target], out weaponApproachDistance, out weaponLaunchVelocity))
+                {
+                    EndAttack();
+                    return;
+                }
+            }
 
             if (attack == DemonAttack.Leap)
             {
                 leapCooldown = LeapCooldownTicks;
+            }
+
+            if (attack == DemonAttack.SpearRise)
+            {
+                spearRiseCooldown = SpearRiseCooldownTicks;
             }
 
             NPC.netUpdate = true;
@@ -497,9 +1332,24 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected void EndAttack()
         {
+            if (WeaponAttacking)
+            {
+                weaponGroundCooldown = WeaponGroundCooldownTicks[TierIndex];
+                if (State == DemonAttack.AxePursuit)
+                {
+                    axePursuitCooldown = AxePursuitCooldownTicks;
+                }
+
+                if (State is DemonAttack.AxeJumpSlam or DemonAttack.BasaltPursuit or DemonAttack.AxePursuit)
+                {
+                    weaponJumpCooldown = WeaponJumpCooldownTicks;
+                }
+
+                ClearWeaponMotion();
+            }
+
             State = DemonAttack.None;
             AttackTimer = 0;
-            leapLandedTick = 0;
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -514,28 +1364,1618 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
+        // Clear only action-owned state; phaseTwo is permanent even when retrieval is interrupted.
+        // No weapon projectile exists, so disabling the sweep also removes every possible extra weapon hit.
+        void ClearWeaponMotion()
+        {
+            weaponSweepReady = false;
+            weaponLaunched = false;
+            weaponLanded = false;
+            weaponStrikeStarted = false;
+            weaponFollowupCancelled = false;
+            weaponFollowupDecided = false;
+            weaponPickup = false;
+            weaponSlide = 0f;
+            weaponFootwork = 0f;
+            weaponApproachDistance = 0f;
+            weaponLaunchVelocity = Vector2.Zero;
+            NPC.velocity.X = 0f;
+        }
+
+        // Keep the authored strike step while scaling only the harmless approach to its locked entry distance.
+        internal static float WeaponTravel(DemonBodyRig.Clip clip, int tick, float approachDistance)
+        {
+            tick = Math.Clamp(tick, 0, clip.Length);
+            float travel = clip.Travel[tick];
+            if (clip.ApproachStart >= 0 && clip.ApproachEnd > clip.ApproachStart)
+            {
+                float amount = (tick - clip.ApproachStart) / (float)(clip.ApproachEnd - clip.ApproachStart);
+                amount = MathHelper.Clamp(amount, 0f, 1f);
+                amount = amount * amount * (3f - 2f * amount);
+                travel += (approachDistance - clip.ApproachDistance) * amount;
+            }
+
+            return travel;
+        }
+
+        // One tick of a ground swing's motion: the clip's own step, the run-up's dying momentum and the tell's shuffle. Walls stop it
+        // and a drop of over 3 tiles holds it, but the swing always finishes: a bump in the floor must not delete an attack.
+        void MoveWeaponOnGround(DemonBodyRig.Clip clip)
+        {
+            float current = WeaponTravel(clip, weaponPoseTick, weaponApproachDistance);
+            float previous = WeaponTravel(clip, weaponPreviousTick, weaponApproachDistance);
+            float step = weaponFacing * (current - previous) * NPC.scale + weaponSlide + weaponFootwork;
+            weaponSlide *= 0.86f;
+
+            if (Math.Abs(weaponSlide) < 0.1f)
+            {
+                weaponSlide = 0f;
+            }
+
+            if (step != 0f)
+            {
+                float leadingX = NPC.Center.X + Math.Sign(step) * NPC.width * 0.5f + step;
+                bool hasFloor = TryFindFloor(leadingX, NPC.Bottom.Y - 24f, out float floorY);
+                if (!hasFloor || floorY - NPC.Bottom.Y > 48f)
+                {
+                    step = 0f;
+                    weaponSlide = 0f;
+                }
+            }
+
+            NPC.velocity.X = step;
+            Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+        }
+
+        // Axe Pursuit's rising strike owns its clock; landing never starts or extends the uppercut. False = the attack ended.
+        bool TickAxePursuit(DemonBodyRig.Clip clip, Player target)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            if (authority && (!NPC.active || !target.active || target.dead))
+            {
+                EndAttack();
+                return false;
+            }
+
+            if (weaponPoseTick <= clip.JumpStart)
+            {
+                return true;
+            }
+
+            if (authority && !weaponLaunched)
+            {
+                weaponRig.Evaluate("AxeRisingPursuit", clip.JumpStart, "walk_armed", 0f, 0f, false, null);
+                Vector2 horns = weaponRig.GetSocket("horns", NPC.Bottom, weaponFacing, NPC.scale, NPC.rotation);
+                int clearance = Math.Max(NPC.height, (int)Math.Ceiling(NPC.Bottom.Y - horns.Y + 16f));
+                if (!StandingOnFloor() || !IsWeaponFlightClear(NPC.position, weaponLaunchVelocity, PursuitFlightTicks, clearance))
+                {
+                    EndAttack();
+                    return false;
+                }
+
+                weaponLaunched = true;
+                NPC.velocity = weaponLaunchVelocity;
+                NPC.netUpdate = true;
+            }
+
+            if (weaponLaunched && !weaponLanded)
+            {
+                if (authority && AttackTimer > clip.JumpStart + 1 && !StandingOnFloor())
+                {
+                    float expectedY = weaponLaunchVelocity.Y + NpcGravity * (AttackTimer - clip.JumpStart - 1);
+                    expectedY = Math.Min(10f, expectedY);
+                    bool wall = NPC.collideX;
+                    bool deflected = Math.Abs(NPC.velocity.Y - expectedY) > 0.5f;
+                    if (wall || deflected)
+                    {
+                        EndAttack();
+                        return false;
+                    }
+                }
+
+                NPC.velocity.X = weaponLaunchVelocity.X;
+                if (AttackTimer - clip.JumpStart > PursuitFlightTicks)
+                {
+                    // Wait vertically if tile rounding or a missing floor delays the landing acknowledgement.
+                    NPC.velocity.X = 0f;
+                }
+
+                if (authority && AttackTimer > clip.JumpStart + 3 && StandingOnFloor())
+                {
+                    weaponLanded = true;
+                    weaponPoseTick = Math.Max(weaponPoseTick, clip.Landing);
+                    weaponSweepReady = false;
+                    NPC.velocity.X = 0f;
+                    NPC.netUpdate = true;
+                }
+                else if (!weaponLanded && weaponPoseTick >= clip.Landing)
+                {
+                    // A removed floor cannot stretch the live cut. Hold the finished air pose until landing or bail.
+                    weaponPoseTick = clip.Landing - 1;
+                }
+
+                if (authority && AttackTimer > clip.JumpStart + WeaponFlightBailTicks)
+                {
+                    EndAttack();
+                    return false;
+                }
+            }
+
+            if (authority && !weaponStrikeStarted && !weaponLanded && weaponPoseTick >= clip.FirstLive)
+            {
+                weaponStrikeStarted = true;
+                NPC.netUpdate = true;
+            }
+
+            return true;
+        }
+
+        // Validate the exact ground route and the uppercut's 40px flight before committing.
+        // Approach distance is in native pixels; all collision probes use the real scaled world displacement.
+        bool TryAxePursuitPath(Player target, out float approachDistance, out Vector2 launch)
+        {
+            approachDistance = 0f;
+            launch = Vector2.Zero;
+
+            if (NPC.scale <= 0f || !StandingOnFloor())
+            {
+                return false;
+            }
+
+            int facing = Math.Sign(target.Center.X - NPC.Center.X);
+            if (State == DemonAttack.AxePursuit)
+            {
+                facing = weaponFacing;
+            }
+
+            if (facing == 0)
+            {
+                return false;
+            }
+
+            DemonBodyRig.Clip clip = bodyRig.GetClip("AxeRisingPursuit");
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            approachDistance = Math.Max(0f, gap / NPC.scale - clip.ApproachStandoff);
+            weaponRig.Evaluate("AxeRisingPursuit", 0f, "walk_armed", 0f, 0f, false, null);
+            Vector2 horns = weaponRig.GetSocket("horns", NPC.Bottom, facing, NPC.scale, NPC.rotation);
+            int height = Math.Max(NPC.height, (int)Math.Ceiling(NPC.Bottom.Y - horns.Y + 16f));
+            Vector2 position = NPC.position;
+
+            for (int tick = 1; tick <= clip.JumpStart; tick++)
+            {
+                float current = WeaponTravel(clip, tick, approachDistance);
+                float previous = WeaponTravel(clip, tick - 1, approachDistance);
+                Vector2 requested = new Vector2(facing * (current - previous) * NPC.scale, 0f);
+                Vector2 permitted = Collision.TileCollision(position, requested, NPC.width, NPC.height);
+                position += permitted;
+                Vector2 support = Collision.TileCollision(position, new Vector2(0f, 2f), NPC.width, NPC.height);
+                Vector2 core = position + new Vector2(NPC.width * 0.5f - 8f, 0f);
+                Vector2 coreSupport = Collision.TileCollision(core, new Vector2(0f, 2f), 16, NPC.height);
+                Vector2 clearance = position - new Vector2(0f, height - NPC.height);
+                if (Math.Abs(permitted.X - requested.X) > 0.1f || support.Y >= 1.9f || coreSupport.Y >= 1.9f
+                    || Collision.SolidCollision(clearance, NPC.width, height))
+                {
+                    return false;
+                }
+            }
+
+            float landingX = position.X + NPC.width * 0.5f + facing * 40f * NPC.scale;
+            if (!TryFindFloor(landingX, target.Bottom.Y - 16f, out float floorY))
+            {
+                return false;
+            }
+
+            float deltaY = floorY - position.Y - NPC.height;
+            if (Math.Abs(deltaY) > WeaponTargetHeightTolerance)
+            {
+                return false;
+            }
+
+            launch.X = facing * 40f * NPC.scale / PursuitFlightTicks;
+            launch.Y = (deltaY - NpcGravity * PursuitFlightTicks * (PursuitFlightTicks + 1f) * 0.5f) / PursuitFlightTicks;
+            return IsWeaponFlightClear(position, launch, PursuitFlightTicks, height);
+        }
+
+        bool IsWeaponFlightClear(Vector2 position, Vector2 launch, int duration, int clearanceHeight)
+        {
+            Vector2 velocity = launch;
+            for (int tick = 1; tick <= duration; tick++)
+            {
+                velocity.Y = Math.Min(10f, velocity.Y + NpcGravity);
+                Vector2 permitted = Collision.TileCollision(position, velocity, NPC.width, NPC.height);
+                bool wall = Math.Abs(permitted.X - velocity.X) > 0.1f;
+                bool floor = permitted.Y < velocity.Y - 0.1f;
+                bool ceiling = permitted.Y > velocity.Y + 0.1f;
+                if (wall || ceiling || (floor && tick != duration))
+                {
+                    return false;
+                }
+
+                position += permitted;
+                Vector2 clearance = position - new Vector2(0f, clearanceHeight - NPC.height);
+                if (Collision.SolidCollision(clearance, NPC.width, clearanceHeight))
+                {
+                    return false;
+                }
+            }
+
+            Vector2 support = Collision.TileCollision(position, new Vector2(0f, 2f), NPC.width, NPC.height);
+            Vector2 core = position + new Vector2(NPC.width * 0.5f - 8f, 0f);
+            Vector2 coreSupport = Collision.TileCollision(core, new Vector2(0f, 2f), 16, NPC.height);
+            return support.Y < 1.9f && coreSupport.Y < 1.9f;
+        }
+
+        // Server picks, clients follow: one tick of any weapon clip. Order: advance the pose → move (leap, pursuit or ground) →
+        // poise → cues → end. Timings live in the clips (AuthorCombatPolish.py). Axe: advance 52t tell / 14t live, rise 40 / 14,
+        // combo 46 / 14 + 14 with 36 harmless ticks between. Spear: thrust 38 / 15, lance 22 / 15 after its run-in, rise 34 / 15,
+        // stabs 36 (30 when chained) / 12. Hammer: breaker 60 / 14, re-entry 49 / 14, leaps 26-44 crouch / 12. Chain: 3 turns then a
+        // throw, 72-78 / 14-15. Every live window is under the player's 22t roll.
+        void TickWeaponAttack(Player target)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
+            weaponPreviousTick = weaponPoseTick;
+            weaponPreviousFeet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            weaponSweepReady = true;
+            weaponPoseTick = Math.Min(weaponPoseTick + 1, clip.Length);
+            NPC.velocity.X = 0f;
+
+            if (AttackTimer == 1)
+            {
+                PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.45f });
+            }
+
+            // Breakable until two thirds of the tell (a leap: of the crouch), hyper-armored to the last live tick, open after it.
+            int commit = clip.FirstLive * 2 / 3;
+            if (clip.JumpStart >= 0)
+            {
+                commit = clip.JumpStart * 2 / 3;
+            }
+            else if (clip.Release >= 0)
+            {
+                commit = clip.Release * 2 / 3;
+            }
+
+            if (!WeaponLeap && State != DemonAttack.AxePursuit)
+            {
+                TurnAndShuffle(clip, target, commit, authority);
+            }
+
+            NPC.direction = weaponFacing;
+            NPC.spriteDirection = weaponFacing;
+
+            if (State == DemonAttack.AxePursuit)
+            {
+                if (!TickAxePursuit(clip, target))
+                {
+                    return;
+                }
+
+                if (weaponPoseTick <= clip.JumpStart)
+                {
+                    MoveWeaponOnGround(clip);
+                }
+            }
+            else if (WeaponLeap)
+            {
+                float reach = LeapReach(clip);
+                float side = Math.Sign(target.Center.X - NPC.Center.X);
+                if (side == 0f)
+                {
+                    side = weaponFacing;
+                }
+
+                float aimFloor = target.Bottom.Y;
+                if (TryFindFloor(target.Center.X, target.Bottom.Y - 16f, out float floorY))
+                {
+                    aimFloor = floorY;
+                }
+
+                // The one re-aim at the top leads by most of the fall, so simply running on in a straight line does not beat it.
+                // Standing still is unaffected; stopping, turning or rolling under the fall is the answer.
+                float leadTicks = LeapLeadTicks;
+                if (weaponLaunched && !weaponLanded && !leapRetargeted && NPC.velocity.Y >= 0f)
+                {
+                    LeapTuning(State, 0f, out _, out float descentGravity, out _);
+                    leadTicks = LeapApexLead * LeapTicksRemaining(NPC.velocity.Y, aimFloor - NPC.Bottom.Y, descentGravity);
+                }
+
+                float lead = MathHelper.Clamp(target.velocity.X * leadTicks, -LeapMaxLead, LeapMaxLead);
+                float aimX = target.Center.X + lead - side * reach;
+
+                // Already inside the weapon's reach: leap on the spot rather than backwards. The chained mace lands so far out that
+                // it springs back off the player instead.
+                float backLimit = 0f;
+                if (clip.DamageShape == "mace")
+                {
+                    backLimit = MaceLeapMaxBackstep;
+                }
+
+                if ((aimX - NPC.Center.X) * side < -backLimit)
+                {
+                    aimX = NPC.Center.X - side * backLimit;
+                }
+
+                if (!TickWeaponLeap(clip, aimX, aimFloor, (int)side, authority))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                MoveWeaponOnGround(clip);
+            }
+
+            if (State == DemonAttack.TripleStab && !TickStabChain(ref clip, target, authority))
+            {
+                return;
+            }
+
+            // Chain Cross: with the mace hauled back overhead, the server decides whether the rising cut still has someone in front of it.
+            // If not, the cancel clip (the same one up to here) lets the chain drop. Clients wait on the tick before for the answer.
+            if (State == DemonAttack.ChainCross && weaponPoseTick >= clip.PlantEnd && !weaponFollowupDecided)
+            {
+                weaponSweepReady = false;
+                if (authority)
+                {
+                    float forward = (target.Center.X - NPC.Center.X) * weaponFacing;
+                    bool inFront = forward >= ChainCrossNear && forward <= ChainCrossFar && SharesFloor(target, MeleeFloorStep);
+                    weaponFollowupDecided = true;
+                    weaponFollowupCancelled = !inFront;
+                    clip = bodyRig.GetClip(WeaponClip);
+                    NPC.netUpdate = true;
+                }
+                else
+                {
+                    weaponPoseTick = clip.PlantEnd - 1;
+                }
+            }
+
+            if (weaponPoseTick <= commit && !weaponLaunched)
+            {
+                Poise.AttackTelegraphing = true;
+            }
+            else if (weaponPoseTick <= clip.LastLive || weaponPoseTick <= clip.Release)
+            {
+                Poise.AttackCommitted = true;
+            }
+
+            // Between its two cuts Chain Cross is open again.
+            if (State == DemonAttack.ChainCross && weaponPoseTick > clip.FirstLive && weaponPoseTick < clip.PlantEnd
+                && !DemonBodyRig.IsLive(clip, weaponPoseTick))
+            {
+                Poise.AttackCommitted = false;
+            }
+
+            if (State == DemonAttack.HammerShatter && weaponPoseTick > clip.LastLive)
+            {
+                if (authority && !phaseTwo)
+                {
+                    phaseTwo = true;
+                    NPC.netUpdate = true;
+                }
+
+                int roarTick = weaponPoseTick - clip.LastLive;
+                if (roarTick <= RoarTicks)
+                {
+                    PhaseEntryEffects(roarTick);
+                }
+            }
+
+            bool newTick = weaponPreviousTick != weaponPoseTick;
+            if (weaponPoseTick == commit && newTick && clip.Grab < 0)
+            {
+                CommitCue(GetBodySocket("nearGrip"));
+            }
+
+            bool live = DemonBodyRig.IsLive(clip, weaponPoseTick);
+            bool wasLive = DemonBodyRig.IsLive(clip, weaponPreviousTick);
+            if (live && !wasLive)
+            {
+                PlaySound(SoundID.Item1 with { Pitch = -0.55f, Volume = 0.85f });
+                if (clip.DamageShape == "mace")
+                {
+                    PlaySound(SoundID.DD2_MonkStaffSwing with { Volume = 1f, Pitch = -0.1f });
+                }
+            }
+
+            // One swish each time the wheeling mace comes round the front. They close up and climb: the last one is the warning.
+            if (clip.Whooshes != null && newTick)
+            {
+                int turn = Array.IndexOf(clip.Whooshes, weaponPoseTick);
+                if (turn >= 0)
+                {
+                    PlaySound(SoundID.DD2_MonkStaffSwing with { Volume = 0.55f + 0.15f * turn, Pitch = -0.6f + 0.18f * turn, MaxInstances = 4 });
+                }
+            }
+
+            if (clip.Cuts != null && newTick && authority)
+            {
+                foreach (int[] cut in clip.Cuts)
+                {
+                    if (weaponPoseTick == cut[0])
+                    {
+                        SpawnWhiteArc(cut[1] - cut[0] + 1, cut[2]);
+                    }
+                }
+            }
+
+            if (clip.Impacts != null && newTick && Array.IndexOf(clip.Impacts, weaponPoseTick) >= 0)
+            {
+                WeaponImpact(clip);
+            }
+
+            if (weaponLanded && !weaponLandingCuePlayed)
+            {
+                // A slam lands on its weapon; the rising pursuit only lands on its feet.
+                weaponLandingCuePlayed = true;
+                if (WeaponLeap)
+                {
+                    WeaponImpact(clip);
+                }
+                else
+                {
+                    SpawnDirtBurst(NPC.Bottom, 0.5f);
+                    PlaySound(SoundID.DeerclopsStep with { Volume = 0.8f });
+                }
+            }
+
+            if (State == DemonAttack.AxeReclaim && weaponPoseTick == 1)
+            {
+                SpawnDirtBurst(NPC.Bottom, 0.6f);
+                PlaySlamSound(NPC.Bottom);
+            }
+
+            if (weaponPoseTick == clip.Release && newTick)
+            {
+                PlaySound(SoundID.Item1 with { Pitch = -0.35f, Volume = 1f });
+                if (authority)
+                {
+                    ThrowWeapon(clip, target);
+                }
+            }
+
+            if (weaponPoseTick == clip.Grab && newTick)
+            {
+                PlaySound(SoundID.Item7 with { Pitch = -0.2f, Volume = 0.8f });
+                SpawnDirtBurst(new Vector2(GetWeaponContact(clip).X, NPC.Bottom.Y), 0.4f);
+                if (authority)
+                {
+                    TakeWeaponBack();
+                }
+            }
+
+            if (!authority || weaponPoseTick < clip.Length)
+            {
+                return;
+            }
+
+            // What a throw leads into. Everything else goes back to neutral.
+            if (State == DemonAttack.AxeCast && weaponAway)
+            {
+                StartAttack(DemonAttack.AxeReclaim);
+                return;
+            }
+
+            if (State == DemonAttack.SpearCast && weaponAway)
+            {
+                pendingAttack = DemonAttack.Breath;
+                StartAttack(DemonAttack.RunIn);
+                return;
+            }
+
+            EndAttack();
+        }
+
+        // During a tell it keeps turning to the player until the commit flash, and takes small steps so the swing's reach fits the
+        // gap. Between a combo's cuts it may turn again. A clip that starts with the blade in the ground turns only once it is out.
+        void TurnAndShuffle(DemonBodyRig.Clip clip, Player target, int commit, bool authority)
+        {
+            bool bladePlanted = (State == DemonAttack.TripleStab && stabsDone > 0) || State == DemonAttack.AxeReclaim;
+            bool inTell = weaponPoseTick <= commit && clip.Grab < 0;
+            if (bladePlanted && weaponPoseTick < 14)
+            {
+                inTell = false;
+            }
+
+            bool betweenCuts = weaponPoseTick >= clip.RefaceStart && weaponPoseTick <= clip.RefaceEnd && clip.RefaceStart >= 0;
+            float toTarget = target.Center.X - NPC.Center.X;
+
+            if (authority && (inTell || betweenCuts) && toTarget * weaponFacing < -TurnMargin)
+            {
+                weaponFacing = -weaponFacing;
+                weaponSlide = 0f;
+                NPC.netUpdate = true;
+            }
+
+            float wantedStep = 0f;
+            if (inTell && State != DemonAttack.HammerReentry && MeleeBand(State, out float near, out float far))
+            {
+                float offset = toTarget * weaponFacing - MathHelper.Lerp(near, far, 0.5f);
+                if (Math.Abs(offset) > 20f)
+                {
+                    wantedStep = MathHelper.Clamp(offset * 0.05f, -TellStepSpeed, TellStepSpeed);
+                }
+            }
+
+            // Ease in and out, and let the walk cycle show through the legs by as much as it is really moving.
+            float forwardStep = MathHelper.Lerp(weaponFootwork * weaponFacing, wantedStep, 0.2f);
+            if (Math.Abs(forwardStep) < 0.05f)
+            {
+                forwardStep = 0f;
+            }
+
+            if (weaponSlide * weaponFacing < -1.5f)
+            {
+                EmitKickDust();
+            }
+
+            weaponFootwork = forwardStep * weaponFacing;
+            float legSpeed = Math.Abs(forwardStep) + Math.Abs(weaponSlide);
+            weaponLegBlend = MathHelper.Lerp(weaponLegBlend, MathHelper.Clamp(legSpeed / 1.2f, 0f, 1f), 0.25f);
+
+            if (weaponPoseTick > commit + 4 && !betweenCuts)
+            {
+                weaponLegBlend = 0f;
+            }
+        }
+
+        // Triple Stab: with the spear in the ground, the server decides whether there is another one in it. In reach and in front →
+        // the chained clip, which starts with the blade planted. Otherwise the same clip plays on: pull out, stand down.
+        // Clients wait on PlantEnd for the answer. False = this tick's clip has been replaced.
+        bool TickStabChain(ref DemonBodyRig.Clip clip, Player target, bool authority)
+        {
+            if (weaponPoseTick < clip.PlantEnd || weaponFollowupDecided)
+            {
+                return true;
+            }
+
+            if (!authority)
+            {
+                weaponPoseTick = clip.PlantEnd;
+                return true;
+            }
+
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            bool inReach = gap <= 330f && SharesFloor(target, MeleeFloorStep);
+            NPC.netUpdate = true;
+
+            if (stabsDone + 1 < StabCount && inReach)
+            {
+                stabsDone++;
+                weaponPoseTick = 0;
+                weaponPreviousTick = 0;
+                weaponSweepReady = false;
+                return false;
+            }
+
+            weaponFollowupDecided = true;
+            return true;
+        }
+
+        // ------------------------------------------------------------------------------------------------ tracked leaps
+
+        // How each leap flies: launch speed up, gravity multiplier on the way down, and the cap on horizontal speed.
+        // The high slams hang and then drop (2.2x gravity); the ordinary leap is low and quick; a reclaim only has to arrive.
+        void LeapTuning(DemonAttack attack, float gap, out float upSpeed, out float descentGravity, out float maxSpeed)
+        {
+            upSpeed = 8.6f;
+            descentGravity = 2.2f;
+            maxSpeed = 11.5f;
+
+            if (attack == DemonAttack.Leap)
+            {
+                upSpeed = MathHelper.Lerp(6f, 7.4f, MathHelper.Clamp((gap - 150f) / 350f, 0f, 1f));
+                descentGravity = 1.5f;
+                maxSpeed = 11f;
+
+                // The spear comes down 70px nearer the body than the axe does, so T2 has to cover that ground itself.
+                if (Tier == DemonTier.Defiled)
+                {
+                    maxSpeed = 13.5f;
+                }
+                else if (Tier == DemonTier.Ancient)
+                {
+                    upSpeed = Math.Max(upSpeed, 6.8f);
+                    maxSpeed = 13f;
+                }
+            }
+            else if (attack == DemonAttack.BasaltPursuit)
+            {
+                // The big one: ten tiles up, a long hang, then it drops like a rock.
+                upSpeed = 9.6f;
+                descentGravity = 2.5f;
+                maxSpeed = 12.5f;
+            }
+            else if (attack == DemonAttack.AxeReclaim)
+            {
+                upSpeed = MathHelper.Lerp(6.6f, 9.4f, MathHelper.Clamp((gap - 120f) / 480f, 0f, 1f));
+                descentGravity = 1.6f;
+                maxSpeed = 14f;
+            }
+        }
+
+        // Ticks until a fall from here reaches deltaY px below (negative = above) the current feet. Same order as the engine: AI adds
+        // the extra pull once it is falling, gravity is added after AI, then it moves. Fall speed caps at 10.
+        static int LeapTicksRemaining(float velocityY, float deltaY, float descentGravity)
+        {
+            float height = 0f;
+            int ticks = 1;
+
+            for (; ticks < WeaponFlightBailTicks; ticks++)
+            {
+                if (velocityY >= 0f)
+                {
+                    velocityY += NpcGravity * (descentGravity - 1f);
+                }
+
+                velocityY = Math.Min(10f, velocityY + NpcGravity);
+                height += velocityY;
+
+                if (velocityY > 0f && height >= deltaY)
+                {
+                    break;
+                }
+            }
+
+            return ticks;
+        }
+
+        // Server-only. Solve a ballistic launch whose airtime ends on the aim's floor. A higher floor gets a higher jump.
+        void LaunchLeap(float aimX, float aimFloor)
+        {
+            LeapTuning(State, Math.Abs(aimX - NPC.Center.X), out float upSpeed, out float descentGravity, out float maxSpeed);
+            float climb = NPC.Bottom.Y - aimFloor + 32f;
+            float neededSpeed = (float)Math.Sqrt(Math.Max(0f, 2f * NpcGravity * climb));
+            upSpeed = MathHelper.Clamp(neededSpeed, upSpeed, 12f);
+
+            leapTakeoffTick = AttackTimer;
+            leapAirTicks = LeapTicksRemaining(-upSpeed, aimFloor - NPC.Bottom.Y, descentGravity);
+            leapRetargeted = false;
+            weaponLaunchVelocity.X = MathHelper.Clamp((aimX - NPC.Center.X) / leapAirTicks, -maxSpeed, maxSpeed);
+            weaponLaunchVelocity.Y = -upSpeed;
+            weaponLaunched = true;
+            NPC.velocity = weaponLaunchVelocity;
+            NPC.netUpdate = true;
+        }
+
+        // Every airborne tick, on every machine. The server steers; clients fly the synced horizontal speed.
+        void SteerLeap(float aimX, float aimFloor, int side, bool authority)
+        {
+            LeapTuning(State, 0f, out _, out float descentGravity, out float maxSpeed);
+
+            if (NPC.velocity.Y < 0f)
+            {
+                if (authority)
+                {
+                    int remaining = Math.Max(6, leapAirTicks - (AttackTimer - leapTakeoffTick));
+                    float wanted = MathHelper.Clamp((aimX - NPC.Center.X) / remaining, -maxSpeed, maxSpeed);
+                    weaponLaunchVelocity.X = MathHelper.Lerp(weaponLaunchVelocity.X, wanted, LeapAscentSteering);
+
+                    if ((AttackTimer - leapTakeoffTick) % 6 == 0)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+            }
+            else
+            {
+                // Top of the arc: one full re-aim (and turn), then the line is locked all the way down.
+                if (authority && !leapRetargeted)
+                {
+                    leapRetargeted = true;
+                    int remaining = LeapTicksRemaining(NPC.velocity.Y, aimFloor - NPC.Bottom.Y, descentGravity);
+                    leapAirTicks = AttackTimer - leapTakeoffTick + remaining;
+                    weaponLaunchVelocity.X = MathHelper.Clamp((aimX - NPC.Center.X) / remaining, -maxSpeed, maxSpeed);
+                    weaponFacing = side;
+                    NPC.netUpdate = true;
+                }
+
+                NPC.velocity.Y += NpcGravity * (descentGravity - 1f);
+            }
+
+            NPC.velocity.X = weaponLaunchVelocity.X;
+        }
+
+        // The damage shape whose middle is the part that meets the ground: a head without its haft, or whatever the clip swings.
+        static string ContactShape(DemonBodyRig.Clip clip)
+        {
+            return clip.DamageShape switch
+            {
+                "axe_haft" => "axe",
+                "hammer_haft" => "hammer",
+                _ => clip.DamageShape
+            };
+        }
+
+        // px from the feet to where this leap's weapon comes down: the axe/hammer/mace head's middle, or 40px up the shaft from the spear's
+        // point, so the point itself lands past a player who is backing off.
+        float LeapReach(DemonBodyRig.Clip clip)
+        {
+            weaponRig.Evaluate(WeaponClip, clip.Landing, "walk_armed", 0f, 0f, false, null);
+            Vector2 contact = weaponRig.GetWeaponPoint(ContactShape(clip), false, Vector2.Zero, -1, NPC.scale, 0f);
+            float reach = Math.Abs(contact.X);
+            if (Tier == DemonTier.Defiled)
+            {
+                reach -= 40f;
+            }
+
+            return reach;
+        }
+
+        // A clip with a jump in it: crouch → launch → the authored rise stretched over the real airtime → strike → recovery on the floor.
+        // Downward cuts start LeapStrikeLeadTicks before touchdown; a falling thrust starts at the apex and holds until it lands.
+        // False = the attack ended.
+        bool TickWeaponLeap(DemonBodyRig.Clip clip, float aimX, float aimFloor, int side, bool authority)
+        {
+            if (!weaponLaunched)
+            {
+                if (weaponPoseTick <= clip.JumpStart)
+                {
+                    return true;
+                }
+
+                if (!authority)
+                {
+                    weaponPoseTick = clip.JumpStart;
+                    return true;
+                }
+
+                weaponFacing = side;
+                LaunchLeap(aimX, aimFloor);
+            }
+
+            if (weaponLanded)
+            {
+                return true;
+            }
+
+            // Read the footing before steering: SteerLeap's extra fall speed would make a standing demon look like a falling one.
+            int flightTicks = AttackTimer - leapTakeoffTick;
+            bool landed = flightTicks > 4 && NPC.velocity.Y >= 0f && StandingOnFloor();
+            if (flightTicks > 0 && !landed)
+            {
+                SteerLeap(aimX, aimFloor, side, authority);
+            }
+
+            if (flightTicks == 1)
+            {
+                PlaySound(SoundID.Item32 with { Volume = 0.8f, Pitch = -0.5f });
+                SpawnDirtBurst(NPC.Bottom, 0.4f);
+            }
+
+            if (authority && landed)
+            {
+                weaponLanded = true;
+                NPC.velocity.X = 0f;
+                NPC.netUpdate = true;
+
+                if (weaponStrikeStarted)
+                {
+                    weaponPoseTick = Math.Max(weaponPoseTick, clip.Landing);
+                }
+                else
+                {
+                    // Caught early by a ledge: the cut still comes, from the floor, with all of its wind-up showing.
+                    weaponStrikeStarted = true;
+                    weaponPoseTick = clip.FirstLive;
+                }
+
+                return true;
+            }
+
+            if (authority && !weaponStrikeStarted && NPC.velocity.Y >= 0f && (clip.StrikeAtApex || LandsWithin(LeapStrikeLeadTicks)))
+            {
+                weaponStrikeStarted = true;
+                weaponPoseTick = clip.FirstLive;
+                NPC.netUpdate = true;
+            }
+
+            if (!weaponStrikeStarted)
+            {
+                int strikeLead = LeapStrikeLeadTicks;
+                if (clip.StrikeAtApex)
+                {
+                    strikeLead = leapAirTicks / 2;
+                }
+
+                float risen = flightTicks / (float)Math.Max(1, leapAirTicks - strikeLead);
+                int riseLength = clip.FirstLive - 1 - clip.JumpStart;
+                weaponPoseTick = clip.JumpStart + (int)(MathHelper.Clamp(risen, 0f, 1f) * riseLength);
+            }
+            else if (clip.PoseHold >= 0)
+            {
+                weaponPoseTick = Math.Min(weaponPoseTick, clip.PoseHold);
+            }
+            else
+            {
+                // The floor went away under it: hold the finished, harmless cut instead of a live one.
+                weaponPoseTick = Math.Min(weaponPoseTick, clip.LastLive + 1);
+            }
+
+            if (authority && flightTicks > WeaponFlightBailTicks)
+            {
+                EndAttack();
+                return false;
+            }
+
+            return true;
+        }
+
+        // Will this fall touch down in the next few ticks? Walks the real collider along the real fall; sloped tiles, which
+        // TileCollision lets through, are caught by the floor scan.
+        bool LandsWithin(int ticks)
+        {
+            LeapTuning(State, 0f, out _, out float descentGravity, out _);
+            Vector2 position = NPC.position;
+            Vector2 velocity = NPC.velocity;
+
+            for (int ahead = 1; ahead <= ticks; ahead++)
+            {
+                velocity.Y = Math.Min(10f, velocity.Y + NpcGravity * descentGravity);
+                Vector2 permitted = Collision.TileCollision(position, velocity, NPC.width, NPC.height);
+                if (permitted.Y < velocity.Y - 0.05f)
+                {
+                    return true;
+                }
+
+                position += permitted;
+                float centerX = position.X + NPC.width * 0.5f;
+                if (TryFindFloor(centerX, position.Y + NPC.height - 24f, out float floorY) && position.Y + NPC.height >= floorY)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // ------------------------------------------------------------------------------------------------ run-in
+
+        // Sprint at the player until the pending move can reach them. Breakable the whole way. Gives up after RunInMaxTicks, or half
+        // a second without sight, and then only pauses briefly before choosing again.
+        void TickRunIn(Player target)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            Poise.AttackTelegraphing = true;
+
+            float speed = RunSpeeds[TierIndex];
+            if (phaseTwo)
+            {
+                speed = RunSpeedsPhaseTwo[TierIndex];
+            }
+
+            if (AttackTimer == 1)
+            {
+                PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.55f, Pitch = 0.15f });
+            }
+
+            tsorcRevampAIs.FighterAI(NPC, speed, 0.2f, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
+
+            if (!authority || !StandingOnFloor() || NPC.velocity.Y < 0f)
+            {
+                if (authority && AttackTimer > RunInMaxTicks * 2)
+                {
+                    GiveUpRunIn();
+                }
+
+                return;
+            }
+
+            float startGap = 230f; // breath range for the unarmed follow-up to Spear Cast
+            if (MeleeBand(pendingAttack, out float near, out float far))
+            {
+                startGap = MathHelper.Lerp(near, far, 0.75f);
+            }
+
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            if (gap <= startGap && SharesFloor(target, MeleeFloorStep) && noSightTicks == 0)
+            {
+                StartAttack(pendingAttack);
+                return;
+            }
+
+            if (AttackTimer > RunInMaxTicks || noSightTicks > RunInBlindTicks)
+            {
+                // A breath still reaches from where it got to; a swing would not.
+                if (pendingAttack == DemonAttack.Breath && noSightTicks == 0 && NPC.Distance(target.Center) <= BreathMaxRange)
+                {
+                    StartAttack(DemonAttack.Breath);
+                    return;
+                }
+
+                GiveUpRunIn();
+            }
+        }
+
+        void GiveUpRunIn()
+        {
+            EndAttack();
+            AttackCooldown = 20;
+        }
+
+        // ------------------------------------------------------------------------------------------------ thrown weapon
+
+        // Server-only, on the release tick. The throw starts exactly where the hand last held the weapon and ends in the pose its owner
+        // will take it back from, with the blade on the spot where the player is standing now.
+        void ThrowWeapon(DemonBodyRig.Clip clip, Player target)
+        {
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            string shape = ThrownShape;
+            weaponRig.Evaluate(WeaponClip, clip.Release - 1, "walk_armed", 0f, 0f, false, null);
+            Vector2 start = weaponRig.GetWeaponPoint(shape, false, feet, weaponFacing, NPC.scale, 0f);
+            weaponRig.GetWeaponGrip(feet, weaponFacing, NPC.scale, 0f, out float startDegrees);
+
+            GetPlantedPose(out Vector2 center, out Vector2 tip, out float plantDegrees);
+            float bladeX = target.Center.X;
+            float reach = ThrowMinGap * 0.8f;
+            if ((bladeX - NPC.Center.X) * weaponFacing < reach)
+            {
+                bladeX = NPC.Center.X + weaponFacing * reach;
+            }
+
+            if (!TryFindFloor(bladeX, target.Bottom.Y - 16f, out float floorY))
+            {
+                floorY = NPC.Bottom.Y;
+            }
+
+            // Both offsets are (forward, down) from the owner's feet; only the part of the weapon that bites lands on bladeX.
+            Vector2 plant = new Vector2(bladeX - weaponFacing * (tip.X - center.X), floorY + center.Y);
+            float flightTicks = MathHelper.Clamp((int)(Vector2.Distance(start, plant) / ThrowSpeed), ThrowMinTicks, ThrowMaxTicks);
+
+            int index = Projectile.NewProjectile(NPC.GetSource_FromAI(), start, Vector2.Zero, ModContent.ProjectileType<DemonThrownWeapon>(),
+                thrownWeaponDamage, 5f, Main.myPlayer, NPC.whoAmI, (float)Tier, flightTicks);
+            if (index < 0 || index >= Main.maxProjectiles)
+            {
+                return;
+            }
+
+            ((DemonThrownWeapon)Main.projectile[index].ModProjectile).Launch(start, startDegrees, plant, plantDegrees, floorY, weaponFacing);
+            weaponAway = true;
+            NPC.netUpdate = true;
+        }
+
+        string ThrownShape
+        {
+            get
+            {
+                if (Tier == DemonTier.Defiled)
+                {
+                    return "spear_sweep";
+                }
+
+                return "axe";
+            }
+        }
+
+        // Texture-space centre the thrown weapon turns about (the middle of its damage shape).
+        internal Vector2 ThrownWeaponOrigin(string shape)
+        {
+            return weaponRig.WeaponPivot + weaponRig.GetShapeOffset(shape, false);
+        }
+
+        // How the weapon sits in the ground, taken from the first held frame of the clip that pulls it out: the middle and the biting
+        // end of the blade as (px in front of the feet, px below them), and its angle.
+        void GetPlantedPose(out Vector2 center, out Vector2 tip, out float degrees)
+        {
+            string clipName = "AxeReclaim";
+            float tick = 0f;
+            if (Tier == DemonTier.Defiled)
+            {
+                clipName = "SpearPickup";
+                tick = bodyRig.GetClip(clipName).Grab;
+            }
+
+            weaponRig.Evaluate(clipName, tick, "walk_armed", 0f, 0f, false, null);
+            center = weaponRig.GetWeaponPoint(ThrownShape, false, Vector2.Zero, -1, NPC.scale, 0f);
+            tip = center;
+            if (Tier == DemonTier.Defiled)
+            {
+                tip = weaponRig.GetWeaponPoint(ThrownShape, true, Vector2.Zero, -1, NPC.scale, 0f);
+            }
+
+            // The art faces left, so forward is -X.
+            center.X = -center.X;
+            tip.X = -tip.X;
+            weaponRig.GetWeaponGrip(Vector2.Zero, -1, NPC.scale, 0f, out degrees);
+        }
+
+        DemonThrownWeapon FindThrownWeapon()
+        {
+            int thrownType = ModContent.ProjectileType<DemonThrownWeapon>();
+
+            foreach (Projectile projectile in Main.ActiveProjectiles)
+            {
+                if (projectile.type == thrownType && (int)projectile.ai[0] == NPC.whoAmI)
+                {
+                    return (DemonThrownWeapon)projectile.ModProjectile;
+                }
+            }
+
+            return null;
+        }
+
+        // Where its feet must be, facing the way it threw, for the pick-up pose's hand to meet the planted handle.
+        float PickupStandX(DemonThrownWeapon weapon)
+        {
+            GetPlantedPose(out Vector2 center, out _, out _);
+            return weapon.Projectile.Center.X - weapon.Facing * center.X;
+        }
+
+        // Server-only: the projectile goes, and from this tick the rig draws the weapon again.
+        void TakeWeaponBack()
+        {
+            DemonThrownWeapon weapon = FindThrownWeapon();
+            if (weapon != null)
+            {
+                weapon.Projectile.Kill();
+            }
+
+            weaponAway = false;
+            NPC.netUpdate = true;
+        }
+
+        // Phase 2, T1. Reads the planted axe for a beat, crouches, leaps so its hand comes down on the haft, and the AxeReclaim clip
+        // tears it out of the ground into the rising cut. Landing too far off falls back to walking over.
+        void TickAxeReclaim(Player target)
+        {
+            if (!weaponAway)
+            {
+                TickWeaponAttack(target);
+                return;
+            }
+
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            DemonThrownWeapon weapon = FindThrownWeapon();
+            Poise.AttackTelegraphing = true;
+
+            if (weapon == null)
+            {
+                NPC.velocity.X *= 0.85f;
+                if (authority && AttackTimer > 30)
+                {
+                    TakeWeaponBack();
+                    EndAttack();
+                }
+
+                return;
+            }
+
+            float standX = PickupStandX(weapon);
+
+            if (!weaponLaunched)
+            {
+                NPC.velocity.X *= 0.85f;
+                FaceTowards(weapon.Projectile.Center.X);
+                weaponFacing = NPC.direction;
+
+                // AttackTimer restarts once, when the axe has stood long enough to be noticed; from there it is the crouch.
+                if (!weaponFollowupDecided)
+                {
+                    if (authority && weapon.PlantedTicks >= ReclaimReadTicks && StandingOnFloor())
+                    {
+                        weaponFollowupDecided = true;
+                        AttackTimer = 0;
+                        NPC.netUpdate = true;
+                    }
+
+                    return;
+                }
+
+                EmitKickDust();
+                if (authority && AttackTimer >= ReclaimCrouchTicks)
+                {
+                    LaunchLeap(standX, weapon.FloorY);
+                }
+
+                return;
+            }
+
+            Poise.AttackCommitted = true;
+            NPC.direction = weaponFacing;
+            NPC.spriteDirection = weaponFacing;
+            int flightTicks = AttackTimer - leapTakeoffTick;
+            if (flightTicks == 1)
+            {
+                PlaySound(SoundID.Item32 with { Volume = 0.8f, Pitch = -0.5f });
+                SpawnDirtBurst(NPC.Bottom, 0.4f);
+            }
+
+            bool landed = flightTicks > 4 && NPC.velocity.Y >= 0f && StandingOnFloor();
+            if (!landed)
+            {
+                SteerLeap(standX, weapon.FloorY, weapon.Facing, authority);
+            }
+
+            if (!authority)
+            {
+                return;
+            }
+
+            if (!landed && flightTicks <= WeaponFlightBailTicks)
+            {
+                return;
+            }
+
+            float miss = standX - NPC.Center.X;
+            if (!landed || Math.Abs(miss) > 48f)
+            {
+                StartAttack(DemonAttack.FetchWeapon);
+                return;
+            }
+
+            BeginReclaimCut(weapon, miss);
+        }
+
+        // Server-only. Hand on the haft: swap to the clip with the axe in it. The last few px are slid off over the pull.
+        void BeginReclaimCut(DemonThrownWeapon weapon, float miss)
+        {
+            int facing = weapon.Facing;
+            StartAttack(DemonAttack.AxeReclaim);
+            weaponFacing = facing;
+            weaponPoseTick = 0;
+            weaponSweepReady = false;
+            weaponLandingCuePlayed = true;
+            weaponSlide = miss * 0.14f; // a 0.86 decay sums to 1 / 0.14
+            TakeWeaponBack();
+        }
+
+        // Walk back to a planted weapon. T2 picks it up and stops there; T1 goes straight into the reclaim cut. If it cannot get there
+        // in FetchMaxTicks the weapon burns away and re-forms in the hand, so no terrain can leave it unarmed.
+        void TickFetchWeapon(Player target)
+        {
+            if (weaponPickup)
+            {
+                TickWeaponAttack(target);
+                return;
+            }
+
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            Poise.AttackTelegraphing = true;
+            DemonThrownWeapon weapon = FindThrownWeapon();
+            bool lost = weapon == null && AttackTimer > 20;
+
+            if (lost || AttackTimer > FetchMaxTicks)
+            {
+                NPC.velocity.X *= 0.85f;
+                EmitBurst(CastHand, 24, 4f);
+                PlaySound(SoundID.Item20 with { Volume = 0.7f, Pitch = -0.4f });
+                if (authority)
+                {
+                    TakeWeaponBack();
+                    EndAttack();
+                }
+
+                return;
+            }
+
+            if (weapon == null || !weapon.Planted)
+            {
+                NPC.velocity.X *= 0.85f;
+                return;
+            }
+
+            // FighterAI only knows how to walk at players, so this is its own short ground run: accelerate, step up, hop a wall.
+            float delta = PickupStandX(weapon) - NPC.Center.X;
+            float wantedSpeed = Math.Sign(delta) * Math.Min(RunSpeeds[TierIndex], Math.Abs(delta) * 0.12f + 0.6f);
+            NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, wantedSpeed, 0.15f);
+            NPC.direction = Math.Sign(delta);
+            if (NPC.direction == 0)
+            {
+                NPC.direction = weapon.Facing;
+            }
+
+            NPC.spriteDirection = NPC.direction;
+            Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+
+            bool grounded = StandingOnFloor();
+            if (NPC.collideX && grounded && authority)
+            {
+                NPC.velocity.Y = -7f;
+                NPC.netUpdate = true;
+            }
+
+            // The blade's floor and the one it stands on can differ by a hillside; the clip hides that better than never arriving.
+            bool level = Math.Abs(weapon.FloorY - NPC.Bottom.Y) <= 80f;
+            if (!authority || !grounded || !level || Math.Abs(delta) > 10f)
+            {
+                return;
+            }
+
+            if (Tier == DemonTier.Oolacile)
+            {
+                BeginReclaimCut(weapon, delta);
+                return;
+            }
+
+            weaponPickup = true;
+            weaponFacing = weapon.Facing;
+            weaponPoseTick = 0;
+            weaponSlide = delta * 0.14f;
+            NPC.netUpdate = true;
+        }
+
+        // ------------------------------------------------------------------------------------------------ swing presentation
+
+        // Server-only. The white crescent is the damage window: it starts and ends with it and rides the drawn blade.
+        void SpawnWhiteArc(int liveTicks, int cutDirection)
+        {
+            float radius = 196f; // grip to the axe's far edge, measured from the art
+            if (Tier == DemonTier.Ancient)
+            {
+                radius = 167f;   // and to the hammer's
+            }
+
+            VanillaSwordArcSettings settings = new VanillaSwordArcSettings
+            {
+                Texture = VanillaSwordArcTexture.NightsEdge,
+                Easing = VanillaSwordArcEasing.Linear,
+                Duration = liveTicks,
+                SweepAngle = -cutDirection * weaponFacing * MathHelper.Pi,
+                Radius = radius * NPC.scale,
+                Opacity = 0.62f,
+                FadeInFraction = 0.12f,
+                FadeOutFraction = 0.25f,
+                AfterimageLag = MathHelper.PiOver4,
+                AfterimageOpacity = 0.35f,
+                BodyOpacity = 0.6f,
+                CoreOpacity = 0.4f,
+                DrawTipSparkle = false,
+                TintWithWorldLighting = true,
+                DarkColor = new Color(120, 124, 134),
+                BodyColor = new Color(214, 218, 226),
+                CoreColor = Color.White,
+                DustType = -1,
+                DustCount = 0,
+                TrackPuppetBlade = true,
+                EnableCollision = false,
+            };
+
+            VanillaSwordArc.SpawnForNPC(NPC.GetSource_FromAI(), NPC, 0, 0f, Main.myPlayer, settings, Vector2.Zero, hostile: false);
+        }
+
+        public bool TryGetSwordArcBlade(out Vector2 pivot, out Vector2 direction, out float progress)
+        {
+            pivot = NPC.Center;
+            direction = Vector2.UnitX * NPC.spriteDirection;
+            progress = 0f;
+
+            if (!WeaponAttacking)
+            {
+                return false;
+            }
+
+            DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
+            if (clip.Cuts == null)
+            {
+                return false;
+            }
+
+            foreach (int[] cut in clip.Cuts)
+            {
+                if (weaponPoseTick < cut[0] || weaponPoseTick > cut[1])
+                {
+                    continue;
+                }
+
+                ResolveBodyPose();
+                pivot = bodyRig.GetWeaponGrip(NPC.Bottom + new Vector2(0f, NPC.gfxOffY), NPC.spriteDirection, NPC.scale, NPC.rotation, out float degrees);
+
+                // 0 degrees points forward and positive lifts the blade, before mirroring.
+                float radians = MathHelper.ToRadians(degrees);
+                direction = new Vector2((float)Math.Cos(radians) * NPC.spriteDirection, -(float)Math.Sin(radians));
+                progress = (weaponPoseTick - cut[0]) / (float)Math.Max(1, cut[1] - cut[0]);
+                return true;
+            }
+
+            return false;
+        }
+
+        // World position of the part of the weapon that meets the ground in the current pose.
+        Vector2 GetWeaponContact(DemonBodyRig.Clip clip)
+        {
+            bool farEnd = Tier == DemonTier.Defiled;
+            weaponRig.Evaluate(WeaponClip, weaponPoseTick, "walk_armed", 0f, 0f, false, null);
+            return weaponRig.GetWeaponPoint(ContactShape(clip), farEnd, NPC.Bottom + new Vector2(0f, NPC.gfxOffY), weaponFacing, NPC.scale, NPC.rotation);
+        }
+
+        // Blade into the floor: dirt thrown up from the blade itself, Owl Father's slam and a short shake. The stone hammer also throws a
+        // plume: 12 tiles high from a swing, 20 from Basalt Pursuit and the blow that breaks it. The mace's is a small one.
+        void WeaponImpact(DemonBodyRig.Clip clip)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            float contactX = GetWeaponContact(clip).X;
+            float floorY = NPC.Bottom.Y;
+            if (TryFindFloor(contactX, NPC.Bottom.Y - 40f, out float foundY) && Math.Abs(foundY - NPC.Bottom.Y) < 64f)
+            {
+                floorY = foundY;
+            }
+
+            Vector2 contact = new Vector2(contactX, floorY);
+            float strength = 1f;
+            float shake = 4f;
+            if (Tier == DemonTier.Defiled && !WeaponLeap)
+            {
+                strength = 0.6f;
+                shake = 2.5f;
+            }
+
+            if (Tier == DemonTier.Ancient)
+            {
+                bool heaviest = State is DemonAttack.BasaltPursuit or DemonAttack.HammerShatter;
+                plumePoint = contact;
+                plumeTick = 0;
+                plumeHeight = 190f;
+                plumeHalfWidth = 115f;
+                shake = 7f;
+                strength = 1.3f;
+
+                if (heaviest)
+                {
+                    plumeHeight = 320f;
+                    plumeHalfWidth = 175f;
+                    shake = 12f;
+                    strength = 2f;
+                }
+                else if (clip.DamageShape == "mace")
+                {
+                    plumeHeight = 110f;
+                    plumeHalfWidth = 75f;
+                    shake = 5f;
+                    strength = 1f;
+                }
+            }
+
+            SpawnDirtBurst(contact, strength);
+            PlaySlamSound(contact);
+            UsefulFunctions.ScreenShake(contact, shake, 14, 5f, 900f);
+        }
+
+        // One tick of a dirt plume, on clients: a fountain of earth, narrow at the foot and spreading at the top, whose head climbs fast and
+        // slows. It is laid along its whole height, so it stands there at once and then rains back. Per tick: one mote of earth for every
+        // 9px of height (35 / 21 / 12), a quarter as many stones racing out of it, 3 puffs left hanging. Max scale 1.7 x 1.2 spawn jitter.
+        void TickPlume()
+        {
+            float progress = (plumeTick + 1) / (float)PlumeTicks;
+            float top = plumeHeight * (float)Math.Sin(progress * MathHelper.PiOver2);
+            float lift = MathHelper.Lerp(5f, 1.2f, progress);
+            int earthCount = (int)(plumeHeight / 9f);
+            plumeTick++;
+
+            for (int i = 0; i < earthCount; i++)
+            {
+                // Two rolls averaged: most of it goes up the middle.
+                float side = (Main.rand.NextFloat(-1f, 1f) + Main.rand.NextFloat(-1f, 1f)) * 0.5f;
+                float height = Main.rand.NextFloat(0.02f, 1f);
+                float reach = plumeHalfWidth * MathHelper.Lerp(0.25f, 1f, height);
+                Vector2 spot = plumePoint + new Vector2(side * reach, -top * height * (1f - 0.4f * side * side) - 2f);
+                if (Collision.SolidCollision(spot - Vector2.One, 2, 2))
+                {
+                    continue;
+                }
+
+                int dustType = DustID.Dirt;
+                if (i % 4 == 0)
+                {
+                    dustType = DustID.Stone;
+                }
+
+                Vector2 velocity = new Vector2(side * MathHelper.Lerp(0.8f, 4f, height), -lift * Main.rand.NextFloat(0.6f, 1.1f));
+                Dust earth = Dust.NewDustPerfect(spot, dustType, velocity, 10, default, Main.rand.NextFloat(1.15f, 1.7f));
+                earth.noGravity = false;
+            }
+
+            for (int i = 0; i < earthCount / 4; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-4.5f, 4.5f), -Main.rand.NextFloat(4f, 8.5f) * (1.1f - 0.5f * progress));
+                Dust stone = Dust.NewDustPerfect(plumePoint + new Vector2(Main.rand.NextFloat(-0.25f, 0.25f) * plumeHalfWidth, -4f), DustID.Stone, velocity, 0, default, Main.rand.NextFloat(0.65f, 1f));
+                stone.noGravity = false;
+            }
+
+            for (int i = 0; i < 3; i++)
+            {
+                float height = Main.rand.NextFloat(0.1f, 0.9f);
+                Vector2 spot = plumePoint + new Vector2(Main.rand.NextFloat(-0.8f, 0.8f) * plumeHalfWidth * height, -top * height);
+                Dust hanging = Dust.NewDustPerfect(spot, DustID.Smoke, new Vector2(Main.rand.NextFloat(-0.9f, 0.9f), -Main.rand.NextFloat(0.2f, 1.2f)), 120, new Color(112, 92, 70), Main.rand.NextFloat(0.65f, 0.9f));
+                hanging.fadeIn = Main.rand.NextFloat(1.35f, 1.65f);
+                hanging.noGravity = true;
+                hanging.noLight = true;
+            }
+        }
+
+        internal static void PlaySlamSound(Vector2 position)
+        {
+            if (!Main.dedServ)
+            {
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/HollowKnight/false_knight_land_1st_time") with { Volume = 0.42f, Pitch = 0.18f }, position);
+            }
+        }
+
+        // Earth thrown up from a floor point: clods that arc over and fall back, fast grit, and low dust rolling out to both sides.
+        // strength 1 = 36 + 20 + 14 motes. Max scale 1.6 x 1.2 spawn jitter. Client only.
+        internal static void SpawnDirtBurst(Vector2 floorPoint, float strength)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int clods = (int)(36 * strength);
+            for (int i = 0; i < clods; i++)
+            {
+                int dustType = DustID.Dirt;
+                if (i % 3 == 0)
+                {
+                    dustType = DustID.Stone;
+                }
+
+                Vector2 spot = floorPoint + new Vector2(Main.rand.NextFloat(-34f, 34f), -Main.rand.NextFloat(0f, 6f));
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-3.6f, 3.6f), -Main.rand.NextFloat(1.8f, 6f));
+                Dust clod = Dust.NewDustPerfect(spot, dustType, velocity, 20, default, Main.rand.NextFloat(1.05f, 1.6f));
+                clod.noGravity = false;
+            }
+
+            int grit = (int)(20 * strength);
+            for (int i = 0; i < grit; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-5.5f, 5.5f), -Main.rand.NextFloat(3f, 7.5f));
+                Dust chip = Dust.NewDustPerfect(floorPoint + new Vector2(Main.rand.NextFloat(-18f, 18f), -3f), DustID.Stone, velocity, 0, default, Main.rand.NextFloat(0.6f, 0.95f));
+                chip.noGravity = false;
+            }
+
+            int haze = (int)(14 * strength);
+            for (int i = 0; i < haze; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-3.4f, 3.4f), -Main.rand.NextFloat(0.2f, 1.4f));
+                Dust cloud = Dust.NewDustPerfect(floorPoint + new Vector2(Main.rand.NextFloat(-30f, 30f), -6f), DustID.Smoke, velocity, 140, new Color(112, 92, 70), Main.rand.NextFloat(0.6f, 0.85f));
+                cloud.fadeIn = Main.rand.NextFloat(1.35f, 1.7f);
+                cloud.noGravity = true;
+                cloud.noLight = true;
+            }
+        }
+
+        // Dirt scraped forward off the feet as it digs in before a leap.
+        void EmitKickDust()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                Vector2 spot = NPC.BottomLeft + new Vector2(Main.rand.NextFloat(NPC.width), -4f);
+                Vector2 velocity = new Vector2(NPC.direction * Main.rand.NextFloat(1f, 3.4f), -Main.rand.NextFloat(0.6f, 2.4f));
+                Dust kick = Dust.NewDustPerfect(spot, DustID.Dirt, velocity, 30, default, Main.rand.NextFloat(1f, 1.4f));
+                kick.noGravity = false;
+            }
+        }
+
+        public override bool ModifyCollisionData(Rectangle victimHitbox, ref int immunityCooldownSlot,
+            ref MultipliableFloat damageMultiplier, ref Rectangle npcHitbox)
+        {
+            if (!WeaponAttacking || npcHitbox.Intersects(victimHitbox) || Poise.StaggerTimer > 0)
+            {
+                return true;
+            }
+
+            DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
+            if (!DemonBodyRig.IsLive(clip, weaponPoseTick)
+                || !Collision.CanHitLine(NPC.Center, 1, 1, victimHitbox.Center.ToVector2(), 1, 1))
+            {
+                return true;
+            }
+
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            int previousTick = weaponPoseTick;
+            Vector2 previousFeet = feet;
+            if (weaponSweepReady && Vector2.DistanceSquared(feet, weaponPreviousFeet) < 32f * 32f)
+            {
+                previousTick = weaponPreviousTick;
+                previousFeet = weaponPreviousFeet;
+            }
+
+            if (weaponRig.HitsWeapon(WeaponClip, weaponPoseTick, previousTick, feet, previousFeet,
+                weaponFacing, NPC.scale, NPC.rotation, victimHitbox))
+            {
+                // One ordinary NPC hurt event covers body OR blade. Roll immunity and existing tier status run once.
+                npcHitbox = victimHitbox;
+                return false;
+            }
+
+            return true;
+        }
+
+        // The tick the last flame leaves the mouth.
+        int BreathEndTick
+        {
+            get
+            {
+                int tell = BreathTellTicks[TierIndex];
+                int sweep = BreathSweepTicks[TierIndex];
+                if (!phaseTwo || Tier == DemonTier.Oolacile)
+                {
+                    return tell + sweep;
+                }
+
+                if (Tier == DemonTier.Defiled)
+                {
+                    return tell + sweep + BreathReaimTicks + BreathSecondTicks;
+                }
+
+                return tell + sweep * 2;
+            }
+        }
+
+        // T2's pause between its two phase-2 streams.
+        bool BreathReaiming
+        {
+            get
+            {
+                int firstEnd = BreathTellTicks[TierIndex] + BreathSweepTicks[TierIndex];
+                return Tier == DemonTier.Defiled && phaseTwo && AttackTimer > firstEnd && AttackTimer <= firstEnd + BreathReaimTicks;
+            }
+        }
+
+        // Degrees below level from the mouth to the player, in front of the locked facing. A player under or behind the mouth reads as
+        // straight down rather than backwards.
+        float BreathAngleTo(Player target)
+        {
+            Vector2 toTarget = target.Center - Mouth;
+            float forward = Math.Max(8f, toTarget.X * sweepFacing);
+            float degrees = MathHelper.ToDegrees((float)Math.Atan2(toTarget.Y, forward));
+            return MathHelper.Clamp(degrees, BreathHighestAim, BreathLowestAim);
+        }
+
+        // This tick's stream, in degrees below level. sweepCenterAngle is T2's live aim, or the locked middle of T1/T3's sweep.
+        float BreathStreamDegrees
+        {
+            get
+            {
+                if (Tier == DemonTier.Defiled)
+                {
+                    return sweepCenterAngle;
+                }
+
+                int sweep = BreathSweepTicks[TierIndex];
+                int sweepTick = Math.Max(0, Math.Min(AttackTimer, BreathEndTick) - BreathTellTicks[TierIndex] - 1);
+                float offset = BreathDegreesPerTick[TierIndex] * (sweepTick % sweep - sweep * 0.5f);
+                if (sweepTick / sweep == 1)
+                {
+                    offset = -offset;
+                }
+
+                return sweepCenterAngle + offset * sweepSide;
+            }
+        }
+
         void TickBreath(Player target)
         {
             int tier = TierIndex;
             int tellTicks = BreathTellTicks[tier];
             int commitTick = tellTicks * 2 / 3;
-            int sweepTicks = BreathSweepTicks[tier];
+            int burnEnd = BreathEndTick;
+            int recoveryEnd = burnEnd + BreathRecoveryTicks[tier];
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            bool burning = AttackTimer > tellTicks && AttackTimer <= burnEnd && !BreathReaiming;
 
-            // Phase 2 on the later tiers: sweep back the other way straight after the first pass.
-            int sweepCount = 1;
-            if (phaseTwo && Tier != DemonTier.Oolacile)
+            // All tiers keep normal terrain movement and gravity through the breath. A burning demon never walks backwards: with the
+            // player behind it, it stands and burns the way it was facing.
+            bool playerBehind = (target.Center.X - NPC.Center.X) * sweepFacing < 0f;
+            if (burning && playerBehind)
             {
-                sweepCount = 2;
+                NPC.velocity.X *= 0.85f;
+            }
+            else
+            {
+                tsorcRevampAIs.FighterAI(NPC, WalkSpeed, 0.1f, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
             }
 
-            int sweepEnd = tellTicks + sweepTicks * sweepCount;
-            int recoveryEnd = sweepEnd + BreathRecoveryTicks[tier];
-
-            // All tiers keep normal terrain movement and gravity through the breath, including recovery.
-            tsorcRevampAIs.FighterAI(NPC, WalkSpeed, 0.1f, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
-
-            // Tell: smoulder at the mouth, tracking the player. Breakable until the commit flash at 2/3.
-            // The sweep locks on the last tick.
+            // Tell: smoulder at the mouth, tracking the player. Breakable until the commit flash at 2/3. The aim locks on the last tick.
             if (AttackTimer <= tellTicks)
             {
                 if (AttackTimer <= commitTick)
@@ -548,6 +2988,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
 
                 FaceTowards(target.Center.X);
+                sweepFacing = NPC.direction;
 
                 if (AttackTimer == 1)
                 {
@@ -563,13 +3004,20 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     CommitCue(Mouth);
                 }
 
-                if (AttackTimer == tellTicks && Main.netMode != NetmodeID.MultiplayerClient)
+                if (AttackTimer == tellTicks && authority)
                 {
-                    sweepCenterAngle = (target.Center - Mouth).ToRotation();
+                    sweepCenterAngle = BreathAngleTo(target);
                     sweepSide = 1;
                     if (Main.rand.NextBool())
                     {
                         sweepSide = -1;
+                    }
+
+                    // A sweep's whole arc has to stay in front, so its middle gives way near the limits.
+                    if (Tier != DemonTier.Defiled)
+                    {
+                        float halfArc = BreathDegreesPerTick[tier] * BreathSweepTicks[tier] * 0.5f;
+                        sweepCenterAngle = MathHelper.Clamp(sweepCenterAngle, BreathHighestAim + halfArc, BreathLowestAim - halfArc);
                     }
 
                     NPC.netUpdate = true;
@@ -578,36 +3026,52 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            // Sweep: the aim crosses the locked line at BreathDegreesPerTick, centred on where the player stood.
-            if (AttackTimer <= sweepEnd)
+            if (BreathReaiming)
             {
                 Poise.AttackCommitted = true;
+                FaceTowards(target.Center.X);
+                sweepFacing = NPC.direction;
+                EmitMouthEmber(0.9f);
+                sweepCenterAngle = BreathAngleTo(target);
 
-                int sweepTick = AttackTimer - tellTicks - 1;
-                int sweepIndex = sweepTick / sweepTicks;
-                int ticksIntoSweep = sweepTick % sweepTicks;
-                float degreesPerTick = BreathDegreesPerTick[tier];
-                float totalDegrees = degreesPerTick * sweepTicks;
-                float offsetDegrees = -totalDegrees * 0.5f + degreesPerTick * ticksIntoSweep;
-
-                if (sweepIndex == 1)
+                if (AttackTimer == tellTicks + BreathSweepTicks[tier] + 1)
                 {
-                    offsetDegrees = -offsetDegrees;
+                    CommitCue(Mouth);
                 }
 
-                float angle = sweepCenterAngle + MathHelper.ToRadians(offsetDegrees) * sweepSide;
-                Vector2 aim = angle.ToRotationVector2();
-                FaceTowards(NPC.Center.X + aim.X);
+                return;
+            }
 
-                if (sweepTick % 12 == 0)
+            if (burning)
+            {
+                Poise.AttackCommitted = true;
+                NPC.direction = sweepFacing;
+                NPC.spriteDirection = sweepFacing;
+                int burnTick = AttackTimer - tellTicks - 1;
+
+                // T2 turns after the player, never faster than its limit. Every machine runs the same chase; the server's copy wins.
+                if (Tier == DemonTier.Defiled)
+                {
+                    float turn = BreathAngleTo(target) - sweepCenterAngle;
+                    sweepCenterAngle += MathHelper.Clamp(turn, -BreathDegreesPerTick[tier], BreathDegreesPerTick[tier]);
+
+                    if (burnTick % 20 == 0)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+
+                float radians = MathHelper.ToRadians(BreathStreamDegrees);
+                Vector2 aim = new Vector2((float)Math.Cos(radians) * sweepFacing, (float)Math.Sin(radians));
+
+                if (burnTick % 12 == 0)
                 {
                     PlaySound(SoundID.Item34 with { Volume = 0.6f });
                 }
 
                 Lighting.AddLight(Mouth, DemonElement.BreathLightColor(Tier));
 
-                bool shotTick = sweepTick % BreathShotInterval == 0;
-                if (shotTick && Main.netMode != NetmodeID.MultiplayerClient)
+                if (burnTick % BreathShotInterval == 0 && authority)
                 {
                     Vector2 velocity = aim * DemonBreath.Speed + Main.rand.NextVector2Circular(0.6f, 0.6f);
                     int projectileType = ModContent.ProjectileType<DemonBreath>();
@@ -625,7 +3089,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             // Recovery: keeps walking and pants smoke. No armor — the punish window.
             EmitExhaust(2);
 
-            if (AttackTimer == sweepEnd + 1)
+            if (AttackTimer == burnEnd + 1)
             {
                 PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/breath1") with { Volume = 0.5f });
             }
@@ -649,7 +3113,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
 
             // Ancient spits its lobs: the tell, release burst and ballistic solve share the mouth anchor.
-            Vector2 origin = Horns;
+            Vector2 origin = CastHand;
             if (Tier == DemonTier.Ancient)
             {
                 origin = Mouth;
@@ -716,13 +3180,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
 
                 float progress = AttackTimer / (float)PunisherTellTicks;
-                EmitGather(Horns, MathHelper.Lerp(70f, 8f, progress), progress);
+                EmitGather(CastHand, MathHelper.Lerp(70f, 8f, progress), progress);
                 bodyFlash = progress * 0.25f;
 
                 if (AttackTimer == PunisherTellTicks)
                 {
                     PlaySound(SoundID.Item73 with { Volume = 0.7f, Pitch = -0.4f });
-                    EmitBurst(Horns, 20, 4f);
+                    EmitBurst(CastHand, 20, 4f);
 
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
@@ -741,128 +3205,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
-        /// <summary>Server-only. The punisher's one shot, from the horns. Default: a heavy DemonFireball onto the player.</summary>
+        /// <summary>Server-only. The punisher's one shot, from the posed casting palm.</summary>
         protected virtual void FirePunisher(Player target)
         {
-            LaunchFireball(target, Horns, 0f, DemonFireball.ModeHeavy, punisherDamage);
-        }
-
-        void TickLeap()
-        {
-            Player target = Main.player[NPC.target];
-            int tellTicks = LeapTellTicks[TierIndex];
-            Poise.AttackCommitted = true;
-
-            // Tell: skids back ~8px, kicking dust off its feet, body flaring.
-            if (AttackTimer <= tellTicks)
-            {
-                FaceTowards(target.Center.X);
-                NPC.velocity.X = -NPC.direction * 0.27f;
-                bodyFlash = 0.4f * AttackTimer / tellTicks;
-
-                // Smoke kicked forward off the feet as it digs in.
-                if (!Main.dedServ && Main.rand.NextBool(2))
-                {
-                    Vector2 kickVelocity = new Vector2(NPC.direction * Main.rand.NextFloat(1f, 3f), -Main.rand.NextFloat(0.5f, 2f));
-                    Dust kick = Dust.NewDustDirect(NPC.BottomLeft - new Vector2(0f, 6f), NPC.width, 6, DustID.Smoke, 0f, 0f, 100, default, 1.4f);
-                    kick.velocity = kickVelocity;
-                }
-
-                if (AttackTimer == 1)
-                {
-                    PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.4f, Pitch = 0.3f });
-                }
-
-                if (AttackTimer == tellTicks && Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    leapVelocity = SolveLeap(target);
-                    NPC.netUpdate = true;
-                }
-
-                return;
-            }
-
-            if (AttackTimer == tellTicks + 1)
-            {
-                NPC.velocity = leapVelocity;
-                PlaySound(SoundID.Item32 with { Volume = 0.8f, Pitch = -0.5f });
-                EmitBurst(NPC.Bottom, 14, 3f);
-            }
-
-            // Airborne: constant horizontal speed (aiStyle -1 has no air friction, but walls zero it), gravity does the arc.
-            if (leapLandedTick == 0)
-            {
-                NPC.velocity.X = leapVelocity.X;
-                if (NPC.collideX)
-                {
-                    leapVelocity.X = 0f;
-                }
-
-                if (!Main.dedServ)
-                {
-                    Dust trail = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DemonElement.FlameDust(Tier), 0f, 0f, 80, default, 1.6f);
-                    trail.noGravity = true;
-                    trail.velocity = -NPC.velocity * 0.15f;
-                }
-
-                bool settled = AttackTimer > tellTicks + 4 && NPC.velocity.Y == 0f;
-                bool bail = AttackTimer > tellTicks + LeapBailTicks;
-                if ((settled || bail) && Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    leapLandedTick = AttackTimer;
-                    NPC.netUpdate = true;
-                }
-
-                return;
-            }
-
-            // Landed: thud, then a recovery with no armor.
-            Poise.AttackCommitted = false;
-            NPC.velocity.X *= 0.8f;
-
-            if (AttackTimer == leapLandedTick + 1)
-            {
-                PlaySound(SoundID.DeerclopsStep with { Volume = 0.9f });
-                EmitBurst(NPC.Bottom, 24, 4f);
-                if (!Main.dedServ)
-                {
-                    UsefulFunctions.ScreenShake(NPC.Bottom, 4f, 12, 6f, 600f);
-                }
-            }
-
-            EmitExhaust(1);
-
-            if (AttackTimer >= leapLandedTick + LeapRecoveryTicks[TierIndex])
-            {
-                EndAttack();
-            }
-        }
-
-        // Server-only. Launch velocity that lands the demon's feet on the player's floor, centred on where they stood when
-        // the skid tell ended — a body slam the player must roll or run out from under. Discrete solve for
-        // velocity-then-position with gravity g after T ticks:
-        //   dy = T·vy + g·T(T+1)/2  →  vy = (dy − g·T(T+1)/2) / T,  vx = dx / T.
-        Vector2 SolveLeap(Player target)
-        {
-            float landingX = target.Center.X;
-
-            float floorY;
-            if (!TryFindFloor(landingX, target.Bottom.Y - 32f, out floorY))
-            {
-                floorY = target.Bottom.Y;
-            }
-
-            float deltaX = landingX - NPC.Center.X;
-            float deltaY = floorY - NPC.Bottom.Y;
-            int airTicks = (int)(Math.Abs(deltaX) / LeapHorizontalSpeed);
-            airTicks = Math.Clamp(airTicks, LeapMinAirTicks, LeapMaxAirTicks);
-
-            float gravityDrop = NpcGravity * airTicks * (airTicks + 1f) * 0.5f;
-            Vector2 velocity;
-            velocity.X = deltaX / airTicks;
-            velocity.Y = (deltaY - gravityDrop) / airTicks;
-            velocity.Y = Math.Max(velocity.Y, -12f);
-            return velocity;
+            LaunchFireball(target, CastHand, 0f, DemonFireball.ModeHeavy, punisherDamage);
         }
 
         // Phase 2 begins: a one-time 60t hyper-armored roar. A fire shockwave rolls outward from the body; the palette
@@ -871,9 +3217,21 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             Poise.AttackCommitted = true;
             NPC.velocity.X *= 0.8f;
-            bodyFlash = 0.6f * (1f - AttackTimer / (float)RoarTicks);
+            PhaseEntryEffects(AttackTimer);
 
-            if (AttackTimer == 1)
+            if (AttackTimer >= RoarTicks)
+            {
+                EndAttack();
+            }
+        }
+
+        // Both the original roar and Ancient's post-impact retrieval use the same harmless 60t phase cue.
+        // The explicit local clock prevents replaying the effect each tick or starting a second combat action.
+        void PhaseEntryEffects(int tick)
+        {
+            bodyFlash = 0.6f * (1f - tick / (float)RoarTicks);
+
+            if (tick == 1)
             {
                 PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.9f, Pitch = -0.2f });
                 PlaySound(SoundID.Roar with { Volume = 0.8f });
@@ -885,9 +3243,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
 
             // Expanding fire ring for the first 24 ticks, 12px/tick (a shockwave, not a tell — it deals no damage).
-            if (AttackTimer <= 24 && !Main.dedServ)
+            if (tick <= 24 && !Main.dedServ)
             {
-                float radius = AttackTimer * 12f;
+                float radius = tick * 12f;
                 int flameDust = DemonElement.FlameDust(Tier);
 
                 for (int i = 0; i < 10; i++)
@@ -898,14 +3256,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
             }
 
-            if (AttackTimer >= RoarTicks)
-            {
-                EndAttack();
-            }
         }
 
         // Server-only. One fireball from origin onto the floor under (player + offset along the demon→player line).
-        // Same discrete solve as SolveLeap with DemonFireball.Gravity; airtime grows with distance.
+        // Discrete solve for velocity-then-position with gravity g after T ticks: dy = T·vy + g·T(T+1)/2. Airtime grows with distance.
         protected void LaunchFireball(Player target, Vector2 origin, float landingOffset, float mode, int damage)
         {
             float awayDirection = Math.Sign(target.Center.X - NPC.Center.X);
@@ -950,13 +3304,530 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
-        // World position of a pixel on the sprite frame. The frame is centred on the hitbox in X and its bottom sits 4px
-        // below the hitbox bottom (vanilla NPC draw). Art faces left, so flipped (spriteDirection 1) mirrors X.
-        Vector2 FramePoint(float frameX, float frameY)
+        // Resting on something that holds it up, including sloped tiles. A zero vertical speed alone also happens at a jump's apex and
+        // against a ceiling, so there has to be ground under the feet too.
+        bool StandingOnFloor()
         {
-            float offsetX = (frameX - FrameWidth * 0.5f) * -NPC.spriteDirection;
-            float worldY = NPC.Bottom.Y + 4f + NPC.gfxOffY - FrameHeight + frameY;
-            return new Vector2(NPC.Center.X + offsetX, worldY);
+            if (Math.Abs(NPC.velocity.Y) > 0.05f || NPC.noTileCollide)
+            {
+                return false;
+            }
+
+            Vector2 allowed = Collision.TileCollision(NPC.position, new Vector2(0f, 2f), NPC.width, NPC.height);
+            if (allowed.Y < 1.9f)
+            {
+                return true;
+            }
+
+            // TileCollision never counts a slope as support, and on one the feet sit inside the tile's own row.
+            int leftTile = (int)(NPC.position.X / 16f);
+            int rightTile = (int)((NPC.position.X + NPC.width - 1f) / 16f);
+            int feetRow = (int)((NPC.Bottom.Y - 1f) / 16f);
+
+            for (int tileX = leftTile; tileX <= rightTile; tileX++)
+            {
+                for (int tileY = feetRow; tileY <= feetRow + 1; tileY++)
+                {
+                    if (!WorldGen.InWorld(tileX, tileY, 5))
+                    {
+                        continue;
+                    }
+
+                    Tile tile = Main.tile[tileX, tileY];
+                    bool floorSlope = tile.Slope == SlopeType.SlopeDownLeft || tile.Slope == SlopeType.SlopeDownRight;
+                    if (tile.HasTile && !tile.IsActuated && Main.tileSolid[tile.TileType] && floorSlope)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public override void PostAI()
+        {
+            // Vanilla's GoblinWarrior frame handler previously copied this; the native renderer owns framing now.
+            NPC.spriteDirection = NPC.direction;
+
+            if (!bodyMotionInitialized)
+            {
+                bodyPreviousPosition = NPC.position;
+                bodyLastFacing = NPC.spriteDirection;
+                bodyMotionInitialized = true;
+            }
+
+            Vector2 travel = NPC.position - bodyPreviousPosition;
+            bodyPreviousPosition = NPC.position;
+            bool displaced = travel.LengthSquared() > 32f * 32f;
+            bool airborne = !StandingOnFloor() || NPC.velocity.Y < -0.05f;
+            bool transition = airborne != bodyAirborne;
+
+            if (airborne)
+            {
+                if (!bodyAirborne || displaced)
+                {
+                    bodyAirTicks = 0;
+                    bodyLaunchVelocityY = NPC.velocity.Y;
+                }
+                else
+                {
+                    bodyAirTicks++;
+                }
+
+                bodyLandingTicks = 16;
+            }
+            else
+            {
+                if (bodyAirborne && !displaced)
+                {
+                    bodyLandingTicks = 0;
+                }
+                else
+                {
+                    bodyLandingTicks = Math.Min(16, bodyLandingTicks + 1);
+                }
+            }
+
+            bodyAirborne = airborne;
+            float distance = 0f;
+            float strideDistance = BodyStrideDistance;
+            if (Running)
+            {
+                strideDistance = RunStrideDistance;
+            }
+            else if (State == DemonAttack.Dying)
+            {
+                strideDistance = DeathStrideDistance;
+            }
+
+            if (!displaced)
+            {
+                distance = Math.Abs(travel.X);
+            }
+
+            if (!airborne && distance > 0f)
+            {
+                // Backing up during a tell plays the stride in reverse.
+                float strideStep = distance * 64f / strideDistance * Math.Sign(travel.X * NPC.spriteDirection);
+                float previousStride = bodyStrideTick;
+                bodyStrideTick = (bodyStrideTick + strideStep + 64f) % 64f;
+
+                // The near foot comes down at the start of the cycle and the far one half way round, in the walk and the run alike.
+                bool nearFootDown = Math.Abs(bodyStrideTick - previousStride) > 32f;
+                bool farFootDown = !nearFootDown && (previousStride < 32f) != (bodyStrideTick < 32f);
+                if ((nearFootDown || farFootDown) && (distance > 0.4f || State == DemonAttack.Dying))
+                {
+                    Footstep();
+                }
+            }
+
+            float moving = 0f;
+            if (!airborne && !displaced && Poise.StaggerTimer <= 0)
+            {
+                moving = MathHelper.Clamp(distance / Math.Max(0.1f, WalkSpeed), 0f, 1f);
+            }
+
+            int fadeLength = PoseFadeTicks;
+            if (State == DemonAttack.Dying)
+            {
+                fadeLength = DeathFadeTicks;
+            }
+
+            ResolveBodyPose();
+            if (resolvedAction != shownAction || resolvedMovement != shownMovement)
+            {
+                bodyRig.StartFade();
+                poseFadeTicks = fadeLength;
+                shownAction = resolvedAction;
+                shownMovement = resolvedMovement;
+            }
+            else if (poseFadeTicks > 0)
+            {
+                poseFadeTicks--;
+            }
+
+            float fade = poseFadeTicks / (float)(fadeLength + 1);
+            bodyRig.SetFade(fade * fade * (3f - 2f * fade));
+
+            bodyMovementBlend = MathHelper.Lerp(bodyMovementBlend, moving, 0.15f);
+            bodyTurnTicks = Math.Min(18, bodyTurnTicks + 1);
+
+            if (NPC.spriteDirection != bodyLastFacing)
+            {
+                if (!airborne && State == DemonAttack.None)
+                {
+                    bodyTurnTicks = 0;
+                }
+
+                bodyLastFacing = NPC.spriteDirection;
+                transition = true;
+            }
+
+            if (Main.netMode != NetmodeID.MultiplayerClient && (transition || displaced || Main.GameUpdateCount % 45 == (ulong)(NPC.whoAmI % 45)))
+            {
+                NPC.netUpdate = true;
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            if (plumeTick < PlumeTicks)
+            {
+                TickPlume();
+            }
+
+            if (droppedWeapon != null)
+            {
+                float blow = droppedWeapon.Step();
+                if (blow > 2.5f)
+                {
+                    SpawnDirtBurst(droppedWeapon.HitPoint, MathHelper.Clamp(blow * 0.08f, 0.2f, 0.7f));
+                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = MathHelper.Clamp(blow * 0.1f, 0.25f, 0.8f), Pitch = -0.3f, MaxInstances = 2 }, droppedWeapon.HitPoint);
+                    SoundEngine.PlaySound(SoundID.NPCHit4 with { Volume = MathHelper.Clamp(blow * 0.09f, 0.2f, 0.7f), Pitch = -0.6f, MaxInstances = 2 }, droppedWeapon.HitPoint);
+                }
+            }
+
+            if (Tier == DemonTier.Ancient)
+            {
+                TickChain();
+            }
+        }
+
+        // The flail's rope, on clients. From the last tick of the clip that unrolls it, it hangs from the hand and drags behind; weapon clips
+        // take the mace until their headFree tick; on death it stays on the dropped handle.
+        void TickChain()
+        {
+            bool handleDropped = State == DemonAttack.Dying;
+            bool unrolling = State == DemonAttack.HammerShatter && weaponPoseTick < bodyRig.GetClip("HammerShatter").Length - 1;
+            if (!phaseTwo || unrolling || (handleDropped && droppedWeapon == null))
+            {
+                chain = null;
+                return;
+            }
+
+            // Where the hand will be drawn: the engine still moves the body by its velocity after this.
+            ResolveBodyPose();
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY) + NPC.velocity;
+            Vector2 eye;
+            if (handleDropped)
+            {
+                eye = bodyRig.GetDroppedEye(droppedWeapon, NPC.scale);
+            }
+            else
+            {
+                eye = bodyRig.GetSocket("chainEye", feet, NPC.spriteDirection, NPC.scale, 0f);
+            }
+
+            Vector2? clipMace = null;
+            bool burning = false;
+            float windUp = 0f;
+            if (WeaponAttacking && !handleDropped)
+            {
+                DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
+                if (clip.DamageShape == "mace" && (clip.HeadFree < 0 || weaponPoseTick < clip.HeadFree))
+                {
+                    clipMace = bodyRig.GetMace(feet, NPC.spriteDirection, NPC.scale);
+                    windUp = MathHelper.Clamp(weaponPoseTick / (float)clip.FirstLive, 0f, 1f);
+
+                    // It burns while it is winding up or can hurt. Hauled back in between Chain Cross' cuts it is neither.
+                    burning = weaponPoseTick <= clip.FirstLive || weaponPoseTick >= clip.PlantEnd || DemonBodyRig.IsLive(clip, weaponPoseTick);
+                }
+            }
+
+            chain ??= new DemonChain(eye, bodyRig.GetMace(feet, NPC.spriteDirection, NPC.scale));
+            if (chainFacing != NPC.spriteDirection)
+            {
+                chainFacing = NPC.spriteDirection;
+                chain.LoosenGrip();
+            }
+
+            int trailFacing = NPC.spriteDirection;
+            if (handleDropped)
+            {
+                trailFacing = 0;
+            }
+
+            chain.Step(eye, clipMace, trailFacing);
+            Vector2 step = chain.MaceStep;
+            float speed = step.Length();
+
+            // Swung: fire strips off the spikes, laid along this tick's step in pieces of up to 18px with 3-5 motes each.
+            if (burning && speed > 3f)
+            {
+                int pieces = (int)MathHelper.Clamp((float)Math.Ceiling(speed / 18f), 1f, 6f);
+                for (int piece = 0; piece < pieces; piece++)
+                {
+                    DemonElement.SpawnTrail(Tier, chain.Mace - step * (piece / (float)pieces), step / pieces, 20f, 3 + (int)(2f * windUp), MathHelper.Lerp(0.8f, 1.1f, windUp));
+                }
+
+                Lighting.AddLight(chain.Mace, DemonElement.LightColor(Tier) * (0.3f + 0.6f * windUp));
+                return;
+            }
+
+            // Dragged: it ploughs earth and strikes a spark now and then.
+            if (chain.MaceGrounded && Math.Abs(step.X) > 0.8f)
+            {
+                Vector2 under = chain.Mace + new Vector2(Main.rand.NextFloat(-22f, 22f), 34f);
+                Dust earth = Dust.NewDustPerfect(under, DustID.Dirt, new Vector2(-step.X * 0.3f, -Main.rand.NextFloat(0.6f, 2f)), 30, default, Main.rand.NextFloat(0.9f, 1.3f));
+                earth.noGravity = false;
+
+                if (Main.rand.NextBool(4))
+                {
+                    DemonElement.SpawnSpark(Tier, under, new Vector2(-step.X * 0.6f, -Main.rand.NextFloat(1f, 2.6f)), 1f);
+                }
+            }
+        }
+
+        // Ice Gigas' footfall (sound, small shake) on this rig's real foot plants, with dirt off the sole.
+        void Footstep()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            float shake = 1.5f;
+            int scuffs = 5;
+            if (Running)
+            {
+                // Twice the steps a second, so each one shakes less and throws more.
+                shake = 1f;
+                scuffs = 9;
+            }
+
+            SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.5f, Pitch = -0.1f, MaxInstances = 3 }, NPC.Bottom);
+            UsefulFunctions.ScreenShake(NPC.Bottom, shake, 8, 6f, 350f);
+
+            for (int i = 0; i < scuffs; i++)
+            {
+                Vector2 spot = NPC.Bottom + new Vector2(Main.rand.NextFloat(-22f, 22f), -3f);
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-1.4f, 1.4f) - NPC.velocity.X * 0.25f, -Main.rand.NextFloat(0.6f, 2.2f));
+                Dust scuff = Dust.NewDustPerfect(spot, DustID.Dirt, velocity, 40, default, Main.rand.NextFloat(0.85f, 1.25f));
+                scuff.noGravity = false;
+            }
+        }
+
+        public override void FindFrame(int frameHeight)
+        {
+            // Keep a valid legacy resource rectangle for engine bookkeeping; PreDraw owns the articulated body.
+            NPC.frame = new Rectangle(0, 0, 204, 138);
+        }
+
+        Vector2 GetBodySocket(string name)
+        {
+            ResolveBodyPose();
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            return bodyRig.GetSocket(name, feet, NPC.spriteDirection, NPC.scale, NPC.rotation);
+        }
+
+        void ResolveBodyPose()
+        {
+            if (State == DemonAttack.Dying)
+            {
+                // The blow can land between two AI ticks. Keep the pose on screen until TickDying has taken the weapon out of it.
+                if (!deathBegun)
+                {
+                    return;
+                }
+
+                resolvedAction = "DeathWalk";
+                float deathTick = bodyStrideTick;
+                if (deathFallTick > 0)
+                {
+                    resolvedAction = "DeathFall";
+                    deathTick = Math.Min(DeathLieTick, AttackTimer - deathFallTick);
+                }
+                else if (AttackTimer <= DeathStaggerTicks)
+                {
+                    resolvedAction = "DeathStagger";
+                    deathTick = AttackTimer;
+                }
+
+                resolvedMovement = "";
+                bodyRig.Evaluate(resolvedAction, deathTick, "walk_armed", 0f, 0f, false, null);
+                return;
+            }
+
+            if (WeaponAttacking)
+            {
+                // Weapon clips own the full body. Their world travel was removed by the exporter, then tile-moved by AI. Only the
+                // steps a tell takes show the walk cycle through the legs.
+                resolvedAction = WeaponClip;
+                resolvedMovement = "";
+                bodyRig.Evaluate(resolvedAction, weaponPoseTick, "walk_armed", bodyStrideTick, weaponLegBlend, false, null);
+                return;
+            }
+
+            string action = "idle";
+            float actionTick = 0f;
+            string movement = "walk_armed";
+            float movementTick = bodyStrideTick;
+            bool freeBody = State == DemonAttack.None;
+            float? headAim = null;
+            float movingBlend = bodyMovementBlend;
+
+            if (bodyAirborne)
+            {
+                movement = "jump";
+                float airProgress = 1f;
+                if (bodyLaunchVelocityY < -0.1f)
+                {
+                    float airDuration = Math.Max(2f, -2f * bodyLaunchVelocityY / NpcGravity);
+                    airProgress = MathHelper.Clamp(bodyAirTicks / airDuration, 0f, 1f);
+                }
+
+                movementTick = 16f + 55f * airProgress;
+            }
+            else if (bodyLandingTicks < 16)
+            {
+                movement = "jump";
+                movementTick = 72f + bodyLandingTicks;
+            }
+            else if (State == DemonAttack.AxeReclaim && weaponFollowupDecided)
+            {
+                movement = "jump";
+                movementTick = Math.Min(AttackTimer, ReclaimCrouchTicks) * 15f / ReclaimCrouchTicks;
+            }
+            else if (Running)
+            {
+                // Full run above ~2 px/t; the blend eases it in from the walk's own first steps.
+                movement = "run_armed";
+                freeBody = true;
+            }
+            else if (State == DemonAttack.None && bodyTurnTicks < 18)
+            {
+                movement = "turn_plant";
+                movementTick = bodyTurnTicks * 2f;
+            }
+            else if (State == DemonAttack.None && Poise.TeleportCountdown > 0)
+            {
+                movement = "crouch";
+                movementTick = MathHelper.Clamp(1f - Poise.TeleportCountdown / (float)BlinkTellTicks, 0f, 1f) * 16f;
+            }
+            else if (State == DemonAttack.None && Poise.TeleportAppearanceTimer > 0)
+            {
+                movement = "crouch";
+                float remaining = Poise.TeleportAppearanceTimer / (float)Math.Max(1, Poise.TeleportAppearanceDelay);
+                movementTick = 16f + 16f * (1f - MathHelper.Clamp(remaining, 0f, 1f));
+            }
+
+            switch (State)
+            {
+                case DemonAttack.Breath:
+                    action = "breath";
+                    int tell = BreathTellTicks[TierIndex];
+                    int sweep = BreathSweepTicks[TierIndex];
+                    int sweepEnd = BreathEndTick;
+
+                    // The clip holds one tell, one burn and one recovery; a second pass replays the burn.
+                    actionTick = AttackTimer;
+                    float streamDegrees = 0f;
+                    if (AttackTimer <= tell)
+                    {
+                        if (NPC.HasValidTarget)
+                        {
+                            Vector2 toTarget = Main.player[NPC.target].Center - NPC.Center;
+                            streamDegrees = MathHelper.ToDegrees((float)Math.Atan2(toTarget.Y, Math.Max(8f, Math.Abs(toTarget.X))));
+                        }
+                    }
+                    else if (AttackTimer <= sweepEnd)
+                    {
+                        actionTick = tell + (AttackTimer - tell - 1) % sweep + 1;
+                        streamDegrees = BreathStreamDegrees;
+                    }
+                    else
+                    {
+                        actionTick = tell + sweep + AttackTimer - sweepEnd;
+                        streamDegrees = BreathStreamDegrees;
+                    }
+
+                    // The art faces left, where looking down is a counter-clockwise (negative) turn of the head.
+                    float rawHeadAngle = -MathHelper.ToRadians(streamDegrees);
+
+                    float headAmount = MathHelper.Clamp(AttackTimer / 24f, 0f, 1f);
+                    if (AttackTimer > sweepEnd)
+                    {
+                        headAmount *= MathHelper.Clamp(1f - (AttackTimer - sweepEnd) / (float)BreathRecoveryTicks[TierIndex], 0f, 1f);
+                        rawHeadAngle = MathHelper.Clamp(rawHeadAngle, -MathHelper.PiOver2, MathHelper.PiOver2);
+                    }
+
+                    // Limit this rigid profile to a small neck tilt so it stays joined to the mane.
+                    // The projectile sweep keeps its existing aim; only the visible head is clamped.
+                    float headDegrees = MathHelper.ToDegrees(rawHeadAngle);
+                    headDegrees = MathHelper.Clamp(headDegrees, -BodyHeadAimLimitDegrees, BodyHeadAimLimitDegrees);
+                    headAim = headDegrees * headAmount;
+                    break;
+                case DemonAttack.CinderLob:
+                    action = "CinderLob";
+                    actionTick = Math.Max(0, AttackTimer - 1);
+                    break;
+                case DemonAttack.Punisher:
+                    action = "cast";
+                    actionTick = 36f * AttackTimer / PunisherTellTicks;
+                    if (AttackTimer > PunisherTellTicks)
+                    {
+                        actionTick = 64f + 36f * (AttackTimer - PunisherTellTicks) / PunisherRecoveryTicks;
+                    }
+
+                    break;
+                case DemonAttack.Roar:
+                    action = "roar";
+                    actionTick = AttackTimer * 90f / RoarTicks;
+                    break;
+                case DemonAttack.SpiritRing:
+                    action = phaseTwo ? "SpiritRingPhase2" : "SpiritRing";
+                    actionTick = AttackTimer;
+                    break;
+                case DemonAttack.FireFountain:
+                    action = "Fountain";
+                    actionTick = AttackTimer;
+                    break;
+                case DemonAttack.DoomOrb:
+                    action = "DoomOrb";
+                    actionTick = AttackTimer;
+                    break;
+                case DemonAttack.DeathsGrasp:
+                    action = "Grasp";
+                    actionTick = AttackTimer;
+                    if (AttackTimer > 40)
+                    {
+                        // The existing wave owns its simmer/eruption. Recover the body within the legacy 80t action.
+                        actionTick = 40f + (AttackTimer - 40) * 84f / 40f;
+                    }
+
+                    break;
+            }
+
+            if (Tier == DemonTier.Ancient && phaseTwo)
+            {
+                action += "_flail";
+                movement += "_flail";
+            }
+
+            // The weapon is out in the world: empty hands, and the run or the legs underneath them.
+            if (weaponAway)
+            {
+                if (action == "idle" || action == "breath")
+                {
+                    action += "_empty";
+                }
+
+                if (movement == "run_armed")
+                {
+                    movement = "run_empty";
+                }
+                else
+                {
+                    freeBody = false;
+                }
+            }
+
+            resolvedAction = action;
+            resolvedMovement = movement;
+            bodyRig.Evaluate(action, actionTick, movement, movementTick, movingBlend, freeBody, headAim);
         }
 
         // Face a world X. Art faces left and vanilla flips the sprite when spriteDirection == 1, so spriteDirection = facing.
@@ -979,7 +3850,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             int leftTile = (int)(NPC.position.X / 16f);
             int rightTile = (int)((NPC.position.X + NPC.width) / 16f);
-            int headTile = (int)(NPC.position.Y / 16f);
+            int headTile = (int)(Math.Min(NPC.position.Y, Horns.Y) / 16f);
 
             for (int tileX = leftTile; tileX <= rightTile; tileX++)
             {
@@ -1120,7 +3991,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)
         {
-            // Contact (body and leap). T1 On Fire 3s; T2 Curse +25; T3 Destined Death +1 + Abyss. Bleeding on all,
+            // Contact (body and weapon). T1 On Fire 3s; T2 Curse +25; T3 Destined Death +1 + Abyss. Bleeding on all,
             // Fracturing Armor on the later two.
             DemonElement.ApplyHitDebuff(target, Tier, 3 * 60, 25);
             target.AddBuff(BuffID.Bleeding, 150);
@@ -1184,7 +4055,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            bool grounded = npc.velocity.Y == 0f;
+            bool grounded = StandingOnFloor() && npc.velocity.Y >= 0f;
             if (distance > 200f && grounded && Main.rand.NextBool(3))
             {
                 npc.velocity.Y = Main.rand.NextFloat(-9f, -3f);
@@ -1194,42 +4065,355 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
-        public override void HitEffect(NPC.HitInfo hit)
+        // The killing blow starts the death scene instead of the kill; TickDying finishes it through here again. A client only holds the
+        // body at 1 life and waits for the server's Dying: its own copy of the life total can be a hit ahead.
+        public override bool CheckDead()
         {
-            if (Main.dedServ || NPC.life > 0)
+            if (State == DemonAttack.Dying && deathFallTick > 0 && AttackTimer - deathFallTick >= DeathDissolveTick + DeathDissolveTicks)
+            {
+                return true;
+            }
+
+            if (State != DemonAttack.Dying && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                ClearWeaponMotion();
+                weaponFacing = NPC.direction;
+                State = DemonAttack.Dying;
+                AttackTimer = 0;
+                deathFallTick = 0;
+                NPC.dontTakeDamage = true;
+                NPC.netUpdate = true;
+
+                // Nothing it cast goes on hurting people round its body. A punisher in flight is left alone, since killing it would burst it
+                // into embers; a planted weapon stays where it stands.
+                int thrownType = ModContent.ProjectileType<DemonThrownWeapon>();
+                int fireballType = ModContent.ProjectileType<DemonFireball>();
+
+                foreach (Projectile projectile in Main.ActiveProjectiles)
+                {
+                    bool punisher = projectile.type == fireballType && projectile.ai[1] == DemonFireball.ModeHeavy;
+                    if (!projectile.hostile || projectile.type == thrownType || punisher)
+                    {
+                        continue;
+                    }
+
+                    if (projectile.GetGlobalProjectile<tsorcGlobalProjectile>().TryGetSourceNPC(out NPC owner) && owner.whoAmI == NPC.whoAmI)
+                    {
+                        projectile.Kill();
+                    }
+                }
+            }
+
+            NPC.life = 1;
+            return false;
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot)
+        {
+            return State != DemonAttack.Dying;
+        }
+
+        // The death scene, on every machine: knocked back, weapon dropped (44t) → staggers at the player with one hand on its chest and the
+        // other reaching for them (up to 170t, or until it is within reach) → knees, face, stillness → burns away → the ordinary kill.
+        void TickDying()
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            AttackTimer++;
+            NPC.timeLeft = 750;
+            NPC.dontTakeDamage = true;
+            NPC.DeathSound = null; // the roar at the blow was it
+            Poise.StaggerTimer = 0;
+            NPC.direction = weaponFacing;
+            NPC.spriteDirection = weaponFacing;
+
+            if (!deathBegun)
+            {
+                deathBegun = true;
+                if (AttackTimer < DeathStaggerTicks)
+                {
+                    BeginDeath();
+                }
+            }
+
+            bool grounded = StandingOnFloor();
+            int fallen = AttackTimer - deathFallTick;
+
+            if (deathFallTick == 0 && AttackTimer <= DeathStaggerTicks)
+            {
+                if (AttackTimer == 1 && grounded)
+                {
+                    NPC.velocity.X = -weaponFacing * 3.2f;
+                }
+
+                NPC.velocity.X *= 0.93f;
+                if (!grounded && AttackTimer == DeathAirHoldTick && deathAirTicks < 240)
+                {
+                    deathAirTicks++;
+                    AttackTimer--;
+                }
+
+                if (AttackTimer == DeathStaggerTicks)
+                {
+                    bodyStrideTick = 0f;
+                    PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.6f, Pitch = -0.35f });
+
+                    if (authority)
+                    {
+                        NPC.TargetClosest(false);
+                        FaceTowards(Main.player[NPC.target].Center.X);
+                        weaponFacing = NPC.direction;
+                        NPC.netUpdate = true;
+                    }
+                }
+
+                EmitChestWound(2);
+                return;
+            }
+
+            if (deathFallTick == 0)
+            {
+                TickDeathWalk(grounded, authority);
+                if (AttackTimer % 2 == 0)
+                {
+                    EmitChestWound(1);
+                }
+
+                return;
+            }
+
+            NPC.velocity.X *= 0.8f;
+
+            if (fallen == 1)
+            {
+                PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.7f, Pitch = -0.6f });
+            }
+
+            if (fallen == DeathKneesTick)
+            {
+                PlaySound(SoundID.DeerclopsStep with { Volume = 0.8f, Pitch = -0.3f });
+                SpawnDirtBurst(NPC.Bottom, 0.4f);
+            }
+
+            if (fallen == bodyRig.GetClip("DeathFall").Impacts[0])
+            {
+                // Face down, 70px out in front of where it knelt.
+                Vector2 chest = NPC.Bottom + new Vector2(weaponFacing * 70f, 0f);
+                PlaySlamSound(chest);
+                SpawnDirtBurst(chest, 1.2f);
+                if (!Main.dedServ)
+                {
+                    UsefulFunctions.ScreenShake(chest, 6f, 18, 5f, 900f);
+                }
+            }
+
+            if (fallen >= DeathDissolveTick)
+            {
+                TickDissolve(fallen - DeathDissolveTick);
+            }
+            else if (fallen < DeathLieTick && fallen % 2 == 0)
+            {
+                EmitChestWound(1);
+            }
+
+            if (authority && fallen >= DeathDissolveTick + DeathDissolveTicks)
+            {
+                NPC.life = 0;
+                NPC.checkDead();
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NetMessage.SendData(MessageID.SyncNPC, number: NPC.whoAmI);
+                }
+            }
+        }
+
+        // The blow itself: the roar, a burst out of the chest, and the weapon leaves the hand. One already thrown stays in the ground.
+        void BeginDeath()
+        {
+            PlaySound(SoundID.NPCDeath10 with { Volume = 0.8f, Pitch = -0.3f });
+            if (Main.dedServ)
             {
                 return;
             }
 
-            // Death: double roar, a 50-dust tier burst and a heavy shake, then the tier's gores.
-            SoundEngine.PlaySound(SoundID.NPCDeath10 with { Volume = 0.8f, Pitch = -0.3f }, NPC.Center);
-            EmitBurst(NPC.Center, 50, 7f);
+            DemonElement.SpawnBurst(Tier, NPC.Center, 50, 7f);
             UsefulFunctions.ScreenShake(NPC.Center, 10f, 30, 6f, 1200f);
-            SpawnDeathGores();
+
+            if (weaponAway)
+            {
+                return;
+            }
+
+            int frame = 0;
+            if (Tier == DemonTier.Ancient && phaseTwo)
+            {
+                frame = 1;
+            }
+
+            // The rig still holds the pose it was hit in: ResolveBodyPose leaves it alone until deathBegun.
+            droppedWeapon = bodyRig.DropWeapon(frame, NPC.Bottom + new Vector2(0f, NPC.gfxOffY), NPC.spriteDirection, NPC.scale);
+            droppedWeapon.Velocity = new Vector2(NPC.velocity.X * 0.5f + weaponFacing * 1.6f, -2.2f);
+            droppedWeapon.Spin = -weaponFacing * 0.035f;
+        }
+
+        // Server-led walk: it lurches with its own steps and stops at a wall, a drop, or the player.
+        void TickDeathWalk(bool grounded, bool authority)
+        {
+            Player target = Main.player[NPC.target];
+            bool hasTarget = target.active && !target.dead;
+            float ahead = (target.Center.X - NPC.Center.X) * weaponFacing;
+            int walked = AttackTimer - DeathStaggerTicks;
+
+            // Pushes off just after each footfall (stride 0 and 32), nearly stalls before the next.
+            float lurch = 0.75f + 0.55f * (float)Math.Sin(bodyStrideTick / 32f * MathHelper.TwoPi);
+            float wanted = weaponFacing * DeathWalkSpeed * lurch;
+            float leadingX = NPC.Center.X + weaponFacing * (NPC.width * 0.5f + 6f);
+            bool floorAhead = TryFindFloor(leadingX, NPC.Bottom.Y - 24f, out float floorY) && floorY - NPC.Bottom.Y <= 40f;
+            bool reached = hasTarget && ahead < DeathStopGap;
+
+            if (!floorAhead || reached)
+            {
+                wanted = 0f;
+            }
+
+            if (grounded)
+            {
+                NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, wanted, 0.25f);
+                Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+            }
+
+            if (NPC.collideX || !floorAhead)
+            {
+                deathBlockedTicks++;
+            }
+
+            if (AttackTimer % 50 == 0)
+            {
+                PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/breath1") with { Volume = 0.45f, Pitch = -0.3f });
+            }
+
+            bool done = walked >= DeathWalkMaxTicks || (walked >= DeathReachedTicks && reached)
+                || (walked >= DeathWalkMinTicks && (!hasTarget || deathBlockedTicks > 20));
+            if (authority && done && grounded)
+            {
+                deathFallTick = AttackTimer;
+                NPC.netUpdate = true;
+            }
+        }
+
+        // Its own fire running out between the fingers on its chest: embers that fall, and smoke that climbs.
+        void EmitChestWound(int count)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 wound = GetBodySocket("nearGrip");
+            for (int i = 0; i < count; i++)
+            {
+                Dust ember = Dust.NewDustPerfect(wound + Main.rand.NextVector2Circular(9f, 9f), DemonElement.FlameDust(Tier),
+                    new Vector2(weaponFacing * Main.rand.NextFloat(-0.4f, 1.6f), Main.rand.NextFloat(-0.6f, 1f)), 40, default, Main.rand.NextFloat(0.95f, 1.4f));
+                ember.noGravity = false;
+            }
+
+            DemonElement.SpawnSpark(Tier, wound, Main.rand.NextVector2Circular(1.8f, 1.8f), 1f);
+            if (Main.rand.NextBool(2))
+            {
+                DemonElement.SpawnHaze(Tier, wound, new Vector2(0f, -1.3f));
+            }
+
+            Lighting.AddLight(wound, DemonElement.LightColor(Tier) * 0.5f);
+        }
+
+        // The body burns away from the feet to the head: a front of embers crosses it while the whole figure fades.
+        void TickDissolve(int tick)
+        {
+            float progress = MathHelper.Clamp(tick / (float)DeathDissolveTicks, 0f, 1f);
+            NPC.alpha = (int)(255f * progress * progress);
+
+            if (tick == 0)
+            {
+                PlaySound(SoundID.Item34 with { Volume = 0.7f, Pitch = -0.4f });
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // It lies from ~115px behind the feet to ~150px in front of them, 85px high at the back and head.
+            for (int i = 0; i < 7; i++)
+            {
+                float front = MathHelper.Lerp(-115f, 150f, MathHelper.Clamp(progress * 1.15f + Main.rand.NextFloat(-0.22f, 0.12f), 0f, 1f));
+                Vector2 spot = NPC.Bottom + new Vector2(weaponFacing * front, -Main.rand.NextFloat(2f, 78f));
+                Dust ember = Dust.NewDustPerfect(spot, DemonElement.FlameDust(Tier), new Vector2(Main.rand.NextFloat(-0.5f, 0.5f), -Main.rand.NextFloat(1f, 3.4f)), 40, default, Main.rand.NextFloat(1.05f, 1.55f));
+                ember.noGravity = true;
+
+                if (i % 3 == 0)
+                {
+                    DemonElement.SpawnSpark(Tier, spot, new Vector2(Main.rand.NextFloat(-1f, 1f), -Main.rand.NextFloat(2.5f, 5f)), 1f);
+                    DemonElement.SpawnHaze(Tier, spot, new Vector2(0f, -1.6f));
+                }
+            }
+
+            Lighting.AddLight(NPC.Bottom - new Vector2(0f, 30f), DemonElement.LightColor(Tier) * (1f - progress));
+        }
+
+        // The pose, with the flail where its own physics have it.
+        void PoseForDrawing()
+        {
+            ResolveBodyPose();
+            if (chain == null)
+            {
+                return;
+            }
+
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            Vector2 eye;
+            if (droppedWeapon != null)
+            {
+                eye = bodyRig.GetDroppedEye(droppedWeapon, NPC.scale);
+            }
+            else
+            {
+                eye = bodyRig.GetSocket("chainEye", feet, NPC.spriteDirection, NPC.scale, 0f);
+            }
+
+            bodyRig.PlaceChain(chain, eye, feet, NPC.spriteDirection, NPC.scale);
         }
 
         // Leap afterimages, tier-tinted, behind the body.
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
-            if (!Leaping)
+            PoseForDrawing();
+            if (droppedWeapon != null)
             {
-                return true;
+                bodyRig.DrawDropped(spriteBatch, NPC, droppedWeapon, screenPos);
             }
 
-            Texture2D texture = TextureAssets.Npc[Type].Value;
-            Color tint = DemonElement.TintColor(Tier);
-            int trailLength = NPCID.Sets.TrailCacheLength[Type];
-
-            for (int i = 1; i < trailLength; i++)
+            if (Leaping)
             {
-                Vector2 oldCenter = NPC.oldPos[i] + NPC.Size * 0.5f;
-                float alpha = 0.45f * (1f - i / (float)trailLength);
-                Color afterimageColor = tint * alpha;
-                afterimageColor.A = 0;
-                DrawBodyFrame(spriteBatch, texture, oldCenter, screenPos, afterimageColor);
+                Color tint = DemonElement.TintColor(Tier);
+                int trailLength = NPCID.Sets.TrailCacheLength[Type];
+
+                for (int index = 1; index < trailLength; index++)
+                {
+                    if (NPC.oldPos[index] == Vector2.Zero)
+                    {
+                        continue;
+                    }
+
+                    Vector2 oldFeet = NPC.oldPos[index] + new Vector2(NPC.width * 0.5f, NPC.height + NPC.gfxOffY);
+                    float alpha = 0.45f * (1f - index / (float)trailLength);
+                    Color afterimageColor = tint * alpha;
+                    afterimageColor.A = 0;
+                    bodyRig.Draw(spriteBatch, NPC, oldFeet, screenPos, afterimageColor, false);
+                }
             }
 
-            return true;
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            bodyRig.Draw(spriteBatch, NPC, feet, screenPos, drawColor, true);
+            return false;
         }
 
         // Body flash: the same frame re-drawn on top with A = 0 (additive) in the tier tint, strength bodyFlash.
@@ -1240,27 +4424,16 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            Texture2D texture = TextureAssets.Npc[Type].Value;
+            PoseForDrawing();
             Color flashColor = bodyFlashTint * bodyFlash;
             flashColor.A = 0;
-            DrawBodyFrame(spriteBatch, texture, NPC.Center, screenPos, flashColor);
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            bodyRig.Draw(spriteBatch, NPC, feet, screenPos, flashColor, false);
         }
 
-        // Draws the current frame the way vanilla positions it: centred on `center` in X, bottom 4px under the hitbox bottom.
-        protected void DrawBodyFrame(SpriteBatch spriteBatch, Texture2D texture, Vector2 center, Vector2 screenPos, Color color)
+        public override void Unload()
         {
-            Rectangle frame = NPC.frame;
-            Vector2 origin = frame.Size() * 0.5f;
-            float bottomY = center.Y + NPC.height * 0.5f;
-            Vector2 drawPosition = new Vector2(center.X, bottomY + 4f + NPC.gfxOffY - frame.Height * NPC.scale * 0.5f) - screenPos;
-
-            SpriteEffects effects = SpriteEffects.None;
-            if (NPC.spriteDirection == 1)
-            {
-                effects = SpriteEffects.FlipHorizontally;
-            }
-
-            spriteBatch.Draw(texture, drawPosition, frame, color, NPC.rotation, origin, NPC.scale, effects, 0f);
+            DemonBodyRig.Unload();
         }
     }
 }

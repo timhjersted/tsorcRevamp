@@ -1,4 +1,4 @@
-﻿Mods: {
+Mods: {
 	tsorcRevamp: {
 		ActiveShield: {
 			Header: "[Active Shield]"
@@ -13022,6 +13022,7 @@
 			DemonBreath.DisplayName: Demon Breath
 			DemonFireball.DisplayName: Demon Fireball
 			DemonSpiritSkull.DisplayName: Demon Spirit Skull
+			DemonThrownWeapon.DisplayName: Demon Thrown Weapon
 			DemonDoomOrb.DisplayName: Doom Orb
 			DemonGraspWave.DisplayName: Death's Grasp
 			PinwheelBallOfFire.DisplayName: Pinwheel Ball Of Fire
@@ -13114,6 +13115,7 @@
 			OssricsGroundSword.DisplayName: Ossrics Ground Sword
 			OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
 			ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
+			ArtemisRailBolt.DisplayName: Artemis Rail Bolt
 		}
 
 		NPCs: {

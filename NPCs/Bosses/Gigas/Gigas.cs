@@ -171,7 +171,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 			NPC.lifeMax = 32000;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
-            NPC.value = 200000f; //Dark Souls = value / 25 (GlobalNPC.OnKill) = 8000 — a bit under TheHunter's 8800
+            NPC.value = 500000f; //Dark Souls on Expert = value / 10 = 50000, before soul bonuses
 			NPC.npcSlots = 10;
             NPC.scale = 1f;
 			DrawOffsetY = 4;

@@ -8,7 +8,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
     public class BlightBreath : DemonBreath
     {
         public const int BuildupIntervalTicks = 1;
-        public const int BuildupPerInterval = 1;
+        public const int BuildupPerInterval = 2;
         public const int ExtraLifetimeTicks = 30;
 
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(BlightBreath));
@@ -32,6 +32,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             {
                 Player player = Main.player[i];
                 if (!player.active || player.dead || !Projectile.Hitbox.Intersects(player.Hitbox))
+                {
+                    continue;
+                }
+
+                // Rolling through the flame builds nothing. isDodging is set on the server too: the roll packet replays it here.
+                if (player.GetModPlayer<tsorcRevampPlayer>().isDodging)
                 {
                     continue;
                 }

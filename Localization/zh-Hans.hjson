@@ -7788,6 +7788,8 @@ Mods: {
 
 			SagittariusBow: {
 				DisplayName: 射手座弓
+				// ReinforcementPerk6: Mid-air charging can suspend your fall {0} times before you touch the ground
+				// ReinforcementPerk7: Mid-air charging can suspend your fall {0} times before you touch the ground
 				Tooltip:
 					'''
 					射出两支箭
@@ -13047,6 +13049,7 @@ Mods: {
 			// DemonBreath.DisplayName: Demon Breath
 			// DemonFireball.DisplayName: Demon Fireball
 			// DemonSpiritSkull.DisplayName: Demon Spirit Skull
+			// DemonThrownWeapon.DisplayName: Demon Thrown Weapon
 			// DemonDoomOrb.DisplayName: Doom Orb
 			// DemonGraspWave.DisplayName: Death's Grasp
 			// PinwheelBallOfFire.DisplayName: Pinwheel Ball Of Fire
@@ -13139,6 +13142,7 @@ Mods: {
 			// OssricsGroundSword.DisplayName: Ossrics Ground Sword
 			// OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
 			// ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
+			// ArtemisRailBolt.DisplayName: Artemis Rail Bolt
 		}
 
 		NPCs: {

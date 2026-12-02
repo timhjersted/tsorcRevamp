@@ -6759,6 +6759,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
     // ai[0] is the Oolacile palette; ai[1] is the owning Drake's NPC slot.
     public class HellkiteDrakeFlame : DemonBreath
     {
+        protected override bool DrawsSecondFlame => false;
+
         public override void SetDefaults()
         {
             base.SetDefaults();

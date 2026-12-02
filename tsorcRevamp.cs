@@ -3700,7 +3700,7 @@ namespace tsorcRevamp
                     {
                         ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<DefiledDemon>(), Language.GetText("Mods.tsorcRevamp.NPCs.DefiledDemon.DisplayName")),
                         ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.AncientDemonDesc"),
-                        ["overrideHeadTextures"] = "tsorcRevamp/NPCs/Bosses/AncientDemon_Head_Boss"
+                        ["overrideHeadTextures"] = UsefulFunctions.RefactorableFilepath(typeof(DefiledDemon)) + "_Head_Boss"
                     }
                     );
 
@@ -3735,6 +3735,20 @@ namespace tsorcRevamp
                         ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<NPCs.Bosses.Gigas.Gigas>(), Language.GetText("Mods.tsorcRevamp.NPCs.Gigas.DisplayName")),
                         ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.OptionalMysteryDesc"),
                         ["collectibles"] = ModContent.ItemType<WrathOfGold>()
+                    }
+                    );
+
+                bossChecklist.Call(
+                    "LogBoss",
+                    this,
+                    nameof(NPCs.Bosses.Demons.AncientDemon),
+                    20.14f,
+                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>())),
+                    ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>(),
+                    new Dictionary<string, object>()
+                    {
+                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>(), Language.GetText("Mods.tsorcRevamp.NPCs.AncientDemon.DisplayName")),
+                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.OptionalMysteryDesc")
                     }
                     );
 

@@ -1,0 +1,1147 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
+
+namespace tsorcRevamp.NPCs.Bosses.Demons
+{
+    // One pose evaluator for drawing and server-side spell sockets. Data is exported from the approved v3 rig.
+    internal sealed class DemonBodyRig
+    {
+        public sealed class Part
+        {
+            public string Name { get; set; }
+            public int Parent { get; set; }
+            public float[] Pivot { get; set; }
+            public float[] Attach { get; set; }
+            public float Rest { get; set; }
+            public float Z { get; set; }
+            public int Frames { get; set; }
+            public int Width { get; set; }
+            public int Height { get; set; }
+            public string Image { get; set; }
+            public bool[] Empty { get; set; }
+            public float Opacity { get; set; } = 1f;
+        }
+
+        public sealed class Clip
+        {
+            public int Length { get; set; }
+            public bool Loop { get; set; }
+            public float[][][] Poses { get; set; }
+            public Dictionary<int, float[]> Opacity { get; set; }
+            public Dictionary<int, bool[]> OpacityHold { get; set; }
+            public string DamageShape { get; set; }
+            public bool[] Live { get; set; }
+            public float[] Travel { get; set; }
+            public int FirstLive { get; set; }
+            public int LastLive { get; set; }
+            public int JumpStart { get; set; } = -1;
+            public int Landing { get; set; } = -1;
+            public int ApproachStart { get; set; } = -1;
+            public int ApproachEnd { get; set; } = -1;
+            public float ApproachDistance { get; set; }
+            public float ApproachStandoff { get; set; }
+
+            // Authored by AuthorCombatPolish.py. Ticks are clip ticks; -1 / null = the clip has no such moment.
+            public int[][] Cuts { get; set; }            // per swing: first tick, last tick, -1 downward / +1 upward
+            public int[] Impacts { get; set; }           // the blade meets the ground
+            public int RefaceStart { get; set; } = -1;   // harmless stretch between two cuts in which it may turn round
+            public int RefaceEnd { get; set; } = -1;
+            public int Release { get; set; } = -1;       // the weapon leaves the hand
+            public int Grab { get; set; } = -1;          // the hand closes on a planted weapon
+            public int PlantEnd { get; set; } = -1;      // the server's choice: another ground stab / Chain Cross' second cut, or stand down
+            public int HeadFree { get; set; } = -1;      // the chain's own physics take the mace back from here
+            public int[] Whooshes { get; set; }          // the spinning mace passes in front
+            public int PoseHold { get; set; } = -1;      // a falling thrust holds this pose until touchdown
+            public bool StrikeAtApex { get; set; }       // a leap strikes from the top of its arc, not 10t before landing
+        }
+
+        public sealed class HitShape
+        {
+            public int Part { get; set; }
+            public float[][] Rectangles { get; set; }
+            public float Radius { get; set; }
+        }
+
+        public sealed class Socket
+        {
+            public int Part { get; set; }
+            public float[] Point { get; set; }
+        }
+
+        // One frame of the weapon picture as a rigid body, in picture pixels. Gyration is the squared radius of gyration.
+        public sealed class WeaponBody
+        {
+            public float[] Center { get; set; }
+            public float Gyration { get; set; }
+            public float[][] Outline { get; set; }
+        }
+
+        public sealed class Definition
+        {
+            public string Format { get; set; }
+            public string Skin { get; set; }
+            public float[] Ground { get; set; }
+            public Part[] Parts { get; set; }
+            public Dictionary<string, Clip> Clips { get; set; }
+            public Dictionary<string, Socket> Sockets { get; set; }
+            public Dictionary<string, HitShape> HitShapes { get; set; }
+            public WeaponBody[] WeaponBodies { get; set; }
+        }
+
+        static readonly Dictionary<DemonTier, Definition> definitions = new Dictionary<DemonTier, Definition>();
+        readonly Asset<Texture2D>[] textures; // per part, loaded on the first draw
+        readonly Definition data;
+        readonly Vector4[] local;
+        readonly Vector4[] motion;
+        readonly Vector2[] positions;
+        readonly float[] angles;
+        readonly int[] frames;
+        readonly float[] opacities;
+        readonly float[] motionOpacities;
+        readonly int[] drawOrder;
+        readonly Dictionary<string, int> indices = new Dictionary<string, int>();
+        readonly Dictionary<int, int> frontSurfaces = new Dictionary<int, int>();
+        readonly int torso;
+        readonly int head;
+        readonly int weapon;
+        readonly int firstLink = -1; // Ancient only: Chain0, and the mace
+        readonly int mace = -1;
+        readonly Vector2 ground;
+
+        // Cross-fade between clips: the pose on screen when it changed, and how much of it is still showing (1 -> 0).
+        readonly Vector4[] fadePose;
+        readonly Vector4[] shownPose;
+        float fadeAmount;
+
+        public DemonBodyRig(Mod mod, DemonTier tier) : this(ReadDefinition(mod, tier))
+        {
+        }
+
+        // Also consumed by the headless runtime harness, without creating a graphics device or a world.
+        internal DemonBodyRig(Definition definition)
+        {
+            data = definition;
+            int count = data.Parts.Length;
+            local = new Vector4[count];
+            motion = new Vector4[count];
+            positions = new Vector2[count];
+            angles = new float[count];
+            frames = new int[count];
+            opacities = new float[count];
+            motionOpacities = new float[count];
+            fadePose = new Vector4[count];
+            shownPose = new Vector4[count];
+            textures = new Asset<Texture2D>[count];
+            drawOrder = new int[count];
+            ground = new Vector2(data.Ground[0], data.Ground[1]);
+
+            for (int index = 0; index < count; index++)
+            {
+                Part part = data.Parts[index];
+                if (part.Parent >= index || part.Parent < -1)
+                {
+                    throw new InvalidDataException("Demon rig parents must precede their children: " + part.Name);
+                }
+
+                indices.Add(part.Name, index);
+                drawOrder[index] = index;
+            }
+
+            Array.Sort(drawOrder, (first, second) =>
+            {
+                int order = data.Parts[first].Z.CompareTo(data.Parts[second].Z);
+                if (order == 0)
+                {
+                    order = first.CompareTo(second);
+                }
+
+                return order;
+            });
+            torso = indices["Torso"];
+            head = indices["Head"];
+            weapon = indices["Weapon"];
+
+            if (indices.TryGetValue("FlailHead", out int maceIndex))
+            {
+                mace = maceIndex;
+                firstLink = indices["Chain0"];
+            }
+
+            foreach (string name in new[] { "NearForearm", "NearHand", "FarForearm", "FarHand" })
+            {
+                string front = name + "Front";
+                if (name.StartsWith("Far", StringComparison.Ordinal))
+                {
+                    front = "FarCast" + name.Substring(3);
+                }
+
+                frontSurfaces.Add(indices[name], indices[front]);
+            }
+        }
+
+        static Definition ReadDefinition(Mod mod, DemonTier tier)
+        {
+            if (!definitions.TryGetValue(tier, out Definition definition))
+            {
+                string skin = tier.ToString();
+                string assetRoot = UsefulFunctions.RefactorableFilepath(typeof(DemonBodyRig));
+                string relative = assetRoot.Substring(mod.Name.Length + 1) + "/" + skin + "/Rig.json";
+                byte[] bytes = mod.GetFileBytes(relative);
+                definition = JsonSerializer.Deserialize<Definition>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                if (definition == null || definition.Format != "demon-body-runtime-1" || definition.Skin != skin)
+                {
+                    throw new InvalidDataException("Invalid demon body metadata: " + relative);
+                }
+
+                definitions.Add(tier, definition);
+            }
+
+            return definition;
+        }
+
+        internal static void Unload()
+        {
+            definitions.Clear();
+        }
+
+        string AssetRoot => UsefulFunctions.RefactorableFilepath(typeof(DemonBodyRig)) + "/" + data.Skin + "/";
+
+        internal Clip GetClip(string name)
+        {
+            return data.Clips[name];
+        }
+
+        internal static bool IsLive(Clip clip, int tick)
+        {
+            return clip.Live != null && tick >= 0 && tick < clip.Live.Length && clip.Live[tick];
+        }
+
+        // Opaque 2px rows follow the same weapon bone as drawing. Temporal samples prevent the fast head tunnelling.
+        // This evaluator is NPC-owned collision scratch; no GPU data or rectangular head-bounds approximation is used.
+        internal bool HitsWeapon(string name, int tick, int previousTick, Vector2 feet, Vector2 previousFeet,
+            int facing, float scale, float rotation, Rectangle victim)
+        {
+            Clip clip = data.Clips[name];
+            if (!IsLive(clip, tick))
+            {
+                return false;
+            }
+
+            // Sweep from the last tick's pose and feet. The same tick twice is a held pose (a falling thrust): only the feet moved.
+            bool continuous = previousTick == tick - 1 || previousTick == tick;
+            if (!IsLive(clip, previousTick) || !continuous)
+            {
+                previousTick = tick;
+                previousFeet = feet;
+            }
+
+            HitShape shape = data.HitShapes[clip.DamageShape];
+            Part part = data.Parts[shape.Part];
+            Evaluate(name, previousTick, "walk_armed", 0f, 0f, false, null);
+            Vector2 before = WorldPoint(positions[shape.Part], previousFeet, facing, scale, rotation);
+            float beforeAngle = angles[shape.Part];
+            Evaluate(name, tick, "walk_armed", 0f, 0f, false, null);
+            Vector2 after = WorldPoint(positions[shape.Part], feet, facing, scale, rotation);
+            float angularTravel = Math.Abs(MathHelper.ToRadians(angles[shape.Part] - beforeAngle));
+            float travelBound = Vector2.Distance(before, after) + shape.Radius * scale * angularTravel;
+            int samples = Math.Max(1, (int)Math.Ceiling(travelBound * 2f));
+            Vector2 targetCenter = victim.TopLeft() + victim.Size() * 0.5f;
+            Vector2 targetHalf = victim.Size() * 0.5f;
+
+            for (int sample = 0; sample <= samples; sample++)
+            {
+                float amount = sample / (float)samples;
+                float poseTick = MathHelper.Lerp(previousTick, tick, amount);
+                Evaluate(name, poseTick, "walk_armed", 0f, 0f, false, null);
+                Vector2 sampleFeet = Vector2.Lerp(previousFeet, feet, amount);
+                float angle = MathHelper.ToRadians(angles[shape.Part]);
+                float worldAngle = angle;
+                if (facing > 0)
+                {
+                    worldAngle = -angle;
+                }
+
+                worldAngle += rotation;
+                float cosine = (float)Math.Cos(worldAngle);
+                float sine = (float)Math.Sin(worldAngle);
+                Vector2 weaponCenter = WorldPoint(positions[shape.Part], sampleFeet, facing, scale, rotation);
+                float broadRadius = shape.Radius * scale + targetHalf.Length();
+                if (Vector2.DistanceSquared(weaponCenter, targetCenter) > broadRadius * broadRadius)
+                {
+                    continue;
+                }
+
+                foreach (float[] run in shape.Rectangles)
+                {
+                    Vector2 center = new Vector2(run[0] + run[2] * 0.5f - part.Pivot[0], run[1] + run[3] * 0.5f - part.Pivot[1]);
+                    Vector2 placed = positions[shape.Part] + center.RotatedBy(angle);
+                    Vector2 world = WorldPoint(placed, sampleFeet, facing, scale, rotation);
+                    Vector2 delta = targetCenter - world;
+                    float halfWidth = run[2] * scale * 0.5f;
+                    float halfHeight = run[3] * scale * 0.5f;
+                    float absoluteCosine = Math.Abs(cosine);
+                    float absoluteSine = Math.Abs(sine);
+
+                    // Separating axes of the target and painted run: transparent corners stay harmless.
+                    bool separatedX = Math.Abs(delta.X) > targetHalf.X + halfWidth * absoluteCosine + halfHeight * absoluteSine;
+                    bool separatedY = Math.Abs(delta.Y) > targetHalf.Y + halfWidth * absoluteSine + halfHeight * absoluteCosine;
+                    bool separatedRunX = Math.Abs(delta.X * cosine + delta.Y * sine) > halfWidth + targetHalf.X * absoluteCosine + targetHalf.Y * absoluteSine;
+                    bool separatedRunY = Math.Abs(-delta.X * sine + delta.Y * cosine) > halfHeight + targetHalf.X * absoluteSine + targetHalf.Y * absoluteCosine;
+                    if (!separatedX && !separatedY && !separatedRunX && !separatedRunY)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        void Sample(string name, float tick, Vector4[] output, float[] opacityOutput)
+        {
+            Clip clip = data.Clips[name];
+            float sampleTick = MathHelper.Clamp(tick, 0f, clip.Length);
+            if (clip.Loop && clip.Length > 0)
+            {
+                sampleTick = tick % clip.Length;
+                if (sampleTick < 0f)
+                {
+                    sampleTick += clip.Length;
+                }
+            }
+
+            int before = (int)sampleTick;
+            int after = Math.Min(before + 1, clip.Length);
+            float amount = sampleTick - before;
+
+            for (int index = 0; index < output.Length; index++)
+            {
+                float[] first = clip.Poses[before][index];
+                float[] second = clip.Poses[after][index];
+                output[index] = new Vector4(MathHelper.Lerp(first[0], second[0], amount),
+                    MathHelper.Lerp(first[1], second[1], amount), MathHelper.Lerp(first[2], second[2], amount), first[3]);
+
+                float opacity = data.Parts[index].Opacity;
+                if (clip.Opacity != null && clip.Opacity.TryGetValue(index, out float[] opacityKeys))
+                {
+                    opacity = MathHelper.Lerp(opacityKeys[before], opacityKeys[after], amount);
+
+                    if (clip.OpacityHold != null && clip.OpacityHold.TryGetValue(index, out bool[] held) && held[before])
+                    {
+                        opacity = opacityKeys[before];
+                    }
+                }
+
+                opacityOutput[index] = MathHelper.Clamp(opacity, 0f, 1f);
+            }
+        }
+
+        // Motion supplies the legs while a spell owns the arms/head. Air poses have no baked world displacement.
+        internal void Evaluate(string action, float actionTick, string movement, float movementTick, float movementBlend, bool freeBody, float? headAim)
+        {
+            Sample(action, actionTick, local, opacities);
+            Sample(movement, movementTick, motion, motionOpacities);
+            bool walking = movement.StartsWith("walk_armed", StringComparison.Ordinal) || movement.StartsWith("run_", StringComparison.Ordinal);
+
+            for (int index = 0; index < local.Length; index++)
+            {
+                Part part = data.Parts[index];
+                bool leg = part.Name.EndsWith("Thigh", StringComparison.Ordinal) || part.Name.EndsWith("Shin", StringComparison.Ordinal) || part.Name.EndsWith("Foot", StringComparison.Ordinal);
+                bool tail = part.Name.StartsWith("Tail", StringComparison.Ordinal);
+
+                if (freeBody)
+                {
+                    float amount = walking ? movementBlend : 1f;
+                    float difference = MathHelper.WrapAngle(MathHelper.ToRadians(motion[index].X - local[index].X));
+                    local[index].X += MathHelper.ToDegrees(difference) * amount;
+                    local[index].Y = MathHelper.Lerp(local[index].Y, motion[index].Y, amount);
+                    local[index].Z = MathHelper.Lerp(local[index].Z, motion[index].Z, amount);
+                    opacities[index] = MathHelper.Lerp(opacities[index], motionOpacities[index], amount);
+
+                    if (amount >= 0.5f)
+                    {
+                        local[index].W = motion[index].W;
+                    }
+                }
+                else if (leg || tail)
+                {
+                    float amount = walking ? movementBlend : 1f;
+                    Vector4 blended = Vector4.Lerp(local[index], motion[index], amount);
+                    blended.W = local[index].W;
+                    local[index] = blended;
+                }
+            }
+
+            if (!freeBody)
+            {
+                float amount = walking ? movementBlend : 1f;
+                local[torso].Z += motion[torso].Z * amount;
+            }
+
+            if (headAim.HasValue)
+            {
+                local[head].X = headAim.Value;
+            }
+
+            if (fadeAmount > 0f)
+            {
+                for (int index = 0; index < local.Length; index++)
+                {
+                    float turn = MathHelper.WrapAngle(MathHelper.ToRadians(fadePose[index].X - local[index].X));
+                    local[index].X += MathHelper.ToDegrees(turn) * fadeAmount;
+                    local[index].Y = MathHelper.Lerp(local[index].Y, fadePose[index].Y, fadeAmount);
+                    local[index].Z = MathHelper.Lerp(local[index].Z, fadePose[index].Z, fadeAmount);
+                }
+            }
+
+            for (int index = 0; index < local.Length; index++)
+            {
+                Part part = data.Parts[index];
+                float angle = part.Rest + local[index].X;
+                Vector2 position = new Vector2(part.Attach[0], part.Attach[1]);
+
+                if (part.Parent >= 0)
+                {
+                    Part parent = data.Parts[part.Parent];
+                    Vector2 offset = position - new Vector2(parent.Pivot[0], parent.Pivot[1]);
+                    position = positions[part.Parent] + offset.RotatedBy(MathHelper.ToRadians(angles[part.Parent]));
+                    angle += angles[part.Parent];
+                }
+
+                positions[index] = position + new Vector2(local[index].Y, local[index].Z);
+                angles[index] = angle;
+                frames[index] = Math.Clamp((int)local[index].W, 0, part.Frames - 1);
+            }
+        }
+
+        /// <summary>Remember the pose last evaluated, so a clip change this tick can dissolve out of what was on screen.</summary>
+        internal void CapturePose()
+        {
+            Array.Copy(local, shownPose, local.Length);
+        }
+
+        internal void StartFade()
+        {
+            Array.Copy(shownPose, fadePose, shownPose.Length);
+        }
+
+        /// <summary>How much of the pose StartFade kept is still mixed into Evaluate: 1 = all of it, 0 = none.</summary>
+        internal void SetFade(float fade)
+        {
+            fadeAmount = fade;
+        }
+
+        /// <summary>
+        /// A point on the last evaluated weapon: the middle of a damage shape (the axe's head), or its end farthest from the
+        /// grip (the spear's point). World position, plus the weapon's world angle in degrees (0 = level, forward; the art's
+        /// own clockwise-positive angle before mirroring).
+        /// </summary>
+        internal Vector2 GetWeaponPoint(string shapeName, bool farEnd, Vector2 feet, int facing, float scale, float rotation)
+        {
+            HitShape shape = data.HitShapes[shapeName];
+            Vector2 offset = GetShapeOffset(shapeName, farEnd);
+            Vector2 placed = positions[shape.Part] + offset.RotatedBy(MathHelper.ToRadians(angles[shape.Part]));
+            return WorldPoint(placed, feet, facing, scale, rotation);
+        }
+
+        /// <summary>The same point in the weapon picture, measured from its grip pivot.</summary>
+        internal Vector2 GetShapeOffset(string shapeName, bool farEnd)
+        {
+            HitShape shape = data.HitShapes[shapeName];
+            Part part = data.Parts[shape.Part];
+            Vector2 sum = Vector2.Zero;
+            float area = 0f;
+            Vector2 farthest = Vector2.Zero;
+
+            foreach (float[] run in shape.Rectangles)
+            {
+                Vector2 center = new Vector2(run[0] + run[2] * 0.5f - part.Pivot[0], run[1] + run[3] * 0.5f - part.Pivot[1]);
+                float runArea = run[2] * run[3];
+                sum += center * runArea;
+                area += runArea;
+
+                if (center.LengthSquared() > farthest.LengthSquared())
+                {
+                    farthest = center;
+                }
+            }
+
+            if (farEnd)
+            {
+                return farthest;
+            }
+
+            return sum / area;
+        }
+
+        /// <summary>Where the last evaluated pose holds its weapon: the grip in the world, and the weapon's angle in degrees.</summary>
+        internal Vector2 GetWeaponGrip(Vector2 feet, int facing, float scale, float rotation, out float degrees)
+        {
+            degrees = angles[weapon];
+            return WorldPoint(positions[weapon], feet, facing, scale, rotation);
+        }
+
+        /// <summary>The middle of the mace in the last evaluated pose (its picture's pivot). Ancient only.</summary>
+        internal Vector2 GetMace(Vector2 feet, int facing, float scale)
+        {
+            return WorldPoint(positions[mace], feet, facing, scale, 0f);
+        }
+
+        /// <summary>
+        /// Draw the flail where its physics have it instead of where the clip does: call after Evaluate. The rope was simulated
+        /// against last tick's hand, so the difference is taken out here: all of it while a clip holds the mace, else fading
+        /// along the chain so a mace on the floor does not twitch with the hand.
+        /// </summary>
+        internal void PlaceChain(DemonChain chain, Vector2 eye, Vector2 feet, int facing, float scale)
+        {
+            for (int slot = 0; slot < DemonChain.MaxLinks; slot++)
+            {
+                frames[firstLink + slot] = 1;
+            }
+
+            Vector2 drift = eye - chain.Node(0);
+            int last = chain.Count;
+            Vector2[] canvas = new Vector2[last + 1];
+
+            for (int index = 0; index <= last; index++)
+            {
+                float share = 1f;
+                if (!chain.Held)
+                {
+                    share = 1f - index / (float)last;
+                }
+
+                Vector2 offset = (chain.Node(index) + drift * share - feet) / scale;
+                if (facing > 0)
+                {
+                    offset.X = -offset.X;
+                }
+
+                canvas[index] = ground + offset;
+            }
+
+            // Pictures are handed out from the mace's end, so a link keeps its picture while others leave or enter the hand.
+            for (int index = 0; index < last; index++)
+            {
+                int part = firstLink + DemonChain.MaxLinks - (last - index);
+                Vector2 along = canvas[index + 1] - canvas[Math.Max(0, index - 1)];
+                float linkAngle = (float)Math.Atan2(-along.X, along.Y);
+                positions[part] = canvas[index] + new Vector2(0f, -9f).RotatedBy(linkAngle);
+                angles[part] = MathHelper.ToDegrees(linkAngle);
+                frames[part] = 0;
+                opacities[part] = 1f;
+            }
+
+            Vector2 towardHand = canvas[last - 1] - canvas[last];
+            positions[mace] = canvas[last];
+            angles[mace] = MathHelper.ToDegrees((float)Math.Atan2(towardHand.X, -towardHand.Y));
+            frames[mace] = 0;
+            opacities[mace] = 1f;
+        }
+
+        /// <summary>The weapon as a loose rigid body, starting exactly as the last evaluated pose holds it. Frame 1 is the flail's handle.</summary>
+        internal DemonDroppedWeapon DropWeapon(int frame, Vector2 feet, int facing, float scale)
+        {
+            WeaponBody body = data.WeaponBodies[frame];
+            Vector2 pivot = WeaponPivot;
+            Vector2[] outline = new Vector2[body.Outline.Length];
+            Vector2 center = new Vector2(body.Center[0], body.Center[1]);
+
+            for (int index = 0; index < outline.Length; index++)
+            {
+                outline[index] = (new Vector2(body.Outline[index][0], body.Outline[index][1]) - center) * scale;
+                if (facing > 0)
+                {
+                    outline[index].X = -outline[index].X;
+                }
+            }
+
+            float radians = MathHelper.ToRadians(angles[weapon]);
+            Vector2 placed = positions[weapon] + (center - pivot).RotatedBy(radians);
+            if (facing > 0)
+            {
+                radians = -radians;
+            }
+
+            return new DemonDroppedWeapon(outline, center, body.Gyration * scale * scale, WorldPoint(placed, feet, facing, scale, 0f), radians, facing, frame);
+        }
+
+        internal void DrawDropped(SpriteBatch spriteBatch, NPC npc, DemonDroppedWeapon dropped, Vector2 screenPosition)
+        {
+            Part part = data.Parts[weapon];
+            textures[weapon] ??= ModContent.Request<Texture2D>(AssetRoot + part.Image, AssetRequestMode.ImmediateLoad);
+            Vector2 origin = dropped.PictureCenter;
+            SpriteEffects effects = SpriteEffects.None;
+
+            if (dropped.Facing > 0)
+            {
+                effects = SpriteEffects.FlipHorizontally;
+                origin.X = part.Width - origin.X;
+            }
+
+            Color lighting = Lighting.GetColor((int)(dropped.Center.X / 16f), (int)(dropped.Center.Y / 16f));
+            Rectangle source = new Rectangle(0, dropped.Frame * part.Height, part.Width, part.Height);
+            spriteBatch.Draw(textures[weapon].Value, dropped.Center - screenPosition, source, npc.GetAlpha(lighting), dropped.Angle, origin, npc.scale, effects, 0f);
+        }
+
+        /// <summary>The chain's ring on a dropped handle. Same point as the chainEye socket, turned with the loose body.</summary>
+        internal Vector2 GetDroppedEye(DemonDroppedWeapon dropped, float scale)
+        {
+            Socket socket = data.Sockets["chainEye"];
+            Vector2 offset = (new Vector2(socket.Point[0], socket.Point[1]) - dropped.PictureCenter) * scale;
+            if (dropped.Facing > 0)
+            {
+                offset.X = -offset.X;
+            }
+
+            return dropped.Center + offset.RotatedBy(dropped.Angle);
+        }
+
+        internal Vector2 WeaponPivot => new Vector2(data.Parts[weapon].Pivot[0], data.Parts[weapon].Pivot[1]);
+
+        internal Vector2 WorldPoint(Vector2 point, Vector2 feet, int facing, float scale, float rotation)
+        {
+            Vector2 offset = (point - ground) * scale;
+            if (facing > 0)
+            {
+                offset.X = -offset.X;
+            }
+
+            return feet + offset.RotatedBy(rotation);
+        }
+
+        internal Vector2 GetSocket(string name, Vector2 feet, int facing, float scale, float rotation)
+        {
+            Socket socket = data.Sockets[name];
+            Part part = data.Parts[socket.Part];
+            Vector2 offset = new Vector2(socket.Point[0] - part.Pivot[0], socket.Point[1] - part.Pivot[1]);
+            Vector2 point = positions[socket.Part] + offset.RotatedBy(MathHelper.ToRadians(angles[socket.Part]));
+            return WorldPoint(point, feet, facing, scale, rotation);
+        }
+
+        internal void Draw(SpriteBatch spriteBatch, NPC npc, Vector2 feet, Vector2 screenPosition, Color tint, bool lit)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            foreach (int index in drawOrder)
+            {
+                Part part = data.Parts[index];
+                int frame = frames[index];
+
+                if (part.Empty[frame] || opacities[index] <= 0f)
+                {
+                    continue;
+                }
+
+                if (frontSurfaces.TryGetValue(index, out int front) && !data.Parts[front].Empty[frames[front]])
+                {
+                    continue;
+                }
+
+                textures[index] ??= ModContent.Request<Texture2D>(AssetRoot + part.Image, AssetRequestMode.ImmediateLoad);
+                Asset<Texture2D> asset = textures[index];
+
+                Vector2 world = WorldPoint(positions[index], feet, npc.spriteDirection, npc.scale, npc.rotation);
+                Vector2 origin = new Vector2(part.Pivot[0], part.Pivot[1]);
+                float angle = MathHelper.ToRadians(angles[index]);
+                SpriteEffects effects = SpriteEffects.None;
+
+                if (npc.spriteDirection > 0)
+                {
+                    effects = SpriteEffects.FlipHorizontally;
+                    origin.X = part.Width - origin.X;
+                    angle = -angle;
+                }
+
+                Color color = tint * npc.Opacity;
+                if (lit)
+                {
+                    Color lighting = Lighting.GetColor((int)(world.X / 16f), (int)(world.Y / 16f));
+                    color = npc.GetAlpha(lighting);
+                }
+
+                // Fade intact debris through draw tint, preserving every painted pixel.
+                color *= opacities[index];
+                Rectangle source = new Rectangle(0, frame * part.Height, part.Width, part.Height);
+                spriteBatch.Draw(asset.Value, world - screenPosition, source, color, angle + npc.rotation, origin, npc.scale, effects, 0f);
+            }
+        }
+    }
+
+    // The Ancient demon's chain and mace as a rope in the world: it hangs off the handle, drags along the floor behind the body, and
+    // is swung by the clips. Verlet points: 0 = the handle's ring, then one per link, the last = the middle of the mace.
+    // Presentation only. Every client simulates its own; damage always uses the clip's mace, which is where this one is while Held.
+    internal sealed class DemonChain
+    {
+        internal const int MaxLinks = 18;  // link pictures in the rig
+        const float LinkLength = 16f;
+        const float MaceLength = 46f;      // the mace's own ring to its middle
+        const float MaceRadius = 38f;      // its spikes bite ~8px into the floor
+        const float LinkRadius = 5f;
+        const float TrailLinks = 14f;      // drops ~80px to the floor and leaves the mace up to 15 tiles behind the hand
+        const float ShortLinks = 3f;       // gathered up while the mace lies in front, so the demon is past it in a step or two
+        const float Gravity = 0.5f;
+        const float MaxClimb = 40f;        // px of step it rides up instead of snagging on
+        const int GrabTicks = 12;
+
+        readonly Vector2[] nodes = new Vector2[MaxLinks + 1];
+        readonly Vector2[] previous = new Vector2[MaxLinks + 1];
+        float links = 1f;                  // links out of the hand; the fraction is how far the next one has come
+        float grip;                        // 0 = loose, 1 = the clip has the mace
+
+        internal int Count { get; private set; } = 1;
+
+        internal bool Held => grip >= 1f;
+
+        internal bool MaceGrounded { get; private set; }
+
+        internal Vector2 Mace => nodes[Count];
+
+        internal Vector2 MaceStep => nodes[Count] - previous[Count];
+
+        internal Vector2 Node(int index)
+        {
+            return nodes[index];
+        }
+
+        internal DemonChain(Vector2 eye, Vector2 mace)
+        {
+            Lay(eye, mace);
+        }
+
+        /// <summary>Straight from the hand to the mace, at rest. The start, and after anything that moved the demon across the map.</summary>
+        void Lay(Vector2 eye, Vector2 mace)
+        {
+            grip = 0f;
+            links = MathHelper.Clamp((Vector2.Distance(eye, mace) - MaceLength) / LinkLength + 1f, 1f, MaxLinks);
+            Count = (int)Math.Ceiling(links);
+
+            for (int index = 0; index <= Count; index++)
+            {
+                nodes[index] = Vector2.Lerp(eye, mace, index / (float)Count);
+                previous[index] = nodes[index];
+            }
+        }
+
+        /// <summary>The clip's mace jumped to the other side (the demon turned round in a tell): catch up with it instead of snapping.</summary>
+        internal void LoosenGrip()
+        {
+            grip = Math.Min(grip, 0.3f);
+        }
+
+        /// <summary>One tick. clipMace is null while the mace is loose; then it wants to trail behind a hand that faces `facing` (0 = dropped).</summary>
+        internal void Step(Vector2 eye, Vector2? clipMace, int facing)
+        {
+            if (Vector2.DistanceSquared(eye, nodes[0]) > 200f * 200f)
+            {
+                Lay(eye, eye + new Vector2(0f, MaceLength + LinkLength * 4f));
+            }
+
+            float wanted = TrailLinks;
+            if (facing != 0 && (Mace.X - eye.X) * facing > -20f)
+            {
+                wanted = ShortLinks;
+            }
+
+            if (clipMace.HasValue)
+            {
+                grip = Math.Min(1f, grip + 1f / GrabTicks);
+                wanted = MathHelper.Clamp((Vector2.Distance(eye, clipMace.Value) - MaceLength) / LinkLength + 1.3f, 1f, MaxLinks);
+            }
+            else
+            {
+                grip = 0f;
+            }
+
+            // A swing pays out as fast as its throw needs and hauls in 1.2 links a tick. A resting hand does both four ticks a link, and a
+            // dropped handle neither.
+            if (clipMace.HasValue)
+            {
+                PayOut(Math.Max(wanted, links - 1.2f));
+            }
+            else if (facing != 0)
+            {
+                PayOut(links + MathHelper.Clamp(wanted - links, -0.25f, 0.25f));
+            }
+
+            int last = Count;
+            for (int index = 1; index <= last; index++)
+            {
+                Vector2 velocity = (nodes[index] - previous[index]) * 0.985f;
+                velocity.Y += Gravity;
+                previous[index] = nodes[index];
+                nodes[index] += velocity;
+            }
+
+            nodes[0] = eye;
+            previous[0] = eye;
+            if (clipMace.HasValue)
+            {
+                nodes[last] = Vector2.Lerp(previous[last], clipMace.Value, grip * grip);
+            }
+
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int iteration = 0; iteration < 6; iteration++)
+                {
+                    for (int index = 0; index < last; index++)
+                    {
+                        Pull(index, last, clipMace.HasValue);
+                    }
+                }
+
+                MaceGrounded = !clipMace.HasValue && RestOnGround(last, MaceRadius, 20f, 0.55f);
+
+                for (int index = 1; index < last; index++)
+                {
+                    RestOnGround(index, LinkRadius, 0f, 0.5f);
+                }
+            }
+
+            // Iterating leaves stretch when either end moves fast, which would show as a hole in the chain. Pull every gap shut from the hand
+            // outwards and, while a clip holds the mace, back again from the mace; a few rounds meet in the middle.
+            int rounds = 1;
+            if (clipMace.HasValue)
+            {
+                rounds = 8;
+            }
+
+            for (int round = 0; round < rounds; round++)
+            {
+                for (int index = 1; index <= last; index++)
+                {
+                    if (index < last || !clipMace.HasValue)
+                    {
+                        CloseGap(index - 1, index, Segment(index - 1));
+                    }
+                }
+
+                for (int index = last - 1; index >= 1 && clipMace.HasValue; index--)
+                {
+                    CloseGap(index + 1, index, Segment(index));
+                }
+            }
+        }
+
+        void CloseGap(int anchor, int moved, float length)
+        {
+            Vector2 span = nodes[moved] - nodes[anchor];
+            float distance = span.Length();
+            if (distance > length)
+            {
+                nodes[moved] = nodes[anchor] + span * (length / distance);
+            }
+        }
+
+        // Links leave and enter at the hand, so everything already out keeps its place.
+        void PayOut(float target)
+        {
+            links = MathHelper.Clamp(target, 1f, MaxLinks);
+            int count = (int)Math.Ceiling(links);
+
+            while (Count < count)
+            {
+                for (int index = Count + 1; index >= 1; index--)
+                {
+                    nodes[index] = nodes[index - 1];
+                    previous[index] = previous[index - 1];
+                }
+
+                Count++;
+            }
+
+            while (Count > count)
+            {
+                for (int index = 1; index < Count; index++)
+                {
+                    nodes[index] = nodes[index + 1];
+                    previous[index] = previous[index + 1];
+                }
+
+                Count--;
+            }
+        }
+
+        // Length of the piece after node `index`: the one at the hand is only as long as has been let out of it.
+        float Segment(int index)
+        {
+            if (index == Count - 1)
+            {
+                return MaceLength;
+            }
+
+            if (index == 0)
+            {
+                return LinkLength * Math.Max(0.05f, links - (Count - 1));
+            }
+
+            return LinkLength;
+        }
+
+        // Move two neighbours back to their distance. The hand never gives, a held mace never gives, and a loose one is 14 links heavy.
+        void Pull(int index, int last, bool held)
+        {
+            Vector2 span = nodes[index + 1] - nodes[index];
+            float distance = span.Length();
+            if (distance < 0.01f)
+            {
+                return;
+            }
+
+            float firstGive = 1f;
+            float secondGive = 1f;
+            if (index == 0)
+            {
+                firstGive = 0f;
+            }
+
+            if (index + 1 == last)
+            {
+                secondGive = 0.07f;
+                if (held)
+                {
+                    secondGive = 0f;
+                }
+            }
+
+            if (firstGive + secondGive <= 0f)
+            {
+                return;
+            }
+
+            Vector2 correction = span * ((distance - Segment(index)) / distance / (firstGive + secondGive));
+            nodes[index] += correction * firstGive;
+            nodes[index + 1] -= correction * secondGive;
+        }
+
+        // Keep one node out of the ground. Its column (a mace: three, with a round underside) is scanned from MaxClimb above it, so a
+        // drag rides up steps and slopes; rises are eased over a few ticks. Friction is the share of its slide the floor takes.
+        bool RestOnGround(int index, float radius, float halfWidth, float friction)
+        {
+            bool touching = false;
+
+            for (int side = -1; side <= 1; side++)
+            {
+                if (halfWidth <= 0f && side != 0)
+                {
+                    continue;
+                }
+
+                float columnX = nodes[index].X + side * halfWidth;
+                float underside = radius;
+                if (side != 0)
+                {
+                    underside = (float)Math.Sqrt(radius * radius - halfWidth * halfWidth);
+                }
+
+                if (!DemonLooseBodies.TryGround(columnX, nodes[index].Y - MaxClimb, MaxClimb + underside, previous[index].Y + underside, out float groundY))
+                {
+                    continue;
+                }
+
+                float rest = groundY - underside;
+                if (nodes[index].Y >= rest)
+                {
+                    nodes[index].Y = Math.Max(rest, Math.Min(nodes[index].Y, previous[index].Y) - 6f);
+                    touching = true;
+                }
+            }
+
+            if (touching)
+            {
+                previous[index].X = MathHelper.Lerp(previous[index].X, nodes[index].X, friction / 3f);
+                previous[index].Y = nodes[index].Y;
+            }
+
+            return touching;
+        }
+    }
+
+    // A weapon the dying demon lets go of: one rigid body that drops, bounces on its real outline and comes to lie still.
+    // Presentation only, on each client by itself.
+    internal sealed class DemonDroppedWeapon
+    {
+        const float Gravity = 0.35f;
+        const int Substeps = 4;
+
+        readonly Vector2[] outline; // from the centre of mass, unturned
+        readonly float gyration;
+        int stillTicks;
+
+        internal Vector2 PictureCenter { get; }
+
+        internal int Facing { get; }
+
+        internal int Frame { get; }
+
+        internal Vector2 Center { get; private set; }
+
+        internal float Angle { get; private set; }
+
+        internal Vector2 Velocity { get; set; }
+
+        internal float Spin { get; set; } // radians per tick
+
+        internal Vector2 HitPoint { get; private set; }
+
+        internal DemonDroppedWeapon(Vector2[] outline, Vector2 pictureCenter, float gyration, Vector2 center, float angle, int facing, int frame)
+        {
+            this.outline = outline;
+            this.gyration = gyration;
+            PictureCenter = pictureCenter;
+            Center = center;
+            Angle = angle;
+            Facing = facing;
+            Frame = frame;
+        }
+
+        /// <summary>One tick. Returns how hard it struck the floor (px/t into it; 0 = it did not), at HitPoint.</summary>
+        internal float Step()
+        {
+            if (stillTicks > 20)
+            {
+                return 0f;
+            }
+
+            float hardest = 0f;
+
+            for (int substep = 0; substep < Substeps; substep++)
+            {
+                Velocity = new Vector2(Velocity.X, Math.Min(14f, Velocity.Y + Gravity / Substeps));
+                Center += Velocity / Substeps;
+                Angle += Spin / Substeps;
+
+                // The deepest corner takes the whole hit; the next substep finds the next one, which is what makes it clatter.
+                float deepest = 0f;
+                Vector2 arm = Vector2.Zero;
+
+                foreach (Vector2 corner in outline)
+                {
+                    Vector2 turned = corner.RotatedBy(Angle);
+                    Vector2 point = Center + turned;
+                    if (DemonLooseBodies.TryGround(point.X, point.Y - 32f, 32f, point.Y, out float groundY) && point.Y - groundY > deepest)
+                    {
+                        deepest = point.Y - groundY;
+                        arm = turned;
+                    }
+                }
+
+                if (deepest <= 0f)
+                {
+                    continue;
+                }
+
+                Center -= new Vector2(0f, deepest * 0.8f);
+                Vector2 pointVelocity = Velocity + new Vector2(-arm.Y, arm.X) * Spin;
+                if (pointVelocity.Y <= 0f)
+                {
+                    continue;
+                }
+
+                if (pointVelocity.Y > hardest)
+                {
+                    hardest = pointVelocity.Y;
+                    HitPoint = Center + arm;
+                }
+
+                // Rigid impulse at the contact, unit mass: a quarter bounces back, and the floor drags at the corner.
+                float bounce = 0f;
+                if (pointVelocity.Y > 1.2f)
+                {
+                    bounce = 0.25f;
+                }
+
+                float push = (1f + bounce) * pointVelocity.Y / (1f + arm.X * arm.X / gyration);
+                float drag = MathHelper.Clamp(-pointVelocity.X / (1f + arm.Y * arm.Y / gyration), -0.5f * push, 0.5f * push);
+                Velocity += new Vector2(drag, -push);
+                Spin += (-arm.X * push - arm.Y * drag) / gyration;
+            }
+
+            Spin *= 0.99f;
+            if (hardest > 0f && Velocity.LengthSquared() < 0.35f && Math.Abs(Spin) < 0.01f)
+            {
+                stillTicks++;
+            }
+            else
+            {
+                stillTicks = 0;
+            }
+
+            return hardest;
+        }
+    }
+
+    internal static class DemonLooseBodies
+    {
+        /// <summary>
+        /// The first floor in one column between startY and startY + depth, slopes and half blocks at their real height. Platforms
+        /// count only for something that was above them (lowestBefore = its underside last tick). A start inside solid ground is a
+        /// wall or a ceiling, not a floor.
+        /// </summary>
+        internal static bool TryGround(float worldX, float startY, float depth, float lowestBefore, out float groundY)
+        {
+            groundY = 0f;
+            int tileX = (int)(worldX / 16f);
+            int firstTileY = (int)(startY / 16f);
+            int lastTileY = (int)((startY + depth) / 16f);
+
+            for (int tileY = firstTileY; tileY <= lastTileY; tileY++)
+            {
+                if (!WorldGen.InWorld(tileX, tileY, 5))
+                {
+                    return false;
+                }
+
+                Tile tile = Main.tile[tileX, tileY];
+                if (!tile.HasTile || tile.IsActuated || (!Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType]))
+                {
+                    continue;
+                }
+
+                float surface = tileY * 16f;
+                if (Main.tileSolidTop[tile.TileType])
+                {
+                    if (lowestBefore > surface + 6f)
+                    {
+                        continue;
+                    }
+                }
+                else if (tileY == firstTileY)
+                {
+                    return false;
+                }
+
+                if (tile.IsHalfBlock)
+                {
+                    surface += 8f;
+                }
+                else if (tile.Slope == SlopeType.SlopeDownLeft)
+                {
+                    surface += worldX - tileX * 16f;
+                }
+                else if (tile.Slope == SlopeType.SlopeDownRight)
+                {
+                    surface += 16f - (worldX - tileX * 16f);
+                }
+
+                groundY = surface;
+                return true;
+            }
+
+            return false;
+        }
+    }
+}

@@ -426,6 +426,7 @@ namespace tsorcRevamp.Systems
             RegisterMod("WaterFiendKraken", 325000, 450000);
             RegisterMod("SeathTheScalelessHead", 475000, 600000);
             RegisterMod("Blight", 300000, 450000);
+            RegisterMod("AncientDemon", 300000, 300000); // a boss since 2026-12-02; base already set in AncientDemon.cs, so no multiplier
             RegisterMod("GrandOccultist", 210000, 400000); // the rebuilt Abysmal Oolacile Sorcerer
             RegisterMod("Artorias", 250000, 500000);
             RegisterMod("Chaos", 450000, 500000);
@@ -546,7 +547,7 @@ namespace tsorcRevamp.Systems
             Enemy("DarkrootImp", shm: 16000); // strong; authored 3500
             Enemy("DarkrootSentry", shm: 18000); // strong; authored 5400
             Enemy("Plaguesmith", shm: 50000); // elite; authored 8250
-            Enemy("AncientDemon", shm: 35000); // elite; authored 15000
+            // Enemy("AncientDemon", shm: 35000); // was an elite; now a boss, see the Super Hardmode boss list above
             Enemy("Massacre", shm: 90000); // elite; authored 20000
             Enemy("SerpentOfTheAbyssHead", shm: 50000); // elite; authored 24000
             Enemy("GreatBlackKnight", shm: 80000); // mini-boss; authored 50000; caster, contact damage 0

@@ -1469,14 +1469,16 @@ namespace tsorcRevamp.Systems
             bool surface = player.ZoneOverworldHeight || player.ZoneSkyHeight;
             bool underground = player.ZoneDirtLayerHeight || player.ZoneRockLayerHeight || player.ZoneUnderworldHeight;
             int drakeType = ModContent.NPCType<HellkiteDrake>();
+            int ancientDemonType = ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>();
 
             if (surface && !NPC.AnyNPCs(drakeType) && Main.rand.NextFloat() < WildDrakeChance)
             {
                 pool[drakeType] = 1f;
             }
-            else if (underground && Main.rand.NextFloat() < AncientDemonChance)
+            else if (underground && !NPC.AnyNPCs(ancientDemonType) && Main.rand.NextFloat() < AncientDemonChance)
             {
-                pool[ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>()] = 1f;
+                // One at a time, like the Drake. It marks itself Wild on spawning.
+                pool[ancientDemonType] = 1f;
             }
 
             return true;
@@ -1576,6 +1578,12 @@ namespace tsorcRevamp.Systems
             if (npc.ModNPC == null)
             {
                 return true;
+            }
+
+            // A Super Hardmode boss that shares its folder with the two older demons.
+            if (npc.type == ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>())
+            {
+                return false;
             }
 
             string nameSpace = npc.ModNPC.GetType().Namespace ?? "";

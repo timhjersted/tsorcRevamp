@@ -19,13 +19,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
     [LegacyName("AncientOolacileDemon")]
     class OolacileDemon : DemonBase
     {
-        // Spirit Ring: 50t violet converge onto the body → 8 skulls outward at 5 px/t (45° gaps ≈ 125px at 10 tiles) →
-        // phase 2 only, a second ring rotated 22.5° 40t later → 40t recovery.
+        // Spirit Ring: 50t violet converge onto the body → a hoop of 8 skulls opens out of the hand and drifts after the player,
+        // turning over like a coin (circle → flat → circle) until it fades → phase 2 only, a second, wider hoop 40t later that is
+        // flat while the first is round → 40t recovery.
         const int RingTellTicks = 50;
-        const int RingSecondTick = 90;
+        const int RingSecondTick = RingTellTicks + DemonSpiritSkull.SecondRingDelay;
         const int RingRecoveryTicks = 40;
         const int RingSkulls = 8;
-        const float RingSpeed = 5f;
         const float RingMaxRange = 640f;
         const float RingSecondRotation = MathHelper.Pi / 8f; // 22.5°
         const float PunisherSkullSpeed = 8f;
@@ -65,6 +65,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             lobDamage = 13;
             punisherDamage = 14;
             ringDamage = 17;
+            thrownWeaponDamage = 23; // doubled for hostile projectiles: the same 46 as its own hands
 
             if (NPC.downedBoss1)
             {
@@ -144,11 +145,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                             dustType = DustID.GreenTorch;
                         }
 
-                        Dust mote = Dust.NewDustPerfect(NPC.Center + offset, dustType, -offset * 0.07f, 40, default, MathHelper.Lerp(0.9f, 1.6f, progress));
+                        Dust mote = Dust.NewDustPerfect(CastHand + offset, dustType, -offset * 0.07f, 40, default, MathHelper.Lerp(0.9f, 1.6f, progress));
                         mote.noGravity = true;
                     }
 
-                    Lighting.AddLight(NPC.Center, 0.4f * progress, 0.1f * progress, 0.5f * progress);
+                    Lighting.AddLight(CastHand, 0.4f * progress, 0.1f * progress, 0.5f * progress);
                 }
 
                 bodyFlash = progress * 0.5f;
@@ -168,13 +169,14 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     for (int i = 0; i < 30; i++)
                     {
                         Vector2 burstVelocity = Main.rand.NextVector2CircularEdge(6f, 6f);
-                        Dust burst = Dust.NewDustPerfect(NPC.Center, DustID.Shadowflame, burstVelocity, 40, default, 1.8f);
+                        Dust burst = Dust.NewDustPerfect(CastHand, DustID.Shadowflame, burstVelocity, 40, default, 1.8f);
                         burst.noGravity = true;
                     }
                 }
 
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
+                    int ringNumber = 1;
                     if (firstRing)
                     {
                         ringRotation = Main.rand.NextFloat(MathHelper.TwoPi);
@@ -182,9 +184,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     else
                     {
                         ringRotation += RingSecondRotation;
+                        ringNumber = 2;
                     }
 
-                    FireSpiritRing();
+                    FireSpiritRing(ringNumber);
                 }
 
                 return;
@@ -206,24 +209,25 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
-        // Server-only. ai[0] = the demon's target, which the skulls home on.
-        void FireSpiritRing()
+        // Server-only. One hoop of skulls from the hand. ai[0] = the target the hoop follows, ai[1] = this skull's slot angle,
+        // ai[2] = which hoop (see DemonSpiritSkull). They leave the hand together, so they start with no velocity of their own.
+        void FireSpiritRing(int ringNumber)
         {
             float angleStep = MathHelper.TwoPi / RingSkulls;
 
             for (int i = 0; i < RingSkulls; i++)
             {
-                float angle = ringRotation + i * angleStep;
-                Vector2 velocity = angle.ToRotationVector2() * RingSpeed;
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), ringDamage, 0f, Main.myPlayer, NPC.target);
+                float slotAngle = ringRotation + i * angleStep;
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), CastHand, Vector2.Zero, ModContent.ProjectileType<DemonSpiritSkull>(), ringDamage, 0f, Main.myPlayer, NPC.target, slotAngle, ringNumber);
             }
         }
 
         // The punisher is a ghost-skull too, lobbed high from the horns (the legacy "player running away" shot).
         protected override void FirePunisher(Player target)
         {
-            Vector2 velocity = UsefulFunctions.BallisticTrajectory(Horns, target.Center, PunisherSkullSpeed, PunisherSkullGravity, true, true);
-            Projectile.NewProjectile(NPC.GetSource_FromAI(), Horns, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), punisherDamage, 7f, Main.myPlayer, NPC.target);
+            Vector2 origin = CastHand;
+            Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, target.Center, PunisherSkullSpeed, PunisherSkullGravity, true, true);
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), punisherDamage, 7f, Main.myPlayer, NPC.target);
         }
 
         public override void BossLoot(ref string name, ref int potionType)
@@ -241,18 +245,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             notExpertCondition.OnSuccess(ItemDropRule.Common(ItemID.CloudinaBalloon));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<ShockwavePotion>(), 1, 1, 3));
             npcLoot.Add(notExpertCondition);
-        }
-
-        protected override void SpawnDeathGores()
-        {
-            int[] gores = { 1, 2, 3, 2, 3 };
-
-            for (int i = 0; i < gores.Length; i++)
-            {
-                Vector2 velocity = new Vector2(Main.rand.Next(-30, 31) * 0.2f, Main.rand.Next(-30, 31) * 0.2f);
-                int goreType = Mod.Find<ModGore>("Ancient Oolacile Demon Gore " + gores[i]).Type;
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, velocity, goreType, 1f);
-            }
         }
     }
 }
