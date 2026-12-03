@@ -1204,9 +1204,11 @@ namespace tsorcRevamp.Systems
             Player localPlayer = Main.LocalPlayer;
             bool isLead = IsLead(localPlayer);
 
-            float uiWidth = Main.screenWidth / Main.UIScale;
-            float uiHeight = Main.screenHeight / Main.UIScale;
-            float barHeight = Main.screenHeight * BarScreenFraction * BarProgress / Main.UIScale;
+            // InterfaceScaleType.UI layers get Main.screenWidth/Height and the mouse already divided by the UI scale. Dividing
+            // again pushed Skip off the right edge at any UI scale below 100%.
+            float uiWidth = Main.screenWidth;
+            float uiHeight = Main.screenHeight;
+            float barHeight = uiHeight * BarScreenFraction * BarProgress;
             Point mousePoint = new Point(Main.mouseX, Main.mouseY);
 
             // Matches soapstones: the default font does not cover Chinese well.

@@ -26,6 +26,9 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
             Projectile.height = 12;
             Projectile.tileCollide = false;
             Projectile.penetrate = 2;
+            // Own hit record: on the default shared 10-tick immunity the second and third icicles of a cast passed through for no damage.
+            Projectile.usesLocalNPCImmunity = true;
+            Projectile.localNPCHitCooldown = -1;
             Projectile.aiStyle = 0;
             Projectile.timeLeft = 300;
             Projectile.DamageType = DamageClass.Magic;

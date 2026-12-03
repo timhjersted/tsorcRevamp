@@ -47,8 +47,10 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Halberds
             Projectile.tileCollide = false;
             Projectile.ignoreWater = true;
             Projectile.timeLeft = Lifetime;
-            Projectile.usesLocalNPCImmunity = true;
-            Projectile.localNPCHitCooldown = HitInterval;
+
+            // Shared by all roots, so repeated slams refresh the root on an enemy instead of stacking several on it.
+            Projectile.usesIDStaticNPCImmunity = true;
+            Projectile.idStaticNPCHitCooldown = HitInterval;
         }
 
         /// <summary>

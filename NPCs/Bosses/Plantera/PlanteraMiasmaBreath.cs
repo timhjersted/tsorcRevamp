@@ -30,7 +30,7 @@ namespace tsorcRevamp.NPCs.Bosses.Plantera
         private const int BreathStartClock = ReadyClock + TelegraphTicks;
         private const int BreathEndClock = BreathStartClock + BreathTicks;
 
-        // One puff every 2 ticks at 11 px/tick; puffs decay to ~390px reach (see MiasmaBreathPuff).
+        // One puff every 2 ticks at 11 px/tick; puffs decay to ~1,160px reach (see MiasmaBreathPuff).
         public const int PuffIntervalTicks = 2;
         public const float PuffSpeed = 11f;
         public const float PuffSpreadRadians = 0.14f;
@@ -224,9 +224,10 @@ namespace tsorcRevamp.NPCs.Bosses.Plantera
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
-        // 11 px/tick decaying 1.5%/tick for 50 ticks travels 11·(1-0.985^50)/0.015 ≈ 390px.
-        private const int Lifetime = 50;
-        private const float Decay = 0.985f;
+        // Triple the former ~383px reach without increasing launch speed: live three times as long
+        // and lose 0.5% speed per tick. 11·0.995·(1-0.995^150)/0.005 ≈ 1,157px.
+        private const int Lifetime = 150;
+        private const float Decay = 0.995f;
 
         public override void SetDefaults()
         {

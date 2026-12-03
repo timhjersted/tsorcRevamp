@@ -11,6 +11,7 @@ using Terraria.GameContent;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Items;
 using tsorcRevamp.Content.Items.BossBags;
 using tsorcRevamp.Content.Items.BossItems;
@@ -21,6 +22,8 @@ using tsorcRevamp.Content.Items.Weapons.Melee.Spears.HiRyuuSpear;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
+using tsorcRevamp.NPCs.Enemies.SuperHardMode;
+using tsorcRevamp.Systems;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
@@ -69,7 +72,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             // Short harmless hop backward to make room when crowded and nothing else is eligible.
             WingHop,
             // Triple bite finisher: chin up, then the horned snout driven into the floor and left there.
-            HornSlam
+            HornSlam,
+            RoyalArrival
         }
 
         public const float ArtScale = 1f;
@@ -173,6 +177,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         // Health staging (no roar): grab, horn slam, furnace, wing gust and Destined Death rain unlock below
         // MidFightHealth; below LateFightHealth the shared recovery drops to LateFightRecoveryTicks.
         private const float MidFightHealth = 0.66f;
+        public const string RoyalArrivalScene = "HellkiteDrake.RoyalArrival";
+        public const int RoyalArrivalFadeStart = 60;
+        public const int RoyalArrivalFadeTicks = 60;
+        public const int RoyalDescentStart = 270;
+        public const int RoyalDescentEnd = 450;
+        private const int RoyalArrivalTicks = 480;
+        private bool royalKnightSummoned;
+        public int RoyalKnightIndex { get; private set; } = -1;
+        private Vector2 royalArrivalStart;
+        private Vector2 royalArrivalEnd;
+
+        public Vector2 RoyalArrivalPosition
+        {
+            get
+            {
+                float descent = MathHelper.Clamp((StateTimer - RoyalDescentStart) / (float)(RoyalDescentEnd - RoyalDescentStart), 0f, 1f);
+                return Vector2.SmoothStep(royalArrivalStart, royalArrivalEnd, descent);
+            }
+        }
         private const float LateFightHealth = 1f / 3f;
         private const int LateFightRecoveryTicks = 22;
         private const int HeadDownRecoveryTicks = 10;
@@ -297,6 +320,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const float CollapsePlumeHeight = 8f * 16f;
         private const int SlamWaveTicks = 11;
         private const int MeteorDamage = 60;
+        private const int MeteorAttackTicks = 6 * 60;
+        private const int MeteorPauseTicks = 3 * 60;
         // A target standing this far above the nearest floor counts as "in the sky" (10 tiles).
         public const float SkyTargetHeight = 160f;
         // Aim limits in radians; positive pitch points the jaw down.
@@ -438,6 +463,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private int leapCooldown;
         private float leapLaunchY;
         private int meteorTimer = 68;
+        private int meteorCycleTimer;
         private int meteorsScattered;
         private int meteorsDirected;
         private int directedMeteorIndex;
@@ -631,6 +657,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.OnFire] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.OnFire3] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.Daybreak] = true;
+            NPCID.Sets.SpecificDebuffImmunity[Type][ModContent.BuffType<DarkInferno>()] = true;
         }
 
         public override void SetDefaults()
@@ -977,6 +1004,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             }
 
             NPC.timeLeft = 750;
+            bool arrivalReady = State == DrakeState.Ground || State == DrakeState.Recover || State == DrakeState.Settle;
+            if (authority && !Wild && !royalKnightSummoned && NPC.life < NPC.lifeMax * MidFightHealth
+                && arrivalReady && NPC.collideY && NPC.velocity.Y >= 0f && !CutsceneSystem.IsActive)
+            {
+                BeginRoyalArrival();
+            }
+
+            if (State == DrakeState.RoyalArrival)
+            {
+                TickRoyalArrival(authority);
+                return;
+            }
+
             NPC.noTileCollide = false;
             NPC.noGravity = Airborne;
             NPC.spriteDirection = Facing;
@@ -1046,10 +1086,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     NPC.netUpdate = true;
                 }
 
-                if (State != DrakeState.Settle && State != DrakeState.GrabHold && State != DrakeState.GrabToss)
+                // Give the meteor pressure a predictable break: six seconds spawning, three seconds quiet.
+                // Freeze the pending volley/cooldown during the pause; existing shots finish their normal flight.
+                if (meteorCycleTimer < MeteorAttackTicks && State != DrakeState.Settle
+                    && State != DrakeState.GrabHold && State != DrakeState.GrabToss)
                 {
                     TickMeteorRain(target);
                 }
+
+                meteorCycleTimer++;
+                if (meteorCycleTimer >= MeteorAttackTicks + MeteorPauseTicks)
+                {
+                    meteorCycleTimer = 0;
+                }
+
+                if (meteorCycleTimer == MeteorAttackTicks || meteorCycleTimer == 0)
+                {
+                    NPC.netUpdate = true;
+                }
+
                 if (onGround && !Airborne)
                 {
                     groundedTicks++;
@@ -3478,8 +3533,136 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             }
         }
 
+        private void BeginRoyalArrival()
+        {
+            UpdatePose();
+            royalArrivalEnd = new Vector2((Mouth.X + NPC.Center.X) * 0.5f, NPC.Bottom.Y - 90f);
+
+            // Keep the complete scaled armor/wing body out of terrain at the combat handoff.
+            for (int i = 0; i < 32; i++)
+            {
+                Vector2 topLeft = royalArrivalEnd - new Vector2(30f, 40f);
+                if (!Collision.SolidCollision(topLeft, 60, 80))
+                {
+                    break;
+                }
+
+                royalArrivalEnd.Y -= 16f;
+            }
+
+            if (Collision.SolidCollision(royalArrivalEnd - new Vector2(30f, 40f), 60, 80))
+            {
+                return;
+            }
+
+            royalArrivalStart = royalArrivalEnd;
+            for (int i = 0; i < 32; i++)
+            {
+                Vector2 next = royalArrivalStart - new Vector2(0f, 16f);
+                if (next.Y < 64f || Collision.SolidCollision(next - new Vector2(30f, 40f), 60, 80))
+                {
+                    break;
+                }
+
+                royalArrivalStart = next;
+            }
+
+            int knightIndex = NPC.NewNPC(NPC.GetSource_FromAI(), (int)royalArrivalStart.X, (int)royalArrivalStart.Y,
+                ModContent.NPCType<RoyalKnight>());
+            if (knightIndex < 0 || knightIndex >= Main.maxNPCs)
+            {
+                return;
+            }
+
+            RoyalKnightIndex = knightIndex;
+            royalKnightSummoned = true;
+            RoyalKnight knight = (RoyalKnight)Main.npc[knightIndex].ModNPC;
+            knight.BeginDrakeEscort(NPC.whoAmI, royalArrivalStart);
+            EnterState(DrakeState.RoyalArrival);
+            NPC.dontTakeDamage = true;
+            NPC.velocity = Vector2.Zero;
+
+            CutsceneCast cast = new CutsceneCast();
+            cast.LeadPlayer = NPC.target;
+            cast.AllowSkip = CutsceneSystem.HasSeen(RoyalArrivalScene);
+            cast.CameraInTicks = 30;
+            cast.FadeOutTicks = 30;
+            for (int i = 0; i < Main.maxPlayers; i++)
+            {
+                Player player = Main.player[i];
+                if (player.active && !player.dead && (i == NPC.target || player.Distance(NPC.Center) < 3000f))
+                {
+                    cast.Players.Add(i);
+                }
+            }
+
+            CutsceneSystem.Start(RoyalArrivalScene, RoyalArrivalTicks + 1, CutsceneFocus.OnNpc(NPC.whoAmI), NPC.whoAmI, cast);
+        }
+
+        private void TickRoyalArrival(bool authority)
+        {
+            NPC.dontTakeDamage = true;
+            NPC.noGravity = true;
+            NPC.velocity = Vector2.Zero;
+            tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            globalNPC.AttackTelegraphing = false;
+            globalNPC.AttackCommitted = false;
+            UpdatePose();
+
+            if (authority)
+            {
+                bool ownScene = CutsceneSystem.IsActive && CutsceneSystem.SceneId == RoyalArrivalScene;
+                bool knightAlive = RoyalKnightIndex >= 0 && Main.npc[RoyalKnightIndex].active
+                    && Main.npc[RoyalKnightIndex].ModNPC is RoyalKnight;
+                if (!ownScene || !knightAlive)
+                {
+                    CutsceneSystem.Stop(RoyalArrivalScene);
+                    NPC.dontTakeDamage = false;
+                    NPC.noGravity = false;
+                    EnterState(DrakeState.Recover);
+                    return;
+                }
+
+                if (CutsceneSystem.SkipRequested && StateTimer < RoyalDescentEnd)
+                {
+                    NPC.ai[1] = RoyalDescentEnd;
+                    NPC.netUpdate = true;
+                    CutsceneSystem.SetSkipAllowed(false);
+                    CutsceneSystem.FinishIn(RoyalArrivalTicks - RoyalDescentEnd + 1);
+                }
+
+                if (StateTimer == 1)
+                {
+                    CutsceneSystem.SetFocus(CutsceneFocus.AtPoint(royalArrivalStart), 90);
+                }
+                else if (StateTimer == RoyalDescentStart)
+                {
+                    CutsceneSystem.SetFocus(CutsceneFocus.OnNpc(RoyalKnightIndex), RoyalDescentEnd - RoyalDescentStart);
+                }
+
+                if (StateTimer >= RoyalArrivalTicks)
+                {
+                    CutsceneSystem.MarkSeen(RoyalArrivalScene);
+                    CutsceneSystem.Stop(RoyalArrivalScene);
+                    NPC.dontTakeDamage = false;
+                    NPC.noGravity = false;
+                    EnterState(DrakeState.Recover);
+                    return;
+                }
+            }
+
+            NPC.ai[1]++;
+        }
+
         public override void SendExtraAI(BinaryWriter writer)
         {
+            writer.Write(royalKnightSummoned);
+            writer.Write(RoyalKnightIndex);
+            writer.Write(royalArrivalStart.X);
+            writer.Write(royalArrivalStart.Y);
+            writer.Write(royalArrivalEnd.X);
+            writer.Write(royalArrivalEnd.Y);
+            writer.Write(meteorCycleTimer);
             writer.Write(initialized);
             writer.Write(sequence);
             writer.Write(turnFacing);
@@ -3518,6 +3701,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
+            royalKnightSummoned = reader.ReadBoolean();
+            RoyalKnightIndex = reader.ReadInt32();
+            royalArrivalStart = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            royalArrivalEnd = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            meteorCycleTimer = reader.ReadInt32();
             initialized = reader.ReadBoolean();
             sequence = reader.ReadInt32();
             turnFacing = reader.ReadInt32();
@@ -6298,6 +6486,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.Confused] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.OnFire] = true;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.OnFire3] = true;
+            NPCID.Sets.SpecificDebuffImmunity[Type][ModContent.BuffType<DarkInferno>()] = true;
         }
 
         public override void SetDefaults()

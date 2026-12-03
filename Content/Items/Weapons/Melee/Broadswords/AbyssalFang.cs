@@ -17,7 +17,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Broadswords
             Item.useAnimation = 23;
             Item.useTime = 23;
             Item.autoReuse = true;
-            Item.damage = 470;
+            Item.damage = 250;
             Item.knockBack = 6f;
             Item.UseSound = SoundID.Item1;
             Item.value = PriceByRarity.Purple_11;

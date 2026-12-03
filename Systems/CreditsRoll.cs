@@ -484,8 +484,10 @@ namespace tsorcRevamp.Systems
         {
             SpriteBatch spriteBatch = Main.spriteBatch;
             DynamicSpriteFont font = BodyFont;
-            float uiWidth = Main.screenWidth / Main.UIScale;
-            float uiHeight = Main.screenHeight / Main.UIScale;
+
+            // Already in UI units here, unlike in the update methods above, which see the raw screen size.
+            float uiWidth = Main.screenWidth;
+            float uiHeight = Main.screenHeight;
             float centerX = uiWidth * 0.5f;
             float alpha = BackdropAlpha;
 

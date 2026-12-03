@@ -20,7 +20,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
     /// <summary>
     /// Ornstein: fast lightning spear. Phase one is Lunging Skewer, the Arc Thrust string, Leaping Plunge and Thunder Javelin
     /// with Reaping Sweep as the roll-through punish. As Giant Ornstein (Smough fell first) he adds Colossus Skewer, Thunder
-    /// Lance, Storm Pillar (the staggerable channel) and Colossal Cleave. Constellation is the anti-air answer in both phases.
+    /// Lance, Storm Pillar (the staggerable channel) and Colossal Cleave. Constellation is the anti-air answer in both phases and
+    /// an ordinary card in phase two, where it is cast on grounded players too.
     /// </summary>
     [AutoloadBossHead]
     public class Ornstein : WardenPuppet
@@ -134,7 +135,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         // ── Combos ───────────────────────────────────────────────────────────────
         private const string ArcThrustName = "Arc Thrust";
-        private const string ReapingSweepName = "Reaping Sweep";
         private const string ColossalCleaveName = "Colossal Cleave";
 
         protected override MeleeCombo[] MeleeComboPoolOverride => OrnsteinCombos;
@@ -161,7 +161,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
          * Every step is live for its whole swing; rolling is judged by how long the moving blade overlaps the player.
          * Arc Thrust:      tell 24 | 3 thrusts of 20t, live 20t + 24t pause -> next live 24t after the last ended |
          *                  step 3 only on a hit or with the target within 140px in front; its bolt leaves on tick 6 | recovery 26
-         * Reaping Sweep:   tell 26 | Horizontal 0.2 -> 3.7 rad under the body (200 deg), 8/36 k7, live 44t | recovery 24
          * Colossal Cleave: tell 40 | GroundSlam -1.62 -> 2.0 (210 deg), 12/40 k6, live 52t | 18t pause ->
          *                  rising reap (Underhand 2.0 -> -1.45, 10/36 k7), only on a hit or within 220px | recovery 60
          */
@@ -172,12 +171,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 Name = ArcThrustName, BaseWeight = 100, Preferred = ComboRangeBand.Any, InitialFlashColor = Color.White,
                 RecoveryTicks = 26, MoveBrake = 0f,
                 Steps = new[] { ThrustStep(24, 24), ThrustStep(0, 24), ThrustStep(0, 0) }
-            },
-            new MeleeCombo
-            {
-                Name = ReapingSweepName, BaseWeight = 100, Preferred = ComboRangeBand.Any, InitialFlashColor = Color.Gold,
-                RecoveryTicks = 24, MoveBrake = 0.1f,
-                Steps = new[] { WeightedStep(ComboMotion.HorizontalSweep, 26, 8, 36, 7f, 0, 1f, 0.9f, 30f) }
             },
             new MeleeCombo
             {
@@ -197,10 +190,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             {
                 case ComboMotion.JoustDash:
                     a0 = a1 - 0.3f;
-                    break;
-                case ComboMotion.HorizontalSweep:
-                    a0 = 0.2f;
-                    a1 = 3.7f;
                     break;
                 case ComboMotion.GroundSlam:
                     a0 = -1.62f;
@@ -225,8 +214,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return 190f;
                 case WardenMove.ColossalCleave:
                     return 200f;
-                case WardenMove.ReapingSweep:
-                    return ReactiveRange;
                 default:
                     return 0f;
             }
@@ -243,8 +230,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             {
                 case WardenMove.ArcThrust:
                     return ArcThrustName;
-                case WardenMove.ReapingSweep:
-                    return ReapingSweepName;
                 case WardenMove.ColossalCleave:
                     return ColossalCleaveName;
                 default:
@@ -406,6 +391,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 WardenMove.ThunderJavelin,
                 WardenMove.ThunderLance, WardenMove.ThunderLance,
                 WardenMove.StormPillar,
+                WardenMove.Constellation, WardenMove.Constellation,
                 WardenMove.DragonRush, WardenMove.DragonRush,
                 WardenMove.ReapingVault, WardenMove.ReapingVault,
             });
@@ -448,6 +434,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return clearLine && distance >= 300f && distance <= 1100f;
                 case WardenMove.StormPillar:
                     return _pillarCooldown <= 0 && distance <= 700f;
+                case WardenMove.Constellation:
+                    return Empowered && AntiAirReady && distance <= AntiAirMaxHorizontal;
                 default:
                     return false;
             }
@@ -846,22 +834,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const int PlungeMaxDiveTicks = 90;
         private const int PlungeRecoveryTicks = 48;
 
-        private float FindCeilingCap(Vector2 start)
-        {
-            int tileX = (int)(start.X / 16f);
-            int startTileY = (int)(start.Y / 16f);
-
-            for (int tileY = startTileY; tileY > startTileY - 40 && tileY > 5; tileY--)
-            {
-                if (WorldGen.SolidTile(tileX, tileY))
-                {
-                    return (tileY + 4) * 16f;
-                }
-            }
-
-            return start.Y - 40f * 16f;
-        }
-
         /*
          * Reaping Sweep: one spear sweep from low in front, down under the body, to low behind (0.2 -> 3.7 rad, 200 deg),
          * so it covers both sides of him. Two ways in:
@@ -871,7 +843,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
          *     turns back over the top (the short way, ~131 deg) to the carry.
          *   Vault (deck card, 7-20 tiles): the same tell without the hop, aim locks at t24, then a 36t low arc (apex 96px)
          *     that lands 150px past the player. The sweep takes 62% of the flight, timed so the spear points straight down
-         *     on the tick he is over the player. Live for the whole sweep. Lands into a 36t recovery.
+         *     on the tick he is over the player. Live for the whole sweep. From there the spear decelerates on one long tail that
+         *     carries on through the landing: 48t settling into the end of the swing, then 28t back to the carry.
          * Counter: roll through the sweep (the blade crosses a standing player in ~12t), or for the vault, run under
          * the jump early. Neither has projectiles.
          */
@@ -883,7 +856,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         public const int ReapStrikeTicks = 40;
         private const int ReapHoldTicks = 8;
         public const int ReapRecoveryTicks = 26;
-        public const int VaultRecoveryTicks = 36;
+        // The spear is still easing into the end of its swing for the first VaultSettleTicks of the recovery.
+        private const int VaultSettleTicks = ReapHoldTicks + 40;
+        public const int VaultRecoveryTicks = VaultSettleTicks + 28;
         private const int VaultAimLockTick = 24;
         public const int VaultAirTicks = 36;
         public const float VaultApexLift = 96f;
@@ -894,6 +869,12 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         // its arc, which a smoothstep reaches at 57.8% of its time: that moment is placed over the player.
         private const float VaultSweepSpan = 0.62f;
         private const float VaultDownShare = 0.578f;
+        // Past straight down the rest of the arc runs out as two decays: most of it fast, which keeps the blade's speed at that
+        // moment, and VaultSlowTail radians slowly, which is the visible settle.
+        private const float VaultDownProgress = 0.616f;
+        private const float VaultSlowTail = 0.4f;
+        private const float VaultFastDecay = 0.215f;
+        private const float VaultSlowDecay = 0.07f;
         private const float ReapStartRotation = 0.2f;
         private const float ReapEndRotation = 3.7f;
         private const float ReapCockedRotation = -1.3f;
@@ -927,6 +908,15 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     if (vault)
                     {
                         float flightProgress = MathHelper.Clamp(moveTicks / (float)VaultAirTicks, 0f, 1f);
+                        float ticksPastDown = moveTicks - playerProgress * VaultAirTicks;
+                        if (ticksPastDown > 0f)
+                        {
+                            float arcLeft = (ReapEndRotation - ReapStartRotation) * (1f - VaultDownProgress);
+                            float fastPart = (arcLeft - VaultSlowTail) * (float)Math.Exp(-VaultFastDecay * ticksPastDown);
+                            float slowPart = VaultSlowTail * (float)Math.Exp(-VaultSlowDecay * ticksPastDown);
+                            return ReapEndRotation - fastPart - slowPart;
+                        }
+
                         float sweep = VaultSweepProgress(flightProgress, playerProgress);
                         return MathHelper.Lerp(ReapStartRotation, ReapEndRotation, sweep * sweep * (3f - 2f * sweep));
                     }
@@ -935,6 +925,14 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return SwingEase.Apply(ReapStartRotation, ReapEndRotation, strikeProgress, SwingEaseStyle.Snap);
 
                 default:
+                    // The vault lands with the swing still running out. The rate falls from 0.13 to 0.06 over 12t, which picks up
+                    // the blade's speed at landing and leaves the last degrees slow.
+                    if (vault && moveTicks <= VaultSettleTicks)
+                    {
+                        float settleRate = MathHelper.Lerp(0.13f, 0.06f, Math.Min(1f, moveTicks / 12f));
+                        return MathHelper.Lerp(rotation, ReapEndRotation, settleRate);
+                    }
+
                     // Hold the finished pose, then AngleLerp back to the carry, which takes the short way over the top
                     // instead of unwinding the whole sweep back under the body.
                     if (moveTicks > ReapHoldTicks)
@@ -1092,14 +1090,12 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                         SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.8f, Pitch = -0.3f }, NPC.Center);
                     }
 
+                    // The blade stays armed from take-off and is only tested while the sweep runs. Disarming it here instead would
+                    // cancel the hit for good, because nothing re-arms it mid-flight.
                     if (live)
                     {
                         MarkLive();
                         TickBladeHit();
-                    }
-                    else
-                    {
-                        StopMeleeHit();
                     }
 
                     bool landedEarly = vault && MoveTicks > VaultAirTicks / 2 && NPC.collideY;
@@ -1257,12 +1253,12 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             NPC.velocity = Vector2.Zero;
 
             float sparkSpeed = 7f;
-            int sparkTiles = 18;
+            int sparkTiles = 36;
             int sparkDamage = SparkExpert;
             if (Empowered)
             {
                 sparkSpeed = 9f;
-                sparkTiles = 24;
+                sparkTiles = 48;
                 sparkDamage = GiantSparkExpert;
             }
 
@@ -1340,7 +1336,33 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const int PillarStrikeTick = 120;
         private const int PillarRecoveryTicks = 60;
         private const int PillarCooldownTicks = 900;
-        private static readonly int[] PillarMarkTiles = { 5, 11, 17 };
+
+        // Each side is laid from both ends. The edge pillars start PillarWallGapTiles off the wall and step inward every
+        // PillarEdgeSpacing for PillarEdgeTiles, so the walls are the crowded part and never a safe corner. The rest start
+        // PillarFirstTiles from the spear and step outward every PillarInnerSpacing until they meet them. A pillar is 2 tiles
+        // wide, which leaves 2 clear tiles between the tightest pair. The ring runs on to the farther wall.
+        private const int PillarFirstTiles = 5;
+        private const int PillarInnerSpacing = 7;
+        private const int PillarEdgeSpacing = 4;
+        private const int PillarEdgeTiles = 20;
+        private const int PillarWallGapTiles = 1;         // leaves under a player's width at the wall
+        private const int PillarProbeTiles = 115;   // a little over the arena's full width, for a spear planted at one wall
+        private const int PillarOpenAirTiles = 55;  // where the probe finds no wall at all: half the arena
+        private const int PillarStrikeTiles = 36;   // three times an ordinary strike, so jumping doesn't clear it
+        private const float PillarPlayerRange = 60f * 16f;
+        private const float PillarMarkSpacing = 3f * 16f; // a fixed mark this close to a player's own mark is dropped
+
+        // Tiles from the planted spear to the room's wall on one side.
+        private int PillarTilesToWall(int side)
+        {
+            int openTiles = OrnsmoughDirector.OpenTilesToward(MovePoint, side, PillarProbeTiles);
+            if (openTiles >= PillarProbeTiles)
+            {
+                return PillarOpenAirTiles;
+            }
+
+            return openTiles;
+        }
 
         private void TickStormPillar(bool server)
         {
@@ -1388,17 +1410,55 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (MoveTicks == PillarMarksTick)
             {
                 int markTicks = PillarStrikeTick - PillarMarksTick;
-                foreach (int tiles in PillarMarkTiles)
+                List<float> playerMarks = new List<float>();
+
+                // One pillar starts under each player, so standing still is never safe.
+                for (int i = 0; i < Main.maxPlayers; i++)
                 {
-                    WardenLightning.SpawnSkyStrike(source, MovePoint.X - tiles * 16f, MovePoint.Y - 8f, markTicks, 2, PillarStrikeExpert);
-                    WardenLightning.SpawnSkyStrike(source, MovePoint.X + tiles * 16f, MovePoint.Y - 8f, markTicks, 2, PillarStrikeExpert);
+                    Player player = Main.player[i];
+                    bool inFight = player.active && !player.dead && player.Distance(MovePoint) <= PillarPlayerRange;
+                    if (inFight)
+                    {
+                        playerMarks.Add(player.Center.X);
+                        WardenLightning.SpawnSkyStrike(source, player.Center.X, player.Bottom.Y - 8f, markTicks, 2, PillarStrikeExpert, PillarStrikeTiles);
+                    }
+                }
+
+                // The pattern out to both walls, minus any mark that would sit on top of a player's.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int tilesToWall = PillarTilesToWall(side);
+                    List<int> columnTiles = new List<int>();
+                    int innermostEdge = tilesToWall;
+
+                    for (int tiles = tilesToWall - PillarWallGapTiles; tiles >= PillarFirstTiles && tiles > tilesToWall - PillarEdgeTiles; tiles -= PillarEdgeSpacing)
+                    {
+                        columnTiles.Add(tiles);
+                        innermostEdge = tiles;
+                    }
+
+                    for (int tiles = PillarFirstTiles; tiles <= innermostEdge - PillarEdgeSpacing; tiles += PillarInnerSpacing)
+                    {
+                        columnTiles.Add(tiles);
+                    }
+
+                    foreach (int tiles in columnTiles)
+                    {
+                        float markX = MovePoint.X + side * tiles * 16f;
+                        bool taken = playerMarks.Exists(playerMark => Math.Abs(playerMark - markX) < PillarMarkSpacing);
+                        if (!taken)
+                        {
+                            WardenLightning.SpawnSkyStrike(source, markX, MovePoint.Y - 8f, markTicks, 2, PillarStrikeExpert, PillarStrikeTiles);
+                        }
+                    }
                 }
             }
 
             if (MoveTicks >= PillarChannelTicks)
             {
                 float encodedStartAndSpeed = 10f; // start radius 0, 10 px/t
-                WardenLightning.Spawn(source, MovePoint, Vector2.Zero, WardenBoltMode.Annulus, PillarRingExpert, 480f, encodedStartAndSpeed);
+                float ringReach = (Math.Max(PillarTilesToWall(-1), PillarTilesToWall(1)) + 2) * 16f;
+                WardenLightning.Spawn(source, MovePoint, Vector2.Zero, WardenBoltMode.Annulus, PillarRingExpert, ringReach, encodedStartAndSpeed);
                 WardenLightning.Spawn(source, MovePoint, Vector2.Zero, WardenBoltMode.Burst, 0, 0f, 8f);
                 SetStage(1);
             }
@@ -1425,7 +1485,10 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         // ── Constellation (anti-air) ─────────────────────────────────────────────
         private const int ConstellationRecoveryTicks = 40;
         private const int MaxConstellations = 2;
-        private List<int> _constellationTargets;
+        private List<int> _constellationTargets; // null when the move was drawn as a card
+
+        // 15 tiles up for 10 ticks: a double jump or a short flight is enough.
+        protected override float AntiAirRise => 15f * 16f;
 
         protected override void StartAntiAir(List<int> highPlayers)
         {
@@ -1458,7 +1521,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (MoveTicks == 1)
             {
                 SoundEngine.PlaySound(SoundID.Item122 with { Volume = 0.7f, Pitch = -0.3f }, NPC.Center);
-                if (server && _constellationTargets != null)
+                if (server)
                 {
                     SpawnConstellations();
                 }
@@ -1475,6 +1538,22 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             int damage = Empowered ? GiantConstellationExpert : ConstellationExpert;
             int spawned = 0;
 
+            // Drawn as a card it hunts whoever is in range, high or not, his own target first.
+            if (_constellationTargets == null)
+            {
+                StartAntiAirCooldown();
+                _constellationTargets = new List<int> { NPC.target };
+                for (int i = 0; i < Main.maxPlayers; i++)
+                {
+                    Player candidate = Main.player[i];
+                    bool inRange = candidate.active && !candidate.dead && NPC.Distance(candidate.Center) <= AntiAirMaxHorizontal;
+                    if (inRange && i != NPC.target)
+                    {
+                        _constellationTargets.Add(i);
+                    }
+                }
+            }
+
             foreach (int playerIndex in _constellationTargets)
             {
                 if (spawned >= MaxConstellations)
@@ -1487,6 +1566,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 WardenLightning.Spawn(NPC.GetSource_FromThis(), player.Center, Vector2.Zero, WardenBoltMode.Constellation, damage, playerIndex, encodedStarsAndBoss);
                 spawned++;
             }
+
+            _constellationTargets = null;
         }
 
         // ── Presentation ─────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -44,6 +45,11 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public override void DrawBehind(int index)
         {
             Main.instance.DrawCacheNPCsBehindNonSolidTiles.Add(index);
+        }
+
+        public override void PostDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            GreatSerpentHead.DrawSuperHardmodeSegmentGlow(spriteBatch, NPC, screenPos);
         }
 
         public override bool? DrawHealthBar(byte hbPosition, ref float scale, ref Vector2 position)

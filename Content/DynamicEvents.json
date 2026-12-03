@@ -8372,13 +8372,42 @@
     ]
   },
   {
-    "EventID": "033ced43-ad54-4146-9e22-7c83347fcfe5",
-    "CenterX": 6766.0,
-    "CenterY": 1622.0,
-    "Radius": 25600.0,
+    "EventID": "80597988-ab62-43cf-9b67-9025d7c84a30",
+    "CenterX": 1012.0,
+    "CenterY": 521.0,
+    "Radius": 1849600.0,
     "Square": false,
-    "TriggerDust": 6,
-    "VisibleRing": true,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "SuperHardModeCustomCondition",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/GreatSerpentHead",
+        "SpawnX": 1012.0,
+        "SpawnY": 531.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "88a30287-19a2-4df3-99d0-f3d7238e02e6",
+    "CenterX": 1006.0,
+    "CenterY": 527.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
     "SaveOnCompletion": true,
     "TextToDisplay": null,
     "TextColorHex": null,
@@ -8389,9 +8418,9 @@
     "ReplacedScriptedEvents": [],
     "Npcs": [
       {
-        "NpcName": "tsorcRevamp/Ornstein",
-        "SpawnX": 6794.0,
-        "SpawnY": 1589.0,
+        "NpcName": "tsorcRevamp/CursedDragon",
+        "SpawnX": 1082.0,
+        "SpawnY": 536.0,
         "CustomHealth": null,
         "CustomDamage": null,
         "CustomDefense": null,

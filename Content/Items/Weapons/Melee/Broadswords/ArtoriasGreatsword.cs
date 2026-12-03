@@ -6,6 +6,7 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Projectiles.Melee.Broadswords;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.Content.Items.Weapons.Melee.Broadswords
 {
@@ -117,7 +118,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Broadswords
             player.manaRegenDelay = (int)player.maxRegenDelay;
 
             Vector2 aim = (Main.MouseWorld - player.MountedCenter).SafeNormalize(Vector2.UnitX * player.direction);
-            float baseDamage = Item.damage * SlashDamageScale;
+            // Level damage, not Item.damage: the crescent is magic, so it can't reuse the melee GetWeaponDamage figure.
+            float baseDamage = WeaponReinforcement.GetEffectiveBaseDamage(Item) * SlashDamageScale;
             int damage = (int)player.GetTotalDamage(DamageClass.Magic).ApplyTo(baseDamage);
             Projectile.NewProjectile(swing.GetSource_FromThis(), player.MountedCenter, aim * ArtoriasGreatswordSlash.Speed,
                 ModContent.ProjectileType<ArtoriasGreatswordSlash>(), damage, 3f, player.whoAmI);

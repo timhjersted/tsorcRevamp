@@ -885,11 +885,11 @@ Mods: {
 			WeaponReinforcement: {
 				Title: Weapon Reinforcement
 				ReinforceButton: Reinforce
-				EmptySlotPrompt: Place an iconic weapon in the slot
+				EmptySlotPrompt: Place an iconic or Radiant weapon in the slot
 				WorldCapFull: World Reinforcement Cap: +{0}
 				WorldCapShort: World Cap: +{0}
 				StoragePullHint: Materials & Dark Souls pull from all storage
-				InvalidWeapon: Not a reinforceable iconic weapon
+				InvalidWeapon: Not a reinforceable weapon
 				MaxHeader: "{0} +{1} (MAX)"
 				BaseDamageCurrent: Base Damage: {0}
 				MaxReached: Maximum reinforcement reached
@@ -916,6 +916,7 @@ Mods: {
 				CapUnlockedRadiantShop: The Demolitionist now sells Radiant Embers! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				CapUnlockedAstral: Astral Embers unlocked! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				TooltipBadge: "[c/e8c168:Iconic Weapon — Reinforceable at Bonfires (+{0} / +{1})]"
+				RadiantBadge: "[c/e8c168:Radiant Weapon — Reinforceable at Bonfires (+{0} / +{1})]"
 				TooltipPerkActive: +{0} Perk Active: {1}
 				TooltipPerkLocked: +{0} Perk: {1}
 			}
@@ -2096,7 +2097,8 @@ Mods: {
 				Tooltip:
 					'''
 					Dodge rolling shrouds you in serpentine stealth for {0} seconds
-					While cloaked, enemies are less likely to target you
+					While cloaked, enemies other than bosses lose track of you and attack the spot where you rolled
+					You can still be hit where you actually stand, and striking an enemy ends the cloak
 					Your next strike out of stealth gains +{1}% critical strike chance and +{2}% damage
 					{3} second cooldown
 					'''
@@ -4712,10 +4714,10 @@ Mods: {
 				//   22  [HM]  The Hunter             (Bosses/TheHunter)                   — modded
 				//   23  [HM]  The Destroyer          (VanillaChanges.cs)                  — vanilla
 				//   24  [HM]  The Machine (PrimeV2)  (Bosses/PrimeV2/TheMachine)          — modded
-				//   25  [HM]  Plantera               (VanillaChanges.cs)                  — vanilla
-				//   26  [HM]  Golem                  (VanillaChanges.cs, GolemHeadFree)   — vanilla
-				//   27  [HM]  Empress of Light       (VanillaChanges.cs, HallowBoss)      — vanilla
-				//   28  [HM]  Cataluminance          (Bosses/Cataluminance)               — modded
+				//   25  [HM]  Cataluminance / Triad  (Bosses/Triad/Cataluminance)         — modded
+				//   26  [HM]  Plantera               (VanillaChanges.cs)                  — vanilla
+				//   27  [HM]  Ornstein & Smough      (Bosses/Ornsmough; GolemHeadFree in VanillaChanges.cs)
+				//   28  [HM]  Empress of Light       (VanillaChanges.cs, HallowBoss)      — vanilla
 				//   29  [HM]  Attraidies hidden phases (not shown as their own Tome entry)
 				//   30  [HM]  Attraidies (Real)      (Bosses/Okiku/FinalForm/Attraidies)  — modded
 				//   31  [SHM] Hellkite Drake         (Bosses/SuperHardMode/HellkiteDrake/HellkiteDrake) — modded
@@ -4769,14 +4771,14 @@ Mods: {
 				22: "{$BossChecklist.TheHunterDesc}"
 				23: It awaits at the end of the Shadow Temple, buried under the Western desert.
 				24: Below a broken, familiar bridge, you will find a temple flooded to protect villagers from what was sealed inside.
-				25:
+				25: Atop the Twin Peaks of Arazium, find the temple mouth that gazes at the sky above and the Great Chasm Below.
+				26:
 					'''
 					Why do the Great Pyramid and Hunter's arena have the same pink flowers?
 					Remix Map: Search in the Jungle Ruins for the entrance to its lush and forgotten depths.
 					'''
-				26: Where does the Teleporter of the Great Pyramid lead to?
-				27: Golem controls the forcefield of the floating island high above Ashen Peak village.
-				28: Atop the Twin Peaks of Arazium, find the temple mouth that gazes at the sky above and the Great Chasm Below.
+				27: Where does the Teleporter of the Great Pyramid lead to?
+				28: Golem controls the forcefield of the floating island high above Ashen Peak village.
 				29: Craft the Mind Cube from the Crests and the shards found at the top of Attraidies' Dark Tower. On the Adventure map, carry it into his arena.
 				30: "{$BossChecklist.RealAttraidiesDesc}"
 				31: "{$BossChecklist.HellkiteDragonDesc}"
@@ -4866,14 +4868,14 @@ Mods: {
 				AdvMode:
 					'''
 					A shard of pure minerals
-					One of eight. [c/00ffd4:On its side there's a clue:]
+					One of seven. [c/00ffd4:On its side there's a clue:]
 					"[c/ffbf00:Two paths lead to my entrance. Below the Oasis in the Desert, Serris unlocks the Way.]
 					"[c/ffbf00:In a small sandy Cave atop a hill, a Chlorophyte Gate guards the other.]"
 					'''
 				RemixMode:
 					'''
 					A shard of pure minerals
-					One of eight. [c/00ffd4:On its side there's a clue:]
+					One of seven. [c/00ffd4:On its side there's a clue:]
 					"[c/ffbf00:Two paths lead to my entrance. Deep in the Dark Tower, Serris unlocks the Way.]
 					"[c/ffbf00:In a cave in the Mycelium Forest, a Chlorophyte Gate guards the other.]"
 					'''
@@ -4903,32 +4905,31 @@ Mods: {
 
 			CrestOfSky: {
 				DisplayName: Crests of Sky
-				Tooltip:
+				Tooltip: ""
+				AdvMode:
 					'''
 					Three shards of oxygenated carbonate
-					Combined this makes one of eight.
-					When I fit all the pieces together, there's still something missing.
-					[c/00ffd4:These crests contains the final riddle:]
-					"[c/ffbf00:Towering Heights, Far to the West. The Molten Eye of Attraidies looks to the Sky Above. He is near.]"
+					Combined this makes one of seven.
+					[c/00ffd4:Another riddle drifts between the shards:]
+					"[c/ffbf00:Above the Machine's Throne, Below the Dryad's Cove: A Locked Door guards an Ancient Pyramid, long ago forgotten.]"
+					'''
+				RemixMode:
+					'''
+					Three shards of oxygenated carbonate
+					Combined this makes one of seven.
+					[c/00ffd4:Another riddle drifts between the shards:]
+					"[c/ffbf00:Somewhere in the Jungle, Near the exit of the Volcano: A Chlorophyte Gate guards the entrance to lush, wild depths, long ago forgotten.]"
 					'''
 			}
 
 			CrestOfSteel: {
 				DisplayName: Crest of Steel
-				Tooltip: ""
-				AdvMode:
+				Tooltip:
 					'''
 					A shard of burning hot steel
-					One of eight.
-					[c/00ffd4:A riddle is etched into the metal:] 
-					"[c/ffbf00:Above the Machine's Throne, Below the Dryad's Cove: A Locked Door guards an Ancient Pyramid, long ago forgotten.]"
-					'''
-				RemixMode:
-					'''
-					A shard of burning hot steel
-					One of eight.
-					[c/00ffd4:A riddle is etched into the metal:] 
-					"[c/ffbf00:Somewhere in the Jungle, Near the exit of the Volcano: A Chlorophyte Gate guards the entrance to lush, wild depths, long ago forgotten.]"
+					One of seven.
+					[c/00ffd4:A riddle is etched into the metal:]
+					"[c/ffbf00:Atop the Twin Peaks of Arazium, we gaze at Sky Above, and the Great Chasm Below. We are the Eyes of the Ancient One.]"
 					'''
 			}
 
@@ -4937,9 +4938,10 @@ Mods: {
 				Tooltip:
 					'''
 					A shard of solar-charged masonry
-					One of eight.
-					[c/00ffd4:A riddle is etched into the stone:]
-					"[c/ffbf00:Atop the Twin Peaks of Arazium, we gaze at Sky Above, and the Great Chasm Below. We are the Eyes of the Ancient One.]"
+					One of seven.
+					When I fit all the pieces together, there's still something missing.
+					[c/00ffd4:The final riddle is etched into the stone:]
+					"[c/ffbf00:Towering Heights, Far to the West. The Molten Eye of Attraidies looks to the Sky Above. He is near.]"
 					'''
 			}
 
@@ -6953,7 +6955,7 @@ Mods: {
 					'''
 					The Holy Gigas's spell tome — four of its moves bound in one book
 					Tap left click: call heavenly spears down upon your cursor
-					Hold left click: gather a halo of hunting suns
+					Hold left click: unleash a barrage of piercing, homing solar comets
 					Tap right click: bring a pillar of judgment light down at your cursor
 					Hold right click: charge, then release a blade of golden lightning
 					Advanced control option available in Controls config
@@ -6963,7 +6965,7 @@ Mods: {
 					The Holy Gigas's spell tome — four of its moves bound in one book
 					Aim at or above a point 3 tiles below your feet:
 					Tap left click: call heavenly spears down upon your cursor
-					Hold left click: gather a halo of hunting suns
+					Hold left click: unleash a barrage of piercing, homing solar comets
 					Aim more than 3 tiles below your feet:
 					Tap left click: bring a pillar of judgment light down at your cursor
 					Hold left click: charge, then release a blade of golden lightning
@@ -11759,7 +11761,7 @@ Mods: {
 
 			CloakingSerpentScaleBuff: {
 				DisplayName: Serpent Cloak
-				Description: Reduced enemy aggro; next strike gains +{0}% crit chance and +{1}% damage
+				Description: Enemies other than bosses attack the spot where you rolled; next strike gains +{0}% crit chance and +{1}% damage
 			}
 
 			CloakingSerpentScaleCooldownBuff: {
@@ -11925,6 +11927,7 @@ Mods: {
 			DarkmoonExplosion.DisplayName: Moonlight Rupture
 			BloodKnightArrow.DisplayName: Blood Arrow
 			BloodKnightDarkHarvestWhip.DisplayName: Dark Harvest
+			MirrorInvaderWhip.DisplayName: Mirrored Whip
 			WitchkingVoidFlame.DisplayName: Void Flame
 			WitchkingFireWall.DisplayName: Hellfire Wall
 			WitchkingDeathSkull.DisplayName: Unmaking Skull
@@ -13116,6 +13119,7 @@ Mods: {
 			OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
 			ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 			ArtemisRailBolt.DisplayName: Artemis Rail Bolt
+			AbyssalSerpentMolt.DisplayName: Abyssal Serpent Molt
 		}
 
 		NPCs: {
@@ -13738,7 +13742,6 @@ Mods: {
 				DespawnHandler: Smough drags his hammer back into the dark...
 			}
 
-			CutsceneGolem.DisplayName: "{$NPCName.Golem}"
 			ManOfWar.DisplayName: Man of War
 			DarkrootImp.DisplayName: Darkroot Imp
 			DarkrootSentry.DisplayName: Darkroot Sentry
@@ -14096,7 +14099,7 @@ Mods: {
 					'''
 				HardmodeLorePart1:
 					'''
-					After you sliced through the wall that separated the mortal realm from the supernatural, 8 beings of great power awakened from their slumber.
+					After you sliced through the wall that separated the mortal realm from the supernatural, 7 beings of great power awakened from their slumber.
 					They have linked themselves to the elements, feeding on the world to grow ever stronger.
 					'''
 				HardmodeLorePart2:
@@ -14325,10 +14328,10 @@ Mods: {
 					'''
 				TriadLocationHint: Our path draws us now to the Legendary Watchers of old, the Triad. They should reside within their shrine upon the Twin Peaks of Arazium.
 				TriadCaution: Be careful {0}. None who have dared to face the Triad have survived their gaze. It would be wise to become as strong as possible before seeking them out.
-				TriadEmpressOfLight:
+				AttraidiesEmpressOfLight:
 					'''
-					The Triad are akin to Gods, far above ordinary mortals. To face them in battle and triumph might require the power of a true god.
-					Have you ever looked up at the clouds floating above Ashen Peak Village? It is said that the Empress of Light resided there, before she was sealed away by the false God.
+					The Mindflayer King is no ordinary mortal. To face him in battle and triumph might require the power of a true god.
+					Have you ever looked up at the clouds floating above Ashen Peak Village? It is said that the Empress of Light resided there, before she was sealed away by the false God. With his temple conquered, that seal is broken.
 					She will be weakened by her long sealing - and even more so if she cannot draw power from the sun. You must plunder her might.
 					'''
 				AttraidesLocation:

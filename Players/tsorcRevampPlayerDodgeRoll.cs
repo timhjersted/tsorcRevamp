@@ -465,10 +465,17 @@ namespace tsorcRevamp
             sbyte facing = reader.ReadSByte();
             Vector2 startVelocity = reader.ReadVector2();
             bool lightningDash = reader.ReadBoolean();
+            bool cloakStarted = reader.ReadBoolean();
+            Vector2 cloakPosition = Vector2.Zero;
+            if (cloakStarted)
+            {
+                cloakPosition = reader.ReadVector2();
+            }
 
             if (horizontalDirection < -1 || horizontalDirection > 1 || verticalDirection < -1 || verticalDirection > 1
                 || (horizontalDirection == 0 && verticalDirection == 0) || (facing != -1 && facing != 1)
-                || !float.IsFinite(startVelocity.X) || !float.IsFinite(startVelocity.Y))
+                || !float.IsFinite(startVelocity.X) || !float.IsFinite(startVelocity.Y)
+                || !float.IsFinite(cloakPosition.X) || !float.IsFinite(cloakPosition.Y))
             {
                 return;
             }
@@ -482,13 +489,19 @@ namespace tsorcRevamp
             modPlayer.syncedDodgerollLightning = lightningDash;
             modPlayer.forceDodgeroll = true;
 
+            // Stored on arrival, not when the roll replays, so it is in place before the cloak buff syncs in.
+            if (cloakStarted)
+            {
+                modPlayer.serpentCloakDecoyPosition = cloakPosition;
+            }
+
             if (isServer)
             {
-                modPlayer.SendDodgerollPacket(horizontalDirection, verticalDirection, facing, startVelocity, lightningDash);
+                modPlayer.SendDodgerollPacket(horizontalDirection, verticalDirection, facing, startVelocity, lightningDash, cloakStarted);
             }
         }
 
-        private void SendDodgerollPacket(sbyte horizontalDirection, sbyte verticalDirection, sbyte facing, Vector2 startVelocity, bool lightningDash)
+        private void SendDodgerollPacket(sbyte horizontalDirection, sbyte verticalDirection, sbyte facing, Vector2 startVelocity, bool lightningDash, bool cloakStarted)
         {
             bool isServer = Main.netMode == NetmodeID.Server;
             ModPacket rollPacket = Mod.GetPacket();
@@ -500,6 +513,12 @@ namespace tsorcRevamp
             rollPacket.Write(facing);
             rollPacket.WriteVector2(startVelocity);
             rollPacket.Write(lightningDash);
+            rollPacket.Write(cloakStarted);
+            if (cloakStarted)
+            {
+                rollPacket.WriteVector2(serpentCloakDecoyPosition);
+            }
+
             int ignoredClient = isServer ? Player.whoAmI : -1;
             rollPacket.Send(ignoreClient: ignoredClient);
         }
@@ -778,8 +797,17 @@ namespace tsorcRevamp
 
             dodgeDuration = DodgeTimeMax;
 
+            bool cloakStarted = false;
             if (CloakingSerpentScaleEquipped && serpentCloakCooldownTicks <= 0)
             {
+                cloakStarted = true;
+
+                // Only the owner knows exactly where the roll began; other machines take this from the roll packet.
+                if (isLocal)
+                {
+                    serpentCloakDecoyPosition = Player.position;
+                }
+
                 serpentCloakCooldownTicks = Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleItem.CloakCooldownSeconds * 60;
                 int cloakTicks = (int)(Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleItem.CloakDurationSeconds * 60f);
                 Player.AddBuff(ModContent.BuffType<Content.Items.Accessories.Mobility.CloakingSerpentScale.CloakingSerpentScaleBuff>(), cloakTicks);
@@ -862,7 +890,7 @@ namespace tsorcRevamp
 
             if (isLocal && Main.netMode == NetmodeID.MultiplayerClient)
             {
-                SendDodgerollPacket(dodgeDirection, verticalDirection, dodgeDirectionVisual, startVelocity, dodgeIsLightningDash);
+                SendDodgerollPacket(dodgeDirection, verticalDirection, dodgeDirectionVisual, startVelocity, dodgeIsLightningDash, cloakStarted);
             }
 
             forceDodgeroll = false;

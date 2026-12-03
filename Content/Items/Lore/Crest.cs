@@ -82,6 +82,18 @@ namespace tsorcRevamp.Content.Items.Lore
             Item.maxStack = 3;
         }
 
+        public override void ModifyTooltips(List<TooltipLine> tooltips)
+        {
+            if (ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.RemixMap)
+            {
+                tooltips.Add(new TooltipLine(Mod, "DarkMirrorAdventure", LangUtils.GetTextValue("Items.CrestOfSky.RemixMode")));
+            }
+            else
+            {
+                tooltips.Add(new TooltipLine(Mod, "DarkMirrorDefault", LangUtils.GetTextValue("Items.CrestOfSky.AdvMode")));
+            }
+        }
+
         public override void SetStaticDefaults()
         {
         }
@@ -92,18 +104,6 @@ namespace tsorcRevamp.Content.Items.Lore
         public override void SetDefaults()
         {
             base.SetDefaults();
-        } 
-        
-        public override void ModifyTooltips(List<TooltipLine> tooltips)
-        {
-            if (ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.RemixMap)
-            {
-                tooltips.Add(new TooltipLine(Mod, "DarkMirrorAdventure", LangUtils.GetTextValue("Items.CrestOfSteel.RemixMode")));
-            }
-            else
-            {
-                tooltips.Add(new TooltipLine(Mod, "DarkMirrorDefault", LangUtils.GetTextValue("Items.CrestOfSteel.AdvMode")));
-            }
         }
 
         public override void SetStaticDefaults()

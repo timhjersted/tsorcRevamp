@@ -3313,6 +3313,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
+            // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+            using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
             if (!NPC.Hitbox.Intersects(target.Hitbox))
             {
                 return;
@@ -3405,7 +3408,11 @@ namespace tsorcRevamp.NPCs.Invaders
         /// <summary>Subclass access to the flight controller (created lazily on the first tick
         /// HasWings is true) — lets a boss command a scripted takeoff/land for a set-piece
         /// (e.g. Gwyn's Sunlight Spear Storm) without owning its own controller.</summary>
-        protected EnemyFlightController Flight => _flight;
+        protected EnemyFlightController Flight
+        {
+            get => _flight;
+            set => _flight = value;
+        }
         private Item _wingsItemCache;
         private int  _cachedWingsType = -1;
         /// <summary>Hot-swap support: (re)applies armor/dye whenever a subclass's
@@ -5171,7 +5178,14 @@ namespace tsorcRevamp.NPCs.Invaders
                                     // Lets a subclass redirect the dive at a ground point instead (a
                                     // slam variant) rather than the default lead-through-the-player thrust.
                                     leadTarget = ModifyAerialDiveWaypoint(leadTarget);
-                                    if (_flight.RequestDive(leadTarget))
+
+                                    // A puppet with its own hovering wind-up takes the pick here and calls
+                                    // Flight.RequestDive itself when the wind-up ends.
+                                    if (TryStartAerialDiveTell())
+                                    {
+                                        _aerialDiveCooldown = AerialDiveCooldownTicks;
+                                    }
+                                    else if (_flight.RequestDive(leadTarget))
                                     {
                                         _aerialDiveCooldown = AerialDiveCooldownTicks;
                                         DoAerialDiveTelegraph();
@@ -6044,6 +6058,9 @@ namespace tsorcRevamp.NPCs.Invaders
                     bool thisMachineOwnsTarget = target.whoAmI == Main.myPlayer;
                     if (!_pierceHitConnected && thisMachineOwnsTarget)
                     {
+                        // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+                        using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
                         Rectangle reach = NPC.Hitbox;
                         reach.Inflate(24, 12);
                         bool touchingTarget = reach.Intersects(target.Hitbox);
@@ -8027,6 +8044,9 @@ namespace tsorcRevamp.NPCs.Invaders
 
         private void TickRuntimeV2BladeHit()
         {
+            // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+            using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
             MeleeComboStep step = _activeMeleeCombo.Steps[0];
             float reach = ComboReachBase * 0.7f * step.ReachMult;
             Vector2 currentOrigin = GetHandPosition();
@@ -8878,6 +8898,10 @@ namespace tsorcRevamp.NPCs.Invaders
         /// Default returns the waypoint unchanged.</summary>
         protected virtual Vector2 ModifyAerialDiveWaypoint(Vector2 defaultWaypoint) => defaultWaypoint;
 
+        /// <summary>Opt-in wind-up before the generic aerial dive. Return true after starting one (a Custom phase); the
+        /// subclass then calls <c>Flight.RequestDive</c> when it ends. Server only. Default false = dive at once.</summary>
+        protected virtual bool TryStartAerialDiveTell() => false;
+
         /// <summary>Fire a telegraph flash + dust burst when a dive begins.  Subclass override
         /// for thematic dive markers.  Also equips the melee weapon for the dive visual.</summary>
         protected virtual void DoAerialDiveTelegraph()
@@ -9492,6 +9516,9 @@ namespace tsorcRevamp.NPCs.Invaders
         private void TestBladeCapsule(Vector2 origin, Vector2 tip, float bladeWidth, PuppetHandSlot hand,
             ref bool hasPreviousSample, ref Vector2 previousOrigin, ref Vector2 previousTip)
         {
+            // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+            using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
             float earlyOutRange = _activeBladeReach + bladeWidth + 40f;
             if (HasSpectralOverlay)
                 earlyOutRange += Vector2.Distance(NPC.Center, origin);
@@ -13831,6 +13858,19 @@ namespace tsorcRevamp.NPCs.Invaders
                 else
                 {
                     origin = tex.Bounds.Center.ToVector2(); // symmetric throwing items - keep centred
+
+                    // A puppet can pin a real grip pixel instead (staffs, knives).
+                    Vector2? propGrip = GetHeldPropGripNorm(_heldItemType);
+                    if (propGrip.HasValue)
+                    {
+                        float propGripX = propGrip.Value.X;
+                        if (flipHeldRangedHorizontally)
+                        {
+                            propGripX = 1f - propGripX;
+                        }
+
+                        origin = new Vector2(tex.Width * propGripX, tex.Height * propGrip.Value.Y);
+                    }
                 }
             }
             else if (holdingSpearNow)
@@ -14304,6 +14344,10 @@ namespace tsorcRevamp.NPCs.Invaders
         protected virtual float GetHeldRangedDrawScale(int itemType) => 1f;
         /// <summary>Normalized grip pixel for a held bow sprite before horizontal mirroring.</summary>
         protected virtual Vector2 GetHeldRangedGripNorm(int itemType) => new Vector2(0.25f, 0.5f);
+
+        /// <summary>Normalized texel pinned to the hand for a held staff or thrown item (RangedStyle.Throw / Staff, cursed
+        /// knives), before mirroring. Null (default) keeps the sprite centred on the hand.</summary>
+        protected virtual Vector2? GetHeldPropGripNorm(int itemType) => null;
         /// <summary>Extra world-space nudge for a held ranged sprite, same idea as the crossbow's
         /// item-level HoldoutOffset but puppet-controlled. X is mirrored by facing (positive = away
         /// from the body); Y is not. Default none.</summary>

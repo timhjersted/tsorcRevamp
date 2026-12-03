@@ -3409,7 +3409,9 @@ namespace tsorcRevamp.NPCs
 
             #region Event saving and custom drops code
 
-            if (ScriptedEventOwner != null && ScriptedEventOwner.eventNPCs[ScriptedEventIndex].type == npc.type)
+            // FightContinues is only set when the placed NPC handed its fight on, so this NPC is the successor that ended it.
+            if (ScriptedEventOwner != null && (ScriptedEventOwner.eventNPCs[ScriptedEventIndex].type == npc.type
+                || ScriptedEventOwner.eventNPCs[ScriptedEventIndex].FightContinues != null))
             {
                 ScriptedEventOwner.eventNPCs[ScriptedEventIndex].killed = true;
 

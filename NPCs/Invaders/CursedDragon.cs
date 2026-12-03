@@ -13,7 +13,7 @@ using tsorcRevamp.Content.Items.Armor;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Weapons.Enemy;
-using tsorcRevamp.Content.Items.Weapons.Melee.Spears;
+using tsorcRevamp.Content.Items.Weapons.Melee.Spears.PilgrimSpontoon;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
@@ -73,7 +73,7 @@ namespace tsorcRevamp.NPCs.Invaders
             TakeOffTicks = 32,
             HoverDwellTicks = 90,
             StrafeTicks = 60,
-            DiveAttackTicks = 46,
+            DiveAttackTicks = 62, // 12px/t after a 22t ramp: long enough to arrive from the full 620px he starts it at
             LandTicks = 80,
             WingFlapSpeed = 0.085f,
             StrafeArcHeight = 55f, // breath-sweep strafe rises through the middle for a natural swoop
@@ -99,7 +99,7 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int MagicWeaponItemType => ModContent.ItemType<EnemyMeteorStorm>();
 
         // ── Damage (late hardmode: post-mech, ~Golem/Plantera tier; no SHM scaling) ──
-        protected override int MeleeDamage => 60;   // spear combos
+        protected override int MeleeDamage => _swoopBladeLive ? (int)(SpearDamage * 1.25f) : 60; // spear combos; the swoop has its own
         protected override int SpearDamage => 55;   // pierce-through aerial swoop only (standalone poke retired)
         protected override int RangedDamage => 45;  // arcane ball
         protected override int SecondaryRangedDamage => 40; // venom fang (multi-projectile)
@@ -141,33 +141,56 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int MeleeComboInterStepLingerTicks => 3;  // hold through inter-step pauses
         protected override int MeleeRecoveryLingerTicks => 10;       // park the finished pose before easing to carry
         protected override bool UseLandingTimedLeapSlam => true;     // Windmill finisher, Dragoon Leap, Dragoon Plunge
-        // Halberd held in both hands (D7 trial). Judge from a SwingPreview --body render before keeping it.
-        protected override bool UseTwoHandedCompositeSwing => true;
-        // Rear hand 8px down the shaft toward the butt (a halberd grip), like GreatRedKnight's lance (-5).
-        protected override float TwoHandedBackGripOffset => -8f;
+        // The spear is held in both hands; the staffs and knives in one.
+        protected override bool UseTwoHandedCompositeSwing => SpearInHand;
+        // Where along the shaft the rear hand takes hold, px from the front hand toward the tip. Its shoulder sits 10px ahead
+        // of the front one, so it leads by 7px with the spear level or carried (under 1px off the shaft) and slides back past
+        // the front hand as the spear goes overhead. Below ~30 degrees under level neither hand spot is reachable; 3px is closest.
+        protected override float TwoHandedBackGripOffset
+        {
+            get
+            {
+                float rotation = MathHelper.WrapAngle(_heldRotation);
+                if (rotation < -0.3f)
+                {
+                    float raised = MathHelper.Clamp(-0.3f - rotation, 0f, 1f);
+                    return MathHelper.Lerp(7f, -3f, raised);
+                }
 
-        // Trimmed to the drawn spear's actual reach (~140px full extension, ~122px mid-shaft swing
-        // grip) instead of the old 230, which hit up to 2.3x past the visible tip. Per-step ReachMult
-        // in the combo pool below tunes each motion's grip length the rest of the way.
+                float lowered = MathHelper.Clamp((rotation - 1.1f) / 0.4f, 0f, 1f);
+                return MathHelper.Lerp(7f, 3f, lowered);
+            }
+        }
+
+        // Both arms follow the held weapon in every phase, so it never drifts out of the hand. Off only while drinking.
+        protected override bool UseCompositeArmForAdditionalPhase => !DrinkingEstus;
+        // The spear stays out between attacks, like Ornstein's. Staffs and knives replace it only while they are used.
+        protected override bool ForceHeldWeaponVisible => !DrinkingEstus;
+        protected override int MagicWeaponRecoveryHoldTicks => 14;
+        private bool DrinkingEstus => Phase == AttackPhase.FleeToHeal || Phase == AttackPhase.Healing;
+
+        // 190 x 0.7 = 133px, about the drawn reach. This only sizes ranges and the windmill ring: what actually hits is the
+        // drawn spear, hand to tip (ModifyFrontBladeCapsule).
         protected override float ComboReachBase => 190f;
-        // = the longest authored hit reach (Pike Thrust's 133px) plus a small buffer, not the old 200:
+        // = the drawn reach of a full thrust (129px) plus a small buffer, not the old 200:
         // starting a standing thrust any further out would whiff before the puppet's own approach.
         protected override float MeleeEngageRange => 160f;
-        // Keep pursuing through the wind-up so the player can't just step out of range.
+        // Keep pursuing through the wind-up so the player can't just step out of range, but plant at 90px (Ornstein) instead of
+        // walking through a standing player and swinging at the air behind them. PostAI brakes; the base only stops pushing.
         protected override bool SlowDownBeforeMelee => false;
+        protected override float ComboTelegraphAdvanceStopDistance => 90f;
 
         // Arc endpoints, keyed per motion and (for Wyrmfall Cleave) per live combo (attack-timing-design §3/§5).
-        // Thrust: the old JoustDash tell dipped from the carry pose to 45 degrees below level (107 degrees of
-        //   tell against a 45 degree strike, so the tell outran the strike). Couched 17 degrees above level
-        //   instead: the tell is a ~48 degree draw, the strike settles 17 degrees to level, and the grip
-        //   extension (UseAuthoredSpearGrip) carries the actual thrust.
+        // Thrust: couched 9 degrees above the target line, so the point is already on the player when it goes. The
+        //   strike settles those 9 degrees and the grip extension (OverrideSpearGrip) carries the actual thrust.
         // Reaping Arc: both cuts widened at the low end (the underhand starts at the low-forward 1.6 pose, the
         //   overhead follows through to 2.1). The shared -1.3 joint between them is unchanged, so no snap.
         // Wyrmfall Cleave: the signature heavy, cocked past vertical to straight down: 228 degree envelope,
         //   ~182 degree live sweep.
-        private const float ThrustCouchRaise = 0.30f;
+        private const float ThrustCouchRaise = 0.16f;
         private const float ReapingLowStart = 1.6f;
         private const float ReapingOverheadEnd = 2.1f;
+        private const float QuickSlashStart = -1.3f;
         private const float WyrmfallStart = -1.62f;
         private const float WyrmfallEnd = 2.36f;
 
@@ -182,6 +205,9 @@ namespace tsorcRevamp.NPCs.Invaders
             switch (motion)
             {
                 case ComboMotion.JoustDash:
+                    // Aimed for real: level plus the locked pitch at the target. The engine adds the coarse combo aim bias to
+                    // both ends afterwards, so it is taken out here.
+                    a1 = LevelRotation + _thrustPitch - ComboAimBias;
                     a0 = a1 - ThrustCouchRaise;
                     break;
                 case ComboMotion.UnderhandArc:
@@ -200,6 +226,581 @@ namespace tsorcRevamp.NPCs.Invaders
                     }
                     break;
             }
+        }
+
+        /*
+         * ── Spear handling ──────────────────────────────────────────────────────────
+         * Weapon rotations are facing-local radians: 0 points 45 degrees up and forward, LevelRotation points straight ahead,
+         * larger turns the tip down. The arm follows at 45 degrees below the weapon.
+         * ModifyAdditionalPhaseWeaponRotation below has the last word on the pose every tick:
+         *   combo steps      the engine's arcs, except the wind-ups and the Ascending Pike, which are authored there
+         *   everything else  a target angle the weapon turns toward at a set rate, so no phase change can snap it
+         * Runs on every peer from synced state (phase, timer, velocity, target), so clients see the server's poses.
+         */
+        private const float LevelRotation = MathHelper.PiOver4;
+        private const float UprightRotation = -MathHelper.PiOver4; // tip straight up
+        private const float CarryRotation = -0.30f;
+
+        // Where the front hand holds the shaft: 0 = at the head, 1 = at the butt. Hand to tip is 143px x grip.
+        private const float CarryGrip = 0.80f;   // the butt clears the floor in the carry
+        private const float CastGrip = 0.50f;    // choked up, so a cast leaves from 72px out
+        private const float CoiledGrip = 0.50f;  // a thrust drawn back
+        private const float SwingGrip = 0.88f;
+        private const float ExtendedGrip = 0.90f;
+        private const float PlantedGrip = 0.77f; // upright with the butt on the ground
+        private const float SpearSpriteSize = 110f;
+
+        private float _heldRotation = CarryRotation; // last tick's final weapon angle, on every peer
+        private float _turnPerTick; // how far the last free pose turned the weapon, for its build-up
+        private float _heldGrip = CarryGrip;
+        private float _tellStartRotation = CarryRotation;
+        private AttackPhase _posedPhase;
+        private int _tellElapsed;
+        private int _tellTotal = 1;
+        private bool _spearWasInHand = true;
+        private int _castKickTicks; // counts down after each shot: the weapon kicks up, then settles back on the target
+
+        // Pitch of a thrust (radians, + = down) and angle of the Dragoon Plunge. Both track the target until the move commits,
+        // then lock. Synced: the server's blade test and the clients' drawing must use the same line.
+        private const float ThrustMaxPitch = 0.6f;
+        private float _thrustPitch;
+        private float _plungeRotation = LevelRotation;
+
+        private bool UsingStaffOrKnife
+        {
+            get
+            {
+                switch (Phase)
+                {
+                    case AttackPhase.RangedTelegraph:
+                    case AttackPhase.RangedAttack:
+                    case AttackPhase.CrossbowBurstPause:
+                        return IsSecondaryRangedActive;
+                    case AttackPhase.MagicTelegraph:
+                    case AttackPhase.MagicAttack:
+                        return true;
+                    case AttackPhase.MagicRecovery:
+                        return IsHoldingMagicWeaponDuringRecovery;
+                    case AttackPhase.KnivesTelegraph:
+                    case AttackPhase.KnivesThrow:
+                    case AttackPhase.KnivesThrowPause:
+                        return true;
+                    case AttackPhase.KnivesRecovery:
+                        return PhaseTimer > CursedKnivesRecoveryTicks - KnifeFollowThroughTicks;
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        private bool SpearInHand => !UsingStaffOrKnife;
+
+        private bool PlungeActive => ActiveMeleeComboName == DragoonPlungeName
+            && (Phase == AttackPhase.MeleeComboTelegraph
+                || Phase == AttackPhase.MeleeComboAttack
+                || Phase == AttackPhase.MeleeComboRecovery);
+
+        private bool SwoopDiving => Flight != null && Flight.IsDiving;
+
+        // The Dragoon Plunge goes in point first: no overhead swing, the spear lies along the dive from launch to landing.
+        protected override float LeapSlamCarryRotation => PlungeActive ? _plungeRotation : base.LeapSlamCarryRotation;
+        protected override float LeapSlamImpactRotation => PlungeActive ? _plungeRotation : base.LeapSlamImpactRotation;
+
+        /// <summary>The weapon angle that points from the hand at a world position. Never folds behind the body: a point behind
+        /// counts as just ahead.</summary>
+        private float AimRotation(Vector2 worldPoint)
+        {
+            Vector2 toPoint = worldPoint - PuppetHandPosition;
+            float forward = Math.Max(8f, toPoint.X * NPC.direction);
+            float pitch = (float)Math.Atan2(toPoint.Y, forward);
+            return LevelRotation + pitch;
+        }
+
+        /// <summary>The weapon angle that points along the current velocity, for moves that fly tip first.</summary>
+        private float TravelRotation()
+        {
+            float forward = Math.Max(0.1f, NPC.velocity.X * NPC.direction);
+            return LevelRotation + (float)Math.Atan2(NPC.velocity.Y, forward);
+        }
+
+        // A shot leaves from the drawn weapon tip. From the body instead when a wall is in between, or when the target has run
+        // inside the tip and the shot would start behind them.
+        private Vector2 CastMuzzle(Vector2 weaponTip, Vector2 aimPoint)
+        {
+            float tipDistance = Vector2.Distance(PuppetHandPosition, weaponTip);
+            bool targetPastTip = Vector2.Distance(PuppetHandPosition, aimPoint) > tipDistance + 24f;
+            bool clear = Collision.CanHitLine(NPC.Center, 1, 1, weaponTip, 1, 1);
+            if (targetPastTip && clear)
+            {
+                return weaponTip;
+            }
+
+            return NPC.Center + new Vector2(NPC.direction * 18f, -8f);
+        }
+
+        // SmoothStep from one angle to another while progress runs from start to end; flat outside that span.
+        private static float TurnBetween(float from, float to, float progress, float start, float end)
+        {
+            float span = MathHelper.Clamp((progress - start) / (end - start), 0f, 1f);
+            return MathHelper.Lerp(from, to, MathHelper.SmoothStep(0f, 1f, span));
+        }
+
+        // The blade that hits is the blade that's drawn: hand to the visible tip, whatever the grip is doing this tick.
+        protected override void ModifyFrontBladeCapsule(ref Vector2 origin, ref Vector2 tip)
+        {
+            if (SpearInHand)
+            {
+                tip = PuppetSpearTipPosition;
+            }
+        }
+
+        // Ascending Pike's cut: from low in front to just past vertical, 6t up to speed and 21t settling, over the engine's 27t live window.
+        private const int AscendingPikeAttackTicks = 150;
+        private const int AscendingPikeCutTicks = 27;
+        private const int AscendingPikeEaseInTicks = 6;
+        private const float AscendingPikeDecay = 5f;
+        private const float AscendingPikeLowRotation = 1.9f;
+        private const float AscendingPikeHighRotation = -1.0f;
+
+        protected override void ModifyAdditionalPhaseWeaponRotation(ref float weaponRotation)
+        {
+            if (Phase != _posedPhase)
+            {
+                _posedPhase = Phase;
+                _tellStartRotation = MathHelper.WrapAngle(_heldRotation);
+            }
+
+            if (_castKickTicks > 0)
+            {
+                _castKickTicks--;
+            }
+
+            switch (Phase)
+            {
+                case AttackPhase.MeleeTelegraph:
+                {
+                    _tellTotal = Math.Max(1, MeleeTelegraphTicks);
+                    _tellElapsed = _tellTotal - PhaseTimer;
+                    float slashStart = QuickSlashStart + ComboAimBias;
+                    weaponRotation = OverheadTell(_tellElapsed / (float)_tellTotal, slashStart);
+                    break;
+                }
+
+                case AttackPhase.MeleeAttack:
+                case AttackPhase.MeleeRecovery:
+                case AttackPhase.MeleeComboPause:
+                    break;
+
+                case AttackPhase.MeleeComboTelegraph:
+                    weaponRotation = ComboTellRotation(weaponRotation);
+                    break;
+
+                case AttackPhase.MeleeComboAttack:
+                    if (ActiveMeleeComboName == AscendingPikeName)
+                    {
+                        int elapsed = Math.Clamp(AscendingPikeAttackTicks - PhaseTimer, 0, AscendingPikeCutTicks);
+                        weaponRotation = SwingEase.ApplyWeighted(AscendingPikeLowRotation, AscendingPikeHighRotation, elapsed,
+                            AscendingPikeCutTicks, AscendingPikeEaseInTicks, AscendingPikeCutTicks - AscendingPikeEaseInTicks, AscendingPikeDecay);
+                    }
+                    break;
+
+                case AttackPhase.MeleeComboRecovery:
+                    // The windmill leaves the angle up to a full turn round; unwound here so the recovery takes the short way back.
+                    weaponRotation = MathHelper.WrapAngle(weaponRotation);
+                    break;
+
+                default:
+                {
+                    // turnRate of the gap per tick, but the turn itself builds up at half the difference per tick, so every
+                    // move starts with a short acceleration instead of its fastest tick.
+                    float targetRotation = CastOrCarryRotation(out float turnRate);
+                    float wantedTurn = MathHelper.WrapAngle(targetRotation - _heldRotation) * turnRate;
+                    _turnPerTick = MathHelper.Lerp(_turnPerTick, wantedTurn, 0.5f);
+                    weaponRotation = _heldRotation + _turnPerTick;
+                    _heldRotation = weaponRotation;
+                    return;
+                }
+            }
+
+            _turnPerTick = 0f;
+            _heldRotation = weaponRotation;
+        }
+
+        // Dip, then raise to the cocked pose and hold it trembling: the overhead cuts' tell.
+        private float OverheadTell(float progress, float cockedRotation)
+        {
+            const float dipRotation = 0.45f;
+            if (progress < 0.22f)
+            {
+                return TurnBetween(_tellStartRotation, dipRotation, progress, 0f, 0.22f);
+            }
+
+            return TurnBetween(dipRotation, cockedRotation, progress, 0.22f, 0.70f) + HoldTremble(progress);
+        }
+
+        // A 1 degree shake once a heavy wind-up has reached its held pose. Stops on the last ticks so the strike starts clean.
+        private float HoldTremble(float progress)
+        {
+            if (progress < 0.80f || progress > 0.96f)
+            {
+                return 0f;
+            }
+
+            return 0.018f * (float)Math.Sin(_tellElapsed * 1.9f);
+        }
+
+        /// <summary>Every combo's wind-up. Each starts from the angle the spear is already at and ends exactly where the strike's
+        /// first tick begins, so nothing snaps on either side.</summary>
+        private float ComboTellRotation(float engineRotation)
+        {
+            float progress = MathHelper.Clamp((_tellElapsed + 1f) / _tellTotal, 0f, 1f);
+
+            switch (ActiveMeleeComboName)
+            {
+                case PikeThrustName:
+                case SkewerStringName:
+                {
+                    // Lift, then lower onto the target while the grip draws the shaft back.
+                    const float liftedRotation = -0.60f;
+                    float couched = LevelRotation + _thrustPitch - ThrustCouchRaise;
+                    if (progress < 0.25f)
+                    {
+                        return TurnBetween(_tellStartRotation, liftedRotation, progress, 0f, 0.25f);
+                    }
+
+                    return TurnBetween(liftedRotation, couched, progress, 0.25f, 0.72f);
+                }
+
+                case ReapingArcName:
+                {
+                    // A small lift, then the tip drops low in front: the coil for the rising cut.
+                    const float liftedRotation = -0.75f;
+                    float lowStart = ReapingLowStart + ComboAimBias;
+                    if (progress < 0.28f)
+                    {
+                        return TurnBetween(_tellStartRotation, liftedRotation, progress, 0f, 0.28f);
+                    }
+
+                    return TurnBetween(liftedRotation, lowStart, progress, 0.28f, 0.80f);
+                }
+
+                case WyrmfallCleaveName:
+                    return OverheadTell(progress, WyrmfallStart + ComboAimBias);
+
+                case DragoonLeapName:
+                    return OverheadTell(progress, LeapSlamCarryRotation);
+
+                case AscendingPikeName:
+                    return TurnBetween(_tellStartRotation, AscendingPikeLowRotation, progress, 0f, 0.65f) + HoldTremble(progress);
+
+                case DragoonPlungeName:
+                {
+                    // Hovering: the spear is drawn back over the shoulder, then comes down to point at the target.
+                    const float shoulderedRotation = -1.20f;
+                    if (progress < 0.40f)
+                    {
+                        return TurnBetween(_tellStartRotation, shoulderedRotation, progress, 0f, 0.40f);
+                    }
+
+                    return TurnBetween(shoulderedRotation, _plungeRotation, progress, 0.40f, 0.78f) + HoldTremble(progress);
+                }
+
+                default:
+                    return engineRotation; // Spinning Windmill spins up through its own tell
+            }
+        }
+
+        private const int CastLevelTicks = 18;       // the spear or staff comes down onto the target this long before the first shot
+        private const float CastLeadTicks = 8f;      // every aimed shot, and the weapon pointing it, leads the target by this much
+        private const int KnifeWhipTicks = 5;        // the throwing arm comes forward this long before the release
+        private const int KnifeFollowThroughTicks = 8;
+
+        /// <summary>The weapon's target angle outside the combo system, and how fast it turns there (share of the gap per tick).</summary>
+        private float CastOrCarryRotation(out float turnRate)
+        {
+            Player target = Main.player[NPC.target];
+            turnRate = 0.12f;
+
+            switch (Phase)
+            {
+                case AttackPhase.RangedTelegraph:
+                    // Raised upright while the cast gathers, then levelled at the target.
+                    if (PhaseTimer > CastLevelTicks)
+                    {
+                        turnRate = 0.14f;
+                        return UprightRotation;
+                    }
+
+                    turnRate = 0.20f;
+                    return AimRotation(target.Center + target.velocity * CastLeadTicks);
+
+                case AttackPhase.CrossbowBurstPause:
+                case AttackPhase.RangedAttack:
+                {
+                    turnRate = 0.22f;
+                    float aim = AimRotation(target.Center + target.velocity * CastLeadTicks);
+                    bool circleFinisher = !IsSecondaryRangedActive && ActiveBurstPatternIndex == ArcaneCirclePattern && IsFinalBurstShot;
+                    if (circleFinisher)
+                    {
+                        aim = UprightRotation; // the ring leaves in every direction, so the spear goes back up for it
+                    }
+
+                    if (_castKickTicks > 0)
+                    {
+                        turnRate = 0.45f;
+                        return aim - 0.35f;
+                    }
+
+                    return aim;
+                }
+
+                case AttackPhase.MagicTelegraph:
+                {
+                    float gathered = 1f - PhaseTimer / (float)Math.Max(1, MagicTelegraphTicks);
+                    if (gathered < 0.25f)
+                    {
+                        turnRate = 0.10f;
+                        return 0.35f;
+                    }
+
+                    return UprightRotation + 0.05f * gathered * (float)Math.Sin(PhaseTimer * 0.9f);
+                }
+
+                case AttackPhase.MagicAttack:
+                    // Held to the sky for the whole channel. The release jabs it upward.
+                    if (_castKickTicks > 0)
+                    {
+                        turnRate = 0.45f;
+                        return UprightRotation - 0.45f;
+                    }
+
+                    return UprightRotation + 0.06f * (float)Math.Sin(PhaseTimer * 0.35f);
+
+                case AttackPhase.KnivesTelegraph:
+                case AttackPhase.KnivesThrowPause:
+                    if (PhaseTimer > KnifeWhipTicks)
+                    {
+                        turnRate = 0.22f;
+                        return -1.75f; // arm cocked behind the head
+                    }
+
+                    turnRate = 0.42f;
+                    return AimRotation(target.Center);
+
+                case AttackPhase.KnivesThrow:
+                    turnRate = 0.30f;
+                    return AimRotation(target.Center) + 0.55f;
+
+                case AttackPhase.BreathTelegraph:
+                case AttackPhase.Breathing:
+                    turnRate = 0.08f;
+                    return 0.50f; // lowered, clear of the mouth
+
+                case AttackPhase.Custom:
+                    return SetPieceRotation(target, out turnRate);
+
+                case AttackPhase.ClosingDistance:
+                    return 0.25f; // lowered for the charge
+
+                default:
+                    break;
+            }
+
+            if (SwoopDiving)
+            {
+                // Tip first along the flight line once he is up to speed. The base turns him to face the target, which flipped
+                // him round as he passed it; he faces the way he flies instead.
+                turnRate = 0.35f;
+                if (NPC.velocity.Length() > 4f)
+                {
+                    if (Math.Abs(NPC.velocity.X) > 0.5f)
+                    {
+                        NPC.direction = Math.Sign(NPC.velocity.X);
+                        NPC.spriteDirection = NPC.direction;
+                    }
+
+                    return TravelRotation();
+                }
+
+                return AimRotation(target.Center);
+            }
+
+            bool flying = Flight != null && Flight.IsAirborne;
+            if (flying)
+            {
+                return 0.10f;
+            }
+
+            if (NPC.velocity.Y != 0f)
+            {
+                return -0.60f;
+            }
+
+            return CarryRotation;
+        }
+
+        protected override float? OverrideSpearGrip(float swingClockT)
+        {
+            bool thrustCombo = ActiveMeleeComboName == PikeThrustName || ActiveMeleeComboName == SkewerStringName;
+            if (Phase == AttackPhase.MeleeComboAttack && thrustCombo)
+            {
+                // The shaft shoots out over the first 30% (7t), stays out while the thrust is live, then half draws back.
+                float stillToReach = 1f - MathHelper.Clamp(swingClockT / 0.30f, 0f, 1f);
+                float drawBack = MathHelper.Clamp((swingClockT - 0.78f) / 0.22f, 0f, 1f);
+                float extension = 1f - stillToReach * stillToReach - 0.5f * MathHelper.SmoothStep(0f, 1f, drawBack);
+                _heldGrip = MathHelper.Lerp(CoiledGrip, ExtendedGrip, extension);
+                return _heldGrip;
+            }
+
+            float targetGrip = CarryGrip;
+            float slideRate = 0.15f;
+
+            switch (Phase)
+            {
+                case AttackPhase.MeleeComboTelegraph:
+                case AttackPhase.MeleeComboPause:
+                    targetGrip = SwingGrip;
+                    if (thrustCombo)
+                    {
+                        targetGrip = CoiledGrip;
+                    }
+                    else if (ActiveMeleeComboName == DragoonPlungeName)
+                    {
+                        targetGrip = 0.65f;
+                    }
+                    break;
+
+                case AttackPhase.MeleeTelegraph:
+                case AttackPhase.MeleeAttack:
+                    targetGrip = SwingGrip;
+                    break;
+
+                case AttackPhase.MeleeComboAttack:
+                    targetGrip = ExtendedGrip;
+                    slideRate = 0.30f;
+                    break;
+
+                case AttackPhase.RangedTelegraph:
+                case AttackPhase.RangedAttack:
+                case AttackPhase.CrossbowBurstPause:
+                    // Held low on the shaft while it stands upright (the butt stays out of the floor), choked up once it is level.
+                    bool upright = _heldRotation < -0.35f;
+                    if (!upright)
+                    {
+                        targetGrip = CastGrip;
+                        slideRate = 0.25f;
+                    }
+                    break;
+
+                case AttackPhase.Custom:
+                    if (_setPiece == DragonSetPiece.CursedBlink)
+                    {
+                        targetGrip = CoiledGrip;
+                    }
+                    else if (_setPiece == DragonSetPiece.DragonAscendant)
+                    {
+                        targetGrip = PlantedGrip;
+                    }
+                    else if (_setPiece == DragonSetPiece.SwoopTell)
+                    {
+                        targetGrip = 0.65f;
+                    }
+                    break;
+
+                default:
+                    if (SwoopDiving)
+                    {
+                        targetGrip = ExtendedGrip;
+                        slideRate = 0.25f;
+                    }
+                    break;
+            }
+
+            _heldGrip = MathHelper.Lerp(_heldGrip, targetGrip, slideRate);
+            return _heldGrip;
+        }
+
+        // ── Spear-tip dust: a tell's charge, its release, and the wake of a point-first move ──
+        // Cursed fire in red and plum. Charge: 2 drawn-in motes + 1-3 glints a tick, ring 44 -> 12px.
+        private void SpawnTipCharge(float progress)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 tip = PuppetSpearTipPosition;
+            float charge = MathHelper.Clamp(progress, 0f, 1f);
+            float ringRadius = MathHelper.Lerp(44f, 12f, charge);
+
+            Vector2 emberFrom = tip + Main.rand.NextVector2CircularEdge(ringRadius, ringRadius);
+            Dust ember = Dust.NewDustPerfect(emberFrom, DustID.RedTorch, (tip - emberFrom) * 0.14f, 35, default, Main.rand.NextFloat(1f, 1.4f));
+            ember.noGravity = true;
+
+            Vector2 accentFrom = tip + Main.rand.NextVector2CircularEdge(ringRadius, ringRadius);
+            PowerfulCurseBuildup.SpawnAccentDust(accentFrom, 0, 0, (tip - accentFrom) * 0.14f, Main.rand.NextFloat(1f, 1.3f));
+
+            int glintCount = 1 + (int)(charge * 2f);
+            for (int i = 0; i < glintCount; i++)
+            {
+                Dust glint = Dust.NewDustPerfect(tip + Main.rand.NextVector2Circular(4f, 4f), DustID.AncientLight,
+                    Main.rand.NextVector2Circular(1.1f, 1.1f), 0, new Color(255, 170, 150), Main.rand.NextFloat(0.55f, 0.9f));
+                glint.noGravity = true;
+            }
+
+            Lighting.AddLight(tip, 0.4f + 0.4f * charge, 0.1f, 0.12f);
+        }
+
+        // 22 embers, 12 sparks and 8 puffs of dark smoke thrown out from the tip on the tick a move lets go.
+        private void SpawnTipRelease()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 tip = PuppetSpearTipPosition;
+            for (int i = 0; i < 22; i++)
+            {
+                Dust ember = Dust.NewDustPerfect(tip, DustID.RedTorch, Main.rand.NextVector2Unit() * Main.rand.NextFloat(2f, 5f), 40, default, Main.rand.NextFloat(1f, 1.5f));
+                ember.noGravity = true;
+            }
+
+            for (int i = 0; i < 12; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(tip, DustID.AncientLight, Main.rand.NextVector2Unit() * Main.rand.NextFloat(5f, 8f), 0,
+                    new Color(255, 170, 150), Main.rand.NextFloat(0.55f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 8; i++)
+            {
+                Dust haze = Dust.NewDustPerfect(tip, DustID.Smoke, Main.rand.NextVector2Circular(1.5f, 1.5f), 150, new Color(70, 26, 44), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
+        }
+
+        // 3 embers a tick laid along this tick's step (12px/t = 4px apart) and one hot spark on the tip.
+        private void SpawnTipTrail()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 tip = PuppetSpearTipPosition;
+            for (int i = 0; i < 3; i++)
+            {
+                Vector2 stepBack = NPC.velocity * ((i + Main.rand.NextFloat()) / 3f);
+                Dust ember = Dust.NewDustPerfect(tip - stepBack + Main.rand.NextVector2Circular(4f, 4f), DustID.RedTorch,
+                    -NPC.velocity * 0.1f, 45, default, Main.rand.NextFloat(1f, 1.4f));
+                ember.noGravity = true;
+            }
+
+            Dust spark = Dust.NewDustPerfect(tip, DustID.AncientLight, -NPC.velocity * 0.15f, 0, new Color(255, 170, 150), Main.rand.NextFloat(0.65f, 0.95f));
+            spark.noGravity = true;
         }
 
         protected override MeleeCombo[] MeleeComboPoolOverride => CursedDragonCombos;
@@ -254,10 +855,10 @@ namespace tsorcRevamp.NPCs.Invaders
                 return _phaseTwoStarted;
             }
 
-            // Leaps only from where they reliably land, so they never come down short.
+            // Leaps only from where they reliably land, so they never come down short (16px in from the solved limit).
             if (combo.Name == DragoonLeapName)
             {
-                return distance >= DragoonLeapMinRange && distance <= ReliableJumpStartRange(combo.Steps[0]);
+                return distance >= DragoonLeapMinRange && distance <= ReliableJumpStartRange(combo.Steps[0]) - 16f;
             }
 
             if (combo.Name == PikeThrustName || combo.Name == SkewerStringName)
@@ -430,7 +1031,8 @@ namespace tsorcRevamp.NPCs.Invaders
         private const string AscendingPikeName = "Ascending Pike";
         private const string DragoonPlungeName = "Dragoon Plunge";
         private const float SpinningWindmillFinisherRange = 150f;
-        private const float ThrustReachMult = 1.05f;
+        private const float ThrustReachMult = 0.97f; // 129px, hand to tip at full extension
+        private const float LeapReachMult = 0.97f;
         private const float ReapingReachMult = 0.9f;
 
         // Local step-authoring helpers, kept per-file like Gwyn's GS()/WeightedSwordSwing —
@@ -474,12 +1076,13 @@ namespace tsorcRevamp.NPCs.Invaders
             return step;
         }
 
-        /// <summary>Pike Thrust's step, borrowed from Blaidd's Fang Thrust: JoustDash on the authored clock, Whip,
-        /// live for the first 75% (18t, rollable), then a harmless extension. Push 1.6 x 3.5 = 5.6px/t over 24t
-        /// = 134px, so it overshoots a standing target.</summary>
+        /// <summary>Pike Thrust's step, borrowed from Blaidd's Fang Thrust: JoustDash on the authored clock, live for the
+        /// first 75% (18t, rollable), then a harmless draw-back. Snap, so the tip drops onto the target line in the first few
+        /// ticks and the rest of the thrust runs straight along it. Push 1.6 x 3.5 = 5.6px/t over 24t = 134px, so it
+        /// overshoots a standing target.</summary>
         private static MeleeComboStep ThrustStep(int telegraph, int pause, float damage)
         {
-            MeleeComboStep step = GS(ComboMotion.JoustDash, telegraph, 24, pause, damage, ThrustReachMult, 1.6f, SwingEaseStyle.Whip);
+            MeleeComboStep step = GS(ComboMotion.JoustDash, telegraph, 24, pause, damage, ThrustReachMult, 1.6f, SwingEaseStyle.Snap);
             step.HitWindowEnd = 0.75f;
             return step;
         }
@@ -499,10 +1102,10 @@ namespace tsorcRevamp.NPCs.Invaders
         /*
          * Timing sheet (attack-timing-design §3). On-screen tell = max(30, authored x 1.35).
          *
-         * Pike Thrust:      Blaidd's Fang Thrust. tel 27 -> 36t | JoustDash Whip atk 24t, live 18t (< 22,
-         *                   rollable), 6t harmless extension + recovery 18 | travels ~134px | gate 100-260px + LOS
+         * Pike Thrust:      Blaidd's Fang Thrust. tel 27 -> 36t | JoustDash Snap atk 24t, live 18t (< 22,
+         *                   rollable), 6t harmless draw-back + recovery 18 | travels ~134px | gate 100-260px + LOS
          * Skewer String:    two thrusts, pause 24t -> next live 30t after the first ends (6t tail + 24); the second
-         *                   is conditional (hit, or target within 140 + 40px)
+         *                   is conditional (hit, or target within 129 + 40px)
          * Reaping Arc:      Underhand 1.6 -> -1.3 then Overhead -1.3 -> 2.1 (envelopes 166 / 195 deg, live ~133 /
          *                   ~156), 8/34 k7 each, live ~14t, pause = SafeFollowUpPause; overhead conditional
          * Dragoon Leap:     OwlFather's Greatfire Pursuit Slam step (Blaidd PounceStep). tel 36 -> 49t | LeapSlam
@@ -516,8 +1119,8 @@ namespace tsorcRevamp.NPCs.Invaders
          *                   conditional LeapSlam finisher (target still > 150px, or always below 25%)
          * Ascending Pike:   StuddedLeatherWarrior's Leaping Uppercut (Blaidd Rising Fang). tel 34 -> 46t | gate:
          *                   target 48-240px above, within 160px horizontally, LOS
-         * Dragoon Plunge:   OwlFather's Greatfire Dive. Airborne only. tel 36 -> 49t hovering | ~9px/t dive, 10t
-         *                   swept downswing within 200px, else landing slam | six cursed pyres on landing
+         * Dragoon Plunge:   OwlFather's Greatfire Dive. Airborne only. tel 36 -> 49t hovering | ~9px/t dive, point
+         *                   first and live from launch to landing | six cursed pyres on landing
          *
          * Every live window above is under 22t except the Windmill's spin (see its line), and every multi-step
          * follow-up goes live >= 30t after the previous live window ends or is conditional (§2 rules 1 and 3).
@@ -555,7 +1158,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 Name = DragoonLeapName, BaseWeight = 90, Preferred = ComboRangeBand.Far,
                 RangedStartOnly = true, InitialFlashColor = Color.Yellow, CooldownAfterUse = 200,
                 HeavyCommit = true, HyperArmor = true, RecoveryTicks = 30, MoveBrake = 0.06f,
-                Steps = new[] { LeapStep(36, 82, 1.25f, 1.25f, 0.62f, 1.70f, 120f, SwingEaseStyle.Whip) }
+                Steps = new[] { LeapStep(36, 82, 1.25f, LeapReachMult, 0.62f, 1.70f, 120f, SwingEaseStyle.Whip) }
             },
             new MeleeCombo
             {
@@ -579,24 +1182,56 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Name = AscendingPikeName, BaseWeight = 120, Preferred = ComboRangeBand.Any,
                 InitialFlashColor = Color.LightCyan, CooldownAfterUse = 210, HeavyCommit = true, MoveBrake = 0.08f,
-                Steps = new[] { GS(ComboMotion.RisingUppercutLeap, 34, 150, 0, 1.22f, 1.20f) }
+                Steps = new[] { GS(ComboMotion.RisingUppercutLeap, 34, AscendingPikeAttackTicks, 0, 1.22f, LeapReachMult) }
             },
             new MeleeCombo
             {
                 Name = DragoonPlungeName, BaseWeight = 100, Preferred = ComboRangeBand.Any,
                 InitialFlashColor = Color.OrangeRed, CooldownAfterUse = 300, HeavyCommit = true, HyperArmor = true,
                 AirborneStartOnly = true, MoveBrake = 0f,
-                // No ease: LeapSlam never reads it (landing-timed 10t SmoothStep downswing).
-                Steps = new[] { LeapStep(36, 90, 1.30f, 1.28f, 1f, 1f, 200f, SwingEaseStyle.Smooth) }
+                // No ease: LeapSlam never reads it, and this one holds its spear along the dive instead of swinging it.
+                // The strike range covers any start distance, so the point is live from launch to landing.
+                Steps = new[] { LeapStep(36, 90, 1.30f, LeapReachMult, 1f, 1f, 2000f, SwingEaseStyle.Smooth) }
             },
         };
 
         // ── Melee VFX hooks ─────────────────────────────────────────────────────────
+        // The weighted cuts and the leaping slam draw the shared blade-tracking crescent in cursed red. Thrusts and the
+        // plunge have no sweep, and the windmill already has its ring.
+        protected override bool HasSwordArcVFX => ActiveMeleeComboName == ReapingArcName
+            || ActiveMeleeComboName == WyrmfallCleaveName
+            || ActiveMeleeComboName == DragoonLeapName;
+        protected override Color SwordArcVFXColor => new Color(235, 60, 70);
+
+        protected override void OnMeleeComboTelegraphTick(MeleeCombo combo, MeleeComboStep step, int elapsed, int total)
+        {
+            base.OnMeleeComboTelegraphTick(combo, step, elapsed, total);
+            _tellElapsed = elapsed;
+            _tellTotal = Math.Max(1, total);
+
+            if (combo.Name != SpinningWindmillName)
+            {
+                SpawnTipCharge(elapsed / (float)_tellTotal);
+            }
+        }
+
         // Spinning Windmill: a cursed-flame ring at the spin's 133px hit radius for every armed tick, so "don't be
         // inside the circle" is drawn (the dust is the telegraph). Runs on every peer; cosmetic only.
         protected override void OnMeleeComboAttackTick(MeleeCombo combo, MeleeComboStep step, int elapsed, int total)
         {
             base.OnMeleeComboAttackTick(combo, step, elapsed, total);
+
+            bool pointFirst = step.Motion == ComboMotion.JoustDash || combo.Name == DragoonPlungeName || combo.Name == AscendingPikeName;
+            if (pointFirst && elapsed == 0)
+            {
+                SpawnTipRelease();
+            }
+
+            bool stillLive = step.HitWindowEnd <= 0f || elapsed < step.HitWindowEnd * total;
+            if (stillLive && step.Motion != ComboMotion.Spin)
+            {
+                SpawnTipTrail();
+            }
 
             bool windmillSpin = combo.Name == SpinningWindmillName && step.Motion == ComboMotion.Spin;
             if (!windmillSpin || Main.dedServ)
@@ -720,9 +1355,9 @@ namespace tsorcRevamp.NPCs.Invaders
         // ── Primary ranged: arcane ball (also the aerial hover shot) ────────────────
         protected override RangedStyle RangedAnimStyle => RangedStyle.Throw;
         protected override float RangedRange => 560f;
-        // 200, not 150: at the ball's 10.5 px/t, distance/speed must clear ~20 ticks of reaction time
-        // (attack-timing-design §2) or a shot fired from point-blank is unreadable.
-        protected override float MinRangedRange => 200f;
+        // At the ball's 10.5 px/t a point-blank shot is unreadable. 260: the ball leaves from the spear tip, ~66px further out
+        // than the old chest muzzle, so the closest shot still flies for ~17 ticks.
+        protected override float MinRangedRange => 260f;
         protected override int RangedTelegraphTicks => 40;
         protected override int RangedCooldownAfterUse => 180;
         protected override int MaxRangedBurst => 1;
@@ -755,7 +1390,7 @@ namespace tsorcRevamp.NPCs.Invaders
         };
 
         // ── Secondary ranged: enemy Venom Staff (shotgun blasts + pattern bursts) ───
-        protected override RangedStyle SecondaryRangedAnimStyle => RangedStyle.Crossbow;
+        protected override RangedStyle SecondaryRangedAnimStyle => RangedStyle.Staff;
         protected override float SecondaryRangedRange => 640f;
         protected override float SecondaryRangedMinRange => 150f;
         protected override int SecondaryRangedTelegraphTicks => 36;
@@ -873,27 +1508,67 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override Color MeleeTelegraphFlashColor => new Color(255, 230, 180);
         protected override Color RangedTelegraphFlashColor => new Color(255, 90, 80); // cursed-fire arcane ball
         protected override Color MagicTelegraphFlashColor => new Color(255, 80, 60);
-        protected override Vector2 MeleeHandleNorm => new Vector2(0.18f, 0.78f);
-        protected override float MeleeWeaponRotationOffset => MathHelper.ToRadians(-8f);
 
-        // ── Spear draw: grip slides along the shaft so the spear extends/retracts like the player's ──
+        // ── Spear draw: the 110x110 holdout sprite, tip at its top-left corner, butt at its bottom-right ──
+        // The engine's angles assume a tip at the top-right, so the sprite is turned 90 degrees to match. The texture path
+        // comes from the class: the old literal path broke when the files moved, and the game silently drew the item icon
+        // (tip at the top-right already) turned 90 degrees off.
         protected override bool DrawWeaponAsSpear => true;
-        // Use the holdout-projectile sprite (full shaft + head) instead of the small item icon.
-        protected override string SpearDrawTexturePath => "tsorcRevamp/Content/Projectiles/Melee/Spears/PilgrimSpontoonProj";
-        // Measured directly from the PilgrimSpontoonProj.png pixels (110x110): the ornate head/tip
-        // sits at the top-left corner and the shaft runs straight to the bottom-right corner — a
-        // NW-SE diagonal, not the NE-SW diagonal the broadsword convention assumes.
-        protected override Vector2 SpearHeadNorm => new Vector2(0.03f, 0.03f); // tip, top-left
-        protected override Vector2 SpearBaseNorm => new Vector2(0.95f, 0.95f); // butt, bottom-right
-        // TickWeaponAnim's rotation targets assume the standard broadsword natural angle (-45°,
-        // handle lower-left / blade upper-right).  This sprite's natural angle is -135° (90° off in
-        // the other direction), so a +90° draw-only correction realigns it — after which every
-        // existing rotation target (thrust, telegraph, overhead/underhand arcs, ranged throw, etc.)
-        // reads correctly without further per-phase tuning.
+        protected override bool MirrorSpearRotationByFacing => true;
+        protected override string SpearDrawTexturePath => UsefulFunctions.RefactorableFilepath(typeof(PilgrimSpontoonProj));
+        protected override Vector2 SpearTextureSize => new Vector2(SpearSpriteSize);
+        protected override Vector2 SpearHeadNorm => new Vector2(0.03f, 0.03f);
+        protected override Vector2 SpearBaseNorm => new Vector2(0.95f, 0.95f);
         protected override float SpearDrawRotationOffset => MathHelper.PiOver2;
-        // ComboReachBase / MeleeEngageRange / SlowDownBeforeMelee are set in the swing-quality block above.
-        // Meteor staff is gripped low on the shaft during the cast (≈30% from the bottom).
-        protected override Vector2 MagicGripNorm => new Vector2(0.5f, 0.72f);
+        // The head is 24px across. The inherited 48 is a greatsword's and hit well clear of the shaft.
+        protected override float MeleeBladeWidth => 24f;
+
+        // ── Staffs and knives: held by a measured pixel, turned with the facing ──
+        // Meteor Storm 44x64: shaft runs (2,60) -> (29,31), orb centre (35,19). Held 30% up at (13,47), 36px from the orb.
+        // Venom Staff 42x40: shaft runs (1,38) -> (16,26), head centre (30,6). Held at (9,30), 32px from the head.
+        // Throwing knife 10x24, point up: held by the handle, and turned 45 degrees to match the diagonal weapons.
+        private const float MeteorStaffReach = 36f;
+        private const float VenomStaffReach = 32f;
+        protected override Vector2 MagicGripNorm => new Vector2(0.30f, 0.735f);
+        protected override bool MirrorMagicWeaponRotationByFacing => true;
+        protected override bool MirrorHeldRangedRotationByFacing => true;
+
+        protected override Vector2? GetHeldPropGripNorm(int itemType)
+        {
+            if (itemType == CursedKnivesWeaponItemType)
+            {
+                return new Vector2(0.5f, 0.80f);
+            }
+
+            if (itemType == SecondaryRangedWeaponItemType)
+            {
+                return new Vector2(0.21f, 0.75f);
+            }
+
+            return null;
+        }
+
+        protected override float GetHeldRangedRotationOffset(int itemType)
+        {
+            if (itemType == CursedKnivesWeaponItemType)
+            {
+                return MathHelper.PiOver4;
+            }
+
+            return 0f;
+        }
+
+        protected override float GetHeldRangedDrawScale(int itemType)
+        {
+            // The knife has left the hand for the whole follow-through.
+            bool knifeThrown = Phase == AttackPhase.KnivesThrow || Phase == AttackPhase.KnivesRecovery;
+            if (itemType == CursedKnivesWeaponItemType && knifeThrown)
+            {
+                return 0f;
+            }
+
+            return 1f;
+        }
 
         // 30, not the base default of 140 - matches Black Ninja's tuning. Used by the lava-escape blink and
         // by both directed teleports (Cursed Blink, Poison Cloud).
@@ -1006,6 +1681,7 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override void DoRangedAttack()
         {
             Player target = Main.player[NPC.target];
+            _castKickTicks = 5;
 
             if (IsSecondaryRangedActive)
             {
@@ -1045,8 +1721,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            Vector2 muzzle = NPC.Center + new Vector2(NPC.direction * 18f, -8f);
-            Vector2 aimAt = target.Center + target.velocity * 8f;
+            Vector2 aimAt = target.Center + target.velocity * CastLeadTicks;
+            Vector2 muzzle = CastMuzzle(PuppetSpearTipPosition, aimAt);
             Vector2 baseAim = (aimAt - muzzle).SafeNormalize(new Vector2(NPC.direction, 0f));
             // 5 balls across a 40 degree fan - tight enough to still threaten a standing target,
             // wide enough that a straight sidestep alone doesn't clear all five.
@@ -1093,8 +1769,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            Vector2 muzzle = NPC.Center + new Vector2(NPC.direction * 18f, -8f);
-            Vector2 aimAt = target.Center + target.velocity * 8f;
+            Vector2 aimAt = target.Center + target.velocity * CastLeadTicks;
+            Vector2 muzzle = CastMuzzle(PuppetSpearTipPosition, aimAt);
             Vector2 vel = (aimAt - muzzle).SafeNormalize(new Vector2(NPC.direction, 0f)).RotatedByRandom(MathHelper.ToRadians(5f)) * 10.5f;
 
             Projectile.NewProjectile(
@@ -1115,8 +1791,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            Vector2 muzzle = NPC.Center + new Vector2(NPC.direction * 18f, -6f);
-            Vector2 baseAim = (target.Center + target.velocity * 6f - muzzle).SafeNormalize(new Vector2(NPC.direction, 0f));
+            Vector2 aimAt = target.Center + target.velocity * CastLeadTicks;
+            Vector2 muzzle = CastMuzzle(PuppetWeaponTipPosition(VenomStaffReach), aimAt);
+            Vector2 baseAim = (aimAt - muzzle).SafeNormalize(new Vector2(NPC.direction, 0f));
             foreach (float angleDeg in VenomFangAnglesDeg)
             {
                 Vector2 vel = baseAim.RotatedBy(MathHelper.ToRadians(angleDeg)) * 10.5f;
@@ -1192,6 +1869,8 @@ namespace tsorcRevamp.NPCs.Invaders
         // Final tier (<= 25%): 4 blasts, 30 ticks apart, slightly wider spread still.
         protected override void DoMagicAttack()
         {
+            _castKickTicks = 7;
+
             // Twin Storm takes priority over the meteor kit whenever a chain is armed. _twinStormCastsLeft is synced,
             // so every peer takes this branch and hears the cast; only the server consumes a cast and spawns.
             // With MagicRecoveryTicks at 0 the next telegraph begins almost immediately.
@@ -1369,7 +2048,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
             Player target = Main.player[NPC.target];
-            Vector2 muzzle = NPC.Center + new Vector2(NPC.direction * 14f, -10f);
+            Vector2 muzzle = PuppetHandPosition;
             Vector2 baseAim = (target.Center - muzzle).SafeNormalize(new Vector2(NPC.direction, 0f));
             // 5 knives across a 60° total spread (was 3 across 45°).
             for (int i = -2; i <= 2; i++)
@@ -1383,30 +2062,34 @@ namespace tsorcRevamp.NPCs.Invaders
         }
 
         // ── Aerial: the generic pierce-through swoop ─────────────────────────────────
-        // Half the aerial melee picks (AirborneComboChancePercent) take this flight-controller dive, which leads the
-        // target and spears through; the other half are Dragoon Plunge. The old Aerial Slam variant is retired - its
-        // roll and impact flag only ever existed on the server. The dive sound now plays on every peer from the
-        // synced flight mode (PostAI), instead of in DoAerialDiveTelegraph, which only the server runs.
-        private bool _wasDiving; // last tick's Flight.IsDiving, per peer, for that edge
+        // Half the aerial melee picks (AirborneComboChancePercent) take the flight controller's dive, which leads the target
+        // and spears through; the other half are Dragoon Plunge. It opens with a 30t hovering wind-up (SwoopTell): he draws
+        // back, spear over the shoulder, then points it at the player and goes. Live for the whole dive, along the drawn spear.
+        private const int SwoopTellTicks = 30;
+        private const int SwoopAimTick = 12;
+        private bool _wasDiving;      // last tick's Flight.IsDiving, per peer, for the launch and end edges
+        private bool _swoopBladeLive; // server: the blade is armed for this dive, and MeleeDamage returns the swoop's
 
+        protected override bool TryStartAerialDiveTell()
+        {
+            if (Flight != null)
+            {
+                // Holds the hover a little further back and up than where it was: the body winds up with the arm.
+                Flight.HoverAnchor = NPC.Center + new Vector2(-NPC.direction * 28f, -20f);
+            }
+
+            StartSetPiece(DragonSetPiece.SwoopTell, SwoopTellTicks);
+            return true;
+        }
+
+        // The old 150x70 box stood level in front of him whatever way he flew. The drawn spear hits instead (PostAI).
         protected override void DoAerialDiveHit()
         {
-            if (Main.netMode == NetmodeID.MultiplayerClient)
-            {
-                return;
-            }
-            // Forward spear-thrust hitbox in the dive direction.
-            int boxW = 150, boxH = 70;
-            Vector2 center = NPC.Center + new Vector2(NPC.direction * 30f, 0f);
-            Projectile.NewProjectile(
-                NPC.GetSource_FromThis(), center, Vector2.Zero,
-                ModContent.ProjectileType<PuppetMeleeHitbox>(),
-                (int)(SpearDamage * 1.25f), 4f, Main.myPlayer, boxW, boxH);
         }
 
         // ── Custom set-pieces ──────────────────────────────────────────────────────
-        // Four bespoke sequences share the base Custom phase. _setPiece says which one is running; it is synced
-        // (SendExtraAI) because clients run DoCustomAttack/DoCustomTick/CustomWeaponRotation too, and each reads its
+        // Five bespoke sequences share the base Custom phase. _setPiece says which one is running; it is synced
+        // (SendExtraAI) because clients run DoCustomAttack/DoCustomTick/SetPieceRotation too, and each reads its
         // own stage lengths. Stage lengths are constants, so every peer computes the same timeline from PhaseTimer.
         // A queued teleport freezes the phase timer (TickPuppetTeleport returns early), so teleport ticks are not
         // part of any total below.
@@ -1417,6 +2100,7 @@ namespace tsorcRevamp.NPCs.Invaders
             CursedBlink,
             CinderWingbeat,
             DragonAscendant,
+            SwoopTell,
         }
 
         private DragonSetPiece _setPiece;
@@ -1455,6 +2139,10 @@ namespace tsorcRevamp.NPCs.Invaders
                 case DragonSetPiece.DragonAscendant:
                     DebugAttackLabel = "Dragon Ascendant";
                     break;
+                case DragonSetPiece.SwoopTell:
+                    DebugAttackLabel = "Swoop";
+                    DoAerialDiveTelegraph();
+                    break;
             }
         }
 
@@ -1463,9 +2151,11 @@ namespace tsorcRevamp.NPCs.Invaders
             switch (_setPiece)
             {
                 case DragonSetPiece.PoisonCloud:
+                    FaceTarget();
                     TickPoisonCloud(PoisonCloudTotalTicks - ticksRemaining);
                     break;
                 case DragonSetPiece.CursedBlink:
+                    FaceTarget();
                     // Last tick: open the window in which the next combo started is Pike Thrust.
                     if (ticksRemaining == 1 && Main.netMode != NetmodeID.MultiplayerClient)
                     {
@@ -1478,27 +2168,127 @@ namespace tsorcRevamp.NPCs.Invaders
                 case DragonSetPiece.DragonAscendant:
                     TickDragonAscendant(DragonAscendantTotalTicks - ticksRemaining);
                     break;
+                case DragonSetPiece.SwoopTell:
+                    SpawnTipCharge(1f - ticksRemaining / (float)SwoopTellTicks);
+
+                    // The dive aims where the player is when it starts, led by the same amount as before the wind-up existed.
+                    if (ticksRemaining == 1 && Main.netMode != NetmodeID.MultiplayerClient && Flight != null)
+                    {
+                        Player target = Main.player[NPC.target];
+                        Flight.HoverAnchor = null;
+                        Flight.RequestDive(target.Center + target.velocity * AerialDiveLeadTicks);
+                        NPC.netUpdate = true;
+                    }
+                    break;
             }
         }
 
-        protected override float? CustomWeaponRotation
+        // Both teleports land on the far side of the player, still facing the way he left, so he turns to them on arrival.
+        private void FaceTarget()
         {
-            get
+            int facing = 1;
+            if (Main.player[NPC.target].Center.X < NPC.Center.X)
             {
-                const float carryPose = -0.30f;
-                switch (ActiveSetPiece)
+                facing = -1;
+            }
+
+            NPC.direction = facing;
+            NPC.spriteDirection = facing;
+        }
+
+        // The flight controller owns movement through the swoop's wind-up; everything else plants its feet.
+        protected override bool SlowDownDuringCustom => ActiveSetPiece != DragonSetPiece.SwoopTell;
+
+        /// <summary>The spear through each set-piece, as a target angle and how fast it turns there (share of the gap per tick).
+        /// Elapsed ticks come from the synced phase timer, so every peer plays the same pose.</summary>
+        private float SetPieceRotation(Player target, out float turnRate)
+        {
+            turnRate = 0.12f;
+
+            switch (_setPiece)
+            {
+                case DragonSetPiece.PoisonCloud:
                 {
-                    case DragonSetPiece.PoisonCloud:
-                        return PoisonCloudArmRotation(PoisonCloudTotalTicks - PhaseTimer, carryPose);
-                    case DragonSetPiece.CursedBlink:
-                        return carryPose;
-                    case DragonSetPiece.CinderWingbeat:
-                        return 1.2f; // spear lowered and held out of the way while the wings do the work
-                    case DragonSetPiece.DragonAscendant:
-                        return 2.2f; // spear planted point-down at its feet
-                    default:
-                        return null;
+                    // Cocked behind the head, then thrown over the top. The swing starts 3t early, so the tip is passing up and
+                    // forward on the tick the flask leaves it.
+                    int releaseTick = PoisonCloudSettleTicks + PoisonCloudArmRaiseTicks;
+                    int elapsed = PoisonCloudTotalTicks - PhaseTimer;
+                    if (elapsed < PoisonCloudSettleTicks || elapsed > releaseTick + 10)
+                    {
+                        return CarryRotation;
+                    }
+
+                    turnRate = 0.22f;
+                    if (elapsed < releaseTick - 3)
+                    {
+                        return -1.55f;
+                    }
+
+                    return 0.95f;
                 }
+
+                case DragonSetPiece.CursedBlink:
+                    // Reappears already lowering the spear at the player: the thrust follows.
+                    turnRate = 0.20f;
+                    return AimRotation(target.Center) - ThrustCouchRaise;
+
+                case DragonSetPiece.CinderWingbeat:
+                {
+                    // Shouldered out of the way while the wings flare, then brought forward with the gust.
+                    int elapsed = CinderWingbeatTotalTicks - PhaseTimer;
+                    if (elapsed < CinderWingbeatTellTicks)
+                    {
+                        return -1.60f;
+                    }
+
+                    if (elapsed < CinderWingbeatTellTicks + 10)
+                    {
+                        turnRate = 0.32f;
+                        return 0.20f;
+                    }
+
+                    return CarryRotation;
+                }
+
+                case DragonSetPiece.DragonAscendant:
+                {
+                    // Butt planted, point to the sky while the flame gathers; lifted overhead; brought down on the player with the roar.
+                    int elapsed = DragonAscendantTotalTicks - PhaseTimer;
+                    if (elapsed < DragonAscendantGatherTicks - 12)
+                    {
+                        return UprightRotation;
+                    }
+
+                    if (elapsed < DragonAscendantGatherTicks)
+                    {
+                        turnRate = 0.20f;
+                        return -1.40f;
+                    }
+
+                    if (elapsed < DragonAscendantTotalTicks - 10)
+                    {
+                        turnRate = 0.35f;
+                        return AimRotation(target.Center);
+                    }
+
+                    return CarryRotation;
+                }
+
+                case DragonSetPiece.SwoopTell:
+                {
+                    int elapsed = SwoopTellTicks - PhaseTimer;
+                    if (elapsed < SwoopAimTick)
+                    {
+                        turnRate = 0.18f;
+                        return -1.20f;
+                    }
+
+                    turnRate = 0.19f;
+                    return AimRotation(target.Center);
+                }
+
+                default:
+                    return CarryRotation;
             }
         }
 
@@ -1596,29 +2386,6 @@ namespace tsorcRevamp.NPCs.Invaders
             }
         }
 
-        /// <summary>The arm through the cloud's three visible beats: carry through the settle, raised overhead
-        /// through the wind-up, thrown, then eased back down.</summary>
-        private static float PoisonCloudArmRotation(int elapsed, float carryPose)
-        {
-            const float raisedPose = -1.55f;
-
-            if (elapsed < PoisonCloudSettleTicks)
-            {
-                return carryPose;
-            }
-
-            int releaseTick = PoisonCloudSettleTicks + PoisonCloudArmRaiseTicks;
-            if (elapsed < releaseTick)
-            {
-                float raiseProgress = (elapsed - PoisonCloudSettleTicks) / (float)PoisonCloudArmRaiseTicks;
-                return MathHelper.Lerp(carryPose, raisedPose, MathHelper.SmoothStep(0f, 1f, raiseProgress));
-            }
-
-            int recoveryElapsed = elapsed - releaseTick;
-            float recoveryProgress = MathHelper.Clamp(recoveryElapsed / (float)PoisonCloudRecoveryTicks, 0f, 1f);
-            return MathHelper.Lerp(raisedPose, carryPose, MathHelper.SmoothStep(0f, 1f, recoveryProgress));
-        }
-
         /// <summary>Lobs the flask from the spear tip on a ballistic arc solved to land FlaskOvershoot past the
         /// player's feet. Discrete solve matching the flask's own integration (gravity added, then moved):
         /// y(T) = vy*T + g*T(T+1)/2.</summary>
@@ -1632,7 +2399,7 @@ namespace tsorcRevamp.NPCs.Invaders
             }
 
             Player target = Main.player[NPC.target];
-            Vector2 tip = GetSpearTipWorldPosition(92f);
+            Vector2 tip = PuppetSpearTipPosition;
             int throwDirection = target.Center.X >= tip.X ? 1 : -1;
             Vector2 landAt = new Vector2(target.Center.X + throwDirection * FlaskOvershoot, target.Bottom.Y - 8f);
 
@@ -1844,7 +2611,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            Vector2 staffTip = GetSpearTipWorldPosition(92f);
+            Vector2 staffTip = PuppetWeaponTipPosition(MeteorStaffReach);
             float burstStart = 1f - (TwinStormBurstLeadTicks / (float)TwinStormTelegraphTicks);
 
             if (progress < burstStart)
@@ -1900,12 +2667,92 @@ namespace tsorcRevamp.NPCs.Invaders
 
             // ── Every peer: cosmetic and sound edges from synced state ──
             // Pierce-through swoop: the dive sound on the tick the (synced) flight mode enters a dive.
-            bool nowDiving = Flight != null && Flight.IsDiving;
+            bool nowDiving = SwoopDiving;
             if (nowDiving && !_wasDiving && !Main.dedServ)
             {
                 SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.5f, PitchVariance = 0.12f }, NPC.Center);
+                SpawnTipRelease();
             }
-            _wasDiving = nowDiving;
+
+            if (nowDiving)
+            {
+                SpawnTipTrail();
+            }
+
+            Player aimTarget = Main.player[NPC.target];
+            bool strikeCommitted = Phase == AttackPhase.MeleeComboAttack;
+            if (NPC.HasValidTarget && !strikeCommitted)
+            {
+                // Thrust pitch: steep enough that the tip is at the target's height when the dash brings it there. The dash covers
+                // ~100px before full extension, so that much is taken off the gap (never under the 100px the tip leads by).
+                Vector2 toTarget = aimTarget.Center - PuppetHandPosition;
+                float gapAtContact = Math.Max(100f, Math.Abs(toTarget.X) - 100f);
+                float wantedPitch = (float)Math.Atan2(toTarget.Y, gapAtContact);
+                wantedPitch = MathHelper.Clamp(wantedPitch, -ThrustMaxPitch, ThrustMaxPitch);
+                _thrustPitch = MathHelper.Lerp(_thrustPitch, wantedPitch, 0.25f);
+            }
+
+            if (PlungeActive && Phase == AttackPhase.MeleeComboTelegraph)
+            {
+                _plungeRotation = _plungeRotation.AngleLerp(AimRotation(aimTarget.Center), 0.25f);
+            }
+            else if (PlungeActive && strikeCommitted && NPC.velocity.Length() > 4f)
+            {
+                _plungeRotation = _plungeRotation.AngleLerp(TravelRotation(), 0.30f); // along the dive; kept as it was on landing
+            }
+
+            bool windingUp = Phase == AttackPhase.MeleeComboTelegraph || Phase == AttackPhase.MeleeTelegraph;
+            float gapX = aimTarget.Center.X - NPC.Center.X;
+            bool closingOnTarget = NPC.velocity.X * gapX > 0f;
+            bool onGround = NPC.velocity.Y == 0f && (Flight == null || !Flight.IsAirborne);
+            if (windingUp && onGround && closingOnTarget && Math.Abs(gapX) <= ComboTelegraphAdvanceStopDistance)
+            {
+                NPC.velocity.X *= 0.75f;
+            }
+
+            // Ascending Pike's launch always carries at least 3.85px/t, which took him out from under a player straight above.
+            // He stops drifting once he is beneath them, so the cut rises through them.
+            bool risingCut = Phase == AttackPhase.MeleeComboAttack && ActiveMeleeComboName == AscendingPikeName;
+            if (risingCut && !closingOnTarget)
+            {
+                NPC.velocity.X = 0f;
+            }
+
+            // Between uses of a staff or the knives the spear comes back into the hand. Every peer, from the synced phase.
+            bool spearPhase = Phase == AttackPhase.Idle || Phase == AttackPhase.CasualStroll || Phase == AttackPhase.ClosingDistance
+                || Phase == AttackPhase.RangedRecovery || Phase == AttackPhase.MagicRecovery || Phase == AttackPhase.KnivesRecovery
+                || Phase == AttackPhase.BreathTelegraph || Phase == AttackPhase.Breathing || Phase == AttackPhase.BreathRecovery;
+            if (spearPhase && SpearInHand)
+            {
+                SetDisplayWeapon(MeleeWeaponItemType, swing: false);
+            }
+
+            // The swap itself burns: 22 embers, 12 plum sparks and 8 puffs of dark smoke at the hand.
+            bool swappedProp = SpearInHand != _spearWasInHand;
+            _spearWasInHand = SpearInHand;
+            if (swappedProp && !Main.dedServ)
+            {
+                Vector2 hand = PuppetHandPosition;
+                for (int i = 0; i < 22; i++)
+                {
+                    Dust ember = Dust.NewDustPerfect(hand + Main.rand.NextVector2Circular(8f, 16f), DustID.RedTorch,
+                        Main.rand.NextVector2Circular(2.2f, 2.2f), 45, default, Main.rand.NextFloat(1f, 1.4f));
+                    ember.noGravity = true;
+                }
+
+                for (int i = 0; i < 12; i++)
+                {
+                    PowerfulCurseBuildup.SpawnAccentDust(hand, 0, 0, Main.rand.NextVector2CircularEdge(4f, 4f), Main.rand.NextFloat(0.7f, 1f));
+                }
+
+                for (int i = 0; i < 8; i++)
+                {
+                    Dust haze = Dust.NewDustPerfect(hand, DustID.Smoke, Main.rand.NextVector2Circular(1.2f, 1.2f), 150, new Color(70, 26, 44), Main.rand.NextFloat(0.55f, 0.8f));
+                    haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                }
+            }
 
             // Phase two's ember aura: one rising red/plum mote every 4 ticks.
             if (_phaseTwoStarted && !Main.dedServ && Main.GameUpdateCount % 4 == 0)
@@ -1924,8 +2771,35 @@ namespace tsorcRevamp.NPCs.Invaders
 
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
+                _wasDiving = nowDiving;
                 PostAIRangedTelegraphVfx();
                 return;
+            }
+
+            // ── Server: the swoop's blade, armed on the dive's first tick and tested every tick until it ends ──
+            if (nowDiving && !_wasDiving)
+            {
+                _swoopBladeLive = true;
+                TryMeleeHit(ComboReachBase * 0.7f * LeapReachMult);
+            }
+
+            if (nowDiving && _swoopBladeLive)
+            {
+                TickBladeHit();
+            }
+            else if (_swoopBladeLive)
+            {
+                _swoopBladeLive = false;
+                StopMeleeHit();
+            }
+            _wasDiving = nowDiving;
+
+            // A wind-up that was staggered out of never reaches its launch tick, so its hover anchor is released here.
+            bool swoopWindingUp = ActiveSetPiece == DragonSetPiece.SwoopTell;
+            if (Flight != null && Flight.HoverAnchor.HasValue && !swoopWindingUp)
+            {
+                Flight.HoverAnchor = null;
+                NPC.netUpdate = true;
             }
 
             // ── Server: timers ──
@@ -2017,7 +2891,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            Vector2 spearTip = GetSpearTipWorldPosition(92f);
+            Vector2 spearTip = PuppetSpearTipPosition;
             float t = RangedTelegraphTicks > 0
                 ? 1f - (float)PhaseTimer / RangedTelegraphTicks // 0 at telegraph start, 1 at the shot
                 : 1f;
@@ -2033,7 +2907,6 @@ namespace tsorcRevamp.NPCs.Invaders
                     0, default,
                     Main.rand.NextFloat(1.2f, 2.0f));
                 spark.noGravity = true;
-                spark.fadeIn = 0.9f;
             }
 
             // Strong pulse burst in the final few ticks — the clearest "it's about to fire" cue.
@@ -2055,13 +2928,17 @@ namespace tsorcRevamp.NPCs.Invaders
         // non-host client always sees TwinStormQueued as false — no swirl, and the wrong (60t instead
         // of 90t) telegraph length predicted before the server's snapshot corrects it.
         // _phaseTwoStarted gates the ember aura and the unlocks clients predict; _setPiece picks which set-piece
-        // timeline DoCustomTick/CustomWeaponRotation/ForceWingsSpread follow on every peer.
+        // timeline DoCustomTick/SetPieceRotation/ForceWingsSpread follow on every peer.
+        // _thrustPitch and _plungeRotation are aims that lock when a strike commits: the server tests hits along them, so
+        // clients must draw the same ones.
         public override void SendExtraAI(BinaryWriter writer)
         {
             base.SendExtraAI(writer);
             writer.Write((byte)Math.Clamp(_twinStormCastsLeft, 0, byte.MaxValue));
             writer.Write(_phaseTwoStarted);
             writer.Write((byte)_setPiece);
+            writer.Write(_thrustPitch);
+            writer.Write(_plungeRotation);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -2070,6 +2947,8 @@ namespace tsorcRevamp.NPCs.Invaders
             _twinStormCastsLeft = reader.ReadByte();
             _phaseTwoStarted = reader.ReadBoolean();
             _setPiece = (DragonSetPiece)reader.ReadByte();
+            _thrustPitch = reader.ReadSingle();
+            _plungeRotation = reader.ReadSingle();
         }
 
         public override void ModifyNPCLoot(NPCLoot npcLoot)

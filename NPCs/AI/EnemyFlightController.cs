@@ -91,6 +91,27 @@ namespace tsorcRevamp.NPCs.AI
             return true;
         }
 
+        // Start an already airborne actor without the upward takeoff impulse. Scripted arrivals hand off
+        // at their final world point; the usual hover/dive/landing AI owns movement after that.
+        public void RequestHover(Vector2 worldTarget)
+        {
+            TargetWaypoint = worldTarget;
+            HoverAnchor = worldTarget;
+            StuckTicks = 0;
+            FlightTicksRemaining = Config.MaxFlightTicks;
+            EnterMode(FlightMode.Hover, Config.HoverDwellTicks);
+        }
+
+        // Keep wings alive while a cutscene owns position and bypasses Tick. The synced scene clock
+        // supplies one complete four-frame beat per period, without advancing movement or flight decisions.
+        public void AnimateScriptedWings(int sceneTicks, int periodTicks)
+        {
+            int period = Math.Max(1, periodTicks);
+            int cycleTick = Math.Max(0, sceneTicks) % period;
+            WingAnimPhase = cycleTick / (float)period;
+            WingsActiveThisTick = true;
+        }
+
         /// <summary>Switch to dive toward an explicit point (e.g. player.Center).</summary>
         public bool RequestDive(Vector2 worldTarget)
         {

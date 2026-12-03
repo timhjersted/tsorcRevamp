@@ -395,7 +395,7 @@ namespace tsorcRevamp.NPCs.Friendly
                 dialogue.Add(ChatUtil("PlanteraLorePart1"));
                 dialogue.Add(ChatUtil("PlanteraLorePart2"));
                 // Talk about Golem once you get clues about Golem temple
-                if (BossDefeated(ModContent.NPCType<TheMachine>()) || BossDefeated(NPCID.Plantera) || tsorcRevampWorld.EnteredPyramid)
+                if (BossDefeated(NPCID.Spazmatism) || BossDefeated(NPCID.Retinazer) || BossDefeated(NPCID.Plantera) || tsorcRevampWorld.EnteredPyramid)
                 {
                     dialogue.Add(ChatUtil("GolemLorePart1"));
                     dialogue.Add(ChatUtil("GolemLorePart2"));
@@ -626,6 +626,21 @@ namespace tsorcRevamp.NPCs.Friendly
                     chat.Add(ChatUtil("MachineTempleStraightForward", player.name));
                 }
             }
+            // The triad awaits. Their fight will be legendary.
+            else if (!(BossDefeated(NPCID.Spazmatism) || BossDefeated(NPCID.Retinazer)))
+            {
+                // If the player isn't near the Shrine of the Triad
+                if (!UsefulFunctions.PlayerInZone(player, 2850, 3350, 40, 335))
+                {
+                    // Tell them where it is
+                    chat.Add(ChatUtil("TriadLocationHint"));
+                }
+                else
+                {
+                    // Prepare for the fight
+                    chat.Add(ChatUtil("TriadCaution", player.name));
+                }
+            }
             // Time to go to the Jungle temple
             else if (!tsorcRevampWorld.EnteredPyramid)
             {
@@ -658,32 +673,16 @@ namespace tsorcRevamp.NPCs.Friendly
                     chat.Add(ChatUtil("GolemEnter", player.name));
                 }
             }
-            // The triad awaits. Their fight will be legendary.
-            else if (!(BossDefeated(NPCID.Spazmatism) || BossDefeated(NPCID.Retinazer)))
-            {
-                // If the player isn't near the Shrine of the Triad
-                if (!UsefulFunctions.PlayerInZone(player, 2850, 3350, 40, 335))
-                {
-                    // Tell them where it is
-                    chat.Add(ChatUtil("TriadLocationHint"));
-                }
-                else
-                {
-                    // Prepare for the fight
-                    chat.Add(ChatUtil("TriadCaution", player.name));
-                }
-
-                // If the empress of light hasn't been defeated
-                if (!BossDefeated(NPCID.HallowBoss))
-                {
-                    // Reccomend the player to fight the empress first for gear
-                    chat.Add(ChatUtil("TriadEmpressOfLight"));
-                }
-            }
             // This is it, time to fight the Mindflayer king
             else if (tsorcRevampWorld.HardModeNotSHM)
             {
                 chat.Add(ChatUtil("AttraidesLocation", player.name));
+
+                // The Empress's forcefield is down by now (it falls with the Golem temple boss), so recommend her for gear.
+                if (!BossDefeated(NPCID.HallowBoss))
+                {
+                    chat.Add(ChatUtil("AttraidiesEmpressOfLight"));
+                }
             }
             // There is already a place explaining where to go next in SHM, direct the player to the Shaman first.
             else if (!tsorcRevampWorld.TalkedToShaman)

@@ -301,6 +301,12 @@ namespace tsorcRevamp
             RegisterGroup(new[] { "WyvernMageShadow", "GhostDragonHead", "HellkiteDragonHead", "HellkiteDrake" }, "God-DevouringSerpent", "God-DevouringSerpent", MusicID.Boss2);
             RegisterGroup(new[] { "SeathTheScalelessHead", "PrimordialCrystal" }, "Boss9", "Boss9", MusicID.Boss2);
             Register("GrandOccultist", "Boss14", "Boss14", MusicID.Boss3);
+
+            // The Golem's track runs unbroken from the Golem through the cutscene and the Ornstein & Smough fight.
+            // BossMedium beats the temple's own music, which both music packs play at BossLow.
+            RegisterGroup(new[] { "Ornstein", "Smough" }, "Boss7", "Boss7", MusicID.Boss4);
+            Assignments[NPCID.Golem] = new TrackAssignment(Path("Boss7"), Path("Boss7"), MusicID.Boss4, SceneEffectPriority.BossMedium);
+
             Register("Gwyn", "Gwyn", "Gwyn", MusicID.Boss2);
             Register("PrimeGwyn", "Boss8", "Boss8", MusicID.Boss2);
             RegisterGroup(new[] { "DarkShogunMask", "DarkDragonMask", "Okiku", "BrokenOkiku", "OldDarkShogunMask", "OldDarkDragonMask", "OldOkiku", "OldBrokenOkiku" }, "Boss5", "Boss5", MusicID.Boss2, SceneEffectPriority.BossHigh);

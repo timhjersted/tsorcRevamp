@@ -43,7 +43,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Axes
 
         public override void SetDefaults()
         {
-            Item.damage = 320;
+            Item.damage = 300;
             Item.DamageType = DamageClass.Melee;
             Item.width = 112;
             Item.height = 104;

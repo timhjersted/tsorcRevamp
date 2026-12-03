@@ -17,7 +17,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
     /// <summary>
     /// Smough: slow great hammer. Overhead Execution, Wide and Back Sweep, Executioner's Bound, Spiked Charge and Rubble Heave,
     /// with Grinding Spin answering repeated roll-throughs. As Super Smough (Ornstein fell first) every hammer impact throws
-    /// floor lightning and he adds Thunder Execution, Storm Bound and Charged Sweep. His anti-air turns the next slam into a quake.
+    /// floor lightning and he adds Thunder Execution, Storm Bound, Charged Sweep and Rubble Eruption. Quake Slam is his anti-air:
+    /// a slam that weighs down everyone within 100 tiles. Super Smough also uses it on grounded players.
     /// </summary>
     [AutoloadBossHead]
     public class Smough : WardenPuppet
@@ -204,6 +205,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return 220f;
                 case WardenMove.GrindingSpin:
                     return ReactiveRange;
+                case WardenMove.QuakeSlam:
+                    return WardenLightning.QuakeRadius; // swung where he stands, never walked in
                 default:
                     return 0f;
             }
@@ -218,6 +221,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         {
             switch (move)
             {
+                case WardenMove.QuakeSlam:
+                    return Empowered ? ThunderExecutionName : ExecutionName;
                 case WardenMove.OverheadExecution:
                     return ExecutionName;
                 case WardenMove.ThunderExecution:
@@ -261,7 +266,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 SoundEngine.PlaySound(SoundID.Item71 with { Pitch = -0.4f }, NPC.Center);
             }
 
-            if (QuakeArmed)
+            if (CurrentMove == WardenMove.QuakeSlam)
             {
                 TickQuakeTell(elapsed);
             }
@@ -317,7 +322,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         private void OnSlamImpact(bool thunder)
         {
-            bool quake = QuakeArmed;
+            bool quake = CurrentMove == WardenMove.QuakeSlam;
             Vector2 headPoint = WeaponPoint(HammerReach);
 
             if (!Main.dedServ)
@@ -340,9 +345,10 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             if (quake)
             {
+                // The floor heaves out to QuakeWaveTiles each way: a harmless wave that shows the slam was not an ordinary one.
+                StartAntiAirCooldown();
                 WardenLightning.Spawn(NPC.GetSource_FromThis(), NPC.Bottom, Vector2.Zero, WardenBoltMode.QuakePulse, 0, NPC.Bottom.Y, NPC.Center.X);
-                QuakeArmed = false;
-                NPC.netUpdate = true;
+                WardenLightning.SpawnGroundWavePair(NPC.GetSource_FromThis(), headPoint.X, NPC.Bottom.Y - 8f, QuakeWaveSpeed, QuakeWaveTiles, 0, 0);
             }
 
             if (thunder)
@@ -430,13 +436,16 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         }
 
         // ── Quake Slam (anti-air) ────────────────────────────────────────────────
+        private const float QuakeWaveSpeed = 14f;
+        private const int QuakeWaveTiles = 50;
+
+        // A jump of 10 tiles is enough, 7 for Super Smough, and he answers again sooner: 7s, or 5s in phase two.
+        protected override float AntiAirRise => Empowered ? 7f * 16f : 10f * 16f;
+        protected override int AntiAirCooldownTicks => Empowered ? 300 : 420;
+
         protected override void StartAntiAir(List<int> highPlayers)
         {
-            QuakeArmed = true;
-            NPC.netUpdate = true;
-
-            WardenMove slam = Empowered ? WardenMove.ThunderExecution : WardenMove.OverheadExecution;
-            StartMove(slam);
+            StartMove(WardenMove.QuakeSlam);
         }
 
         private void TickQuakeTell(int elapsed)
@@ -463,13 +472,20 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 rising.noGravity = true;
             }
 
-            // The warning reaches the player where they are: rubble trickling down from above.
+            // The warning reaches everyone the slam will: rubble trickling down from above and shadow sinking onto them.
             Player local = Main.LocalPlayer;
-            bool localHigh = local.active && !local.dead && NPC.Bottom.Y - local.Bottom.Y >= AntiAirRisePixels;
-            if (localHigh && elapsed % 2 == 0)
+            bool localInReach = local.active && !local.dead && NPC.Distance(local.Center) <= WardenLightning.QuakeRadius;
+            if (localInReach)
             {
                 Vector2 rubblePoint = local.Center + new Vector2(Main.rand.NextFloat(-120f, 120f), -Main.rand.NextFloat(160f, 280f));
                 Dust.NewDustPerfect(rubblePoint, DustID.Stone, new Vector2(0f, Main.rand.NextFloat(3f, 6f)), 0, default, 1.1f);
+
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 shadePoint = local.Top + new Vector2(Main.rand.NextFloat(-22f, 22f), -Main.rand.NextFloat(20f, 60f));
+                    Dust shade = Dust.NewDustPerfect(shadePoint, DustID.Shadowflame, new Vector2(0f, Main.rand.NextFloat(2f, 3.5f)), 40, default, Main.rand.NextFloat(0.9f, 1.25f));
+                    shade.noGravity = true;
+                }
             }
         }
 
@@ -507,7 +523,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 WardenMove.ExecutionersBound,
                 WardenMove.StormBound, WardenMove.StormBound,
                 WardenMove.SpikedCharge,
-                WardenMove.RubbleHeave,
+                WardenMove.RubbleHeave, WardenMove.RubbleHeave, WardenMove.RubbleHeave,
+                WardenMove.RubbleEruption, WardenMove.RubbleEruption,
+                WardenMove.QuakeSlam, WardenMove.QuakeSlam,
             });
         }
 
@@ -530,6 +548,10 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     return grounded && clearLine && distance >= 300f && distance <= 900f;
                 case WardenMove.RubbleHeave:
                     return clearLine && distance >= 280f && distance <= 900f;
+                case WardenMove.RubbleEruption:
+                    return Empowered && distance <= EruptionMaxRange;
+                case WardenMove.QuakeSlam:
+                    return Empowered && AntiAirReady && distance <= WardenLightning.QuakeRadius;
                 default:
                     return false;
             }
@@ -579,6 +601,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const int BoundSwingTicks = 10;
         private const float BoundDiskRadius = 90f;
         private const int BoundDiskLiveTicks = 8;
+        private const float StormRingReach = 1200f;
 
         private const byte ChargeTell = 0;
         private const byte ChargeRun = 1;
@@ -599,6 +622,30 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private const int HeaveRecoveryTicks = 30;
         private const float RockGravity = 0.25f;
         private static readonly float[] HeaveOffsets = { -60f, 0f, 60f, 120f, 180f };
+
+        /*
+         * Rubble Eruption (phase two): three slams 90t apart, each throwing 8 charged rocks, 4 a side, in tall arcs.
+         *   Slams at t40, t130 and t220. After each the hammer stays down 24t, rises over 34t and waits overhead; the gold flash
+         *   comes 13t before the next one.
+         *   Rocks peak 20 to 32 tiles up (less under a ceiling) and come down about 100 to 130t later on their gold marks, so one
+         *   slam's rocks land around the next slam. Each slam rolls its own distances and heights on the server.
+         * Counter: step off the marks and jump the floor lightning. Recovery 55t after the last slam.
+         */
+        private const int EruptionSlams = 3;
+        private const int EruptionSlamSpacing = 90;
+        private const int EruptionHeldTicks = 24;
+        private const int EruptionRaiseTicks = 34;
+        private const int EruptionDropTicks = 9;
+        private const int EruptionFlashTicks = 13;
+        private const int EruptionRecoveryTicks = 55;
+        private const int EruptionRocksPerSide = 4;
+        private const float EruptionMaxRange = 1000f;
+        private const float EruptionImpactReach = 56f;
+        private const float EruptionFirstTiles = 7f;
+        private const float EruptionSpacingTiles = 8f;
+        private const float EruptionJitterTiles = 3f;
+        private const float EruptionMinApexTiles = 20f;
+        private const float EruptionMaxApexTiles = 32f;
 
         private float CarryRaised => -1.62f;
         private float SlamImpactRotation => 2.0f;
@@ -622,6 +669,8 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                         return MoveStage != ChargeRecover;
                     case WardenMove.RubbleHeave:
                         return MoveStage == 0 && MoveTicks >= HeaveCommitTick;
+                    case WardenMove.RubbleEruption:
+                        return MoveStage == 0 && EruptionTicksToSlam <= EruptionFlashTicks;
                     default:
                         return false;
                 }
@@ -641,6 +690,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     break;
                 case WardenMove.RubbleHeave:
                     TickHeave(target, server);
+                    break;
+                case WardenMove.RubbleEruption:
+                    TickEruption(target, server);
                     break;
                 default:
                     if (server)
@@ -773,7 +825,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (storm)
             {
                 float encodedStartAndSpeed = BoundDiskRadius * 100f + 9f;
-                WardenLightning.Spawn(source, NPC.Center, Vector2.Zero, WardenBoltMode.Annulus, RingExpert, 400f, encodedStartAndSpeed);
+                WardenLightning.Spawn(source, NPC.Center, Vector2.Zero, WardenBoltMode.Annulus, RingExpert, StormRingReach, encodedStartAndSpeed);
             }
 
             SetStage(BoundRecover);
@@ -1011,6 +1063,166 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             WardenBoltMode mode = Empowered ? WardenBoltMode.ChargedRock : WardenBoltMode.Rock;
             WardenLightning.Spawn(NPC.GetSource_FromThis(), start, new Vector2(velocityX, velocityY), mode, RockExpert, markX, markY);
+        }
+
+        // Ticks until the next slam, counting down to 0 on the slam itself. Past the last slam it runs negative.
+        private int EruptionTicksToSlam
+        {
+            get
+            {
+                int slamIndex = Math.Clamp((MoveTicks - HeaveTellTicks + EruptionSlamSpacing - 1) / EruptionSlamSpacing, 0, EruptionSlams - 1);
+                return HeaveTellTicks + slamIndex * EruptionSlamSpacing - MoveTicks;
+            }
+        }
+
+        private void TickEruption(Player target, bool server)
+        {
+            NPC.velocity.X *= 0.75f;
+
+            if (MoveStage == 1)
+            {
+                CustomRotation = CustomRotation.AngleLerp(-0.3f, 0.06f);
+                if (server && MoveTicks >= EruptionRecoveryTicks)
+                {
+                    EndMove();
+                }
+
+                return;
+            }
+
+            int ticksToSlam = EruptionTicksToSlam;
+            int ticksSinceSlam = EruptionSlamSpacing - ticksToSlam;
+            if (ticksToSlam < 0)
+            {
+                ticksSinceSlam = -ticksToSlam;
+            }
+
+            bool firstSlam = MoveTicks <= HeaveTellTicks;
+            bool hammerHeld = !firstSlam && ticksSinceSlam <= EruptionHeldTicks;
+
+            // Plain Lerp between raw angles: an angle lerp from 2.0 to -1.62 would take the short way, down through the floor.
+            if (ticksToSlam <= EruptionDropTicks)
+            {
+                float drop = MathHelper.Clamp(1f - ticksToSlam / (float)EruptionDropTicks, 0f, 1f);
+                CustomRotation = MathHelper.Lerp(CarryRaised, SlamImpactRotation, drop * drop);
+            }
+            else if (firstSlam)
+            {
+                CustomRotation = MathHelper.Lerp(CustomRotation, CarryRaised, 0.15f);
+            }
+            else if (hammerHeld)
+            {
+                CustomRotation = SlamImpactRotation;
+            }
+            else
+            {
+                float raise = MathHelper.Clamp((ticksSinceSlam - EruptionHeldTicks) / (float)EruptionRaiseTicks, 0f, 1f);
+                CustomRotation = MathHelper.Lerp(SlamImpactRotation, CarryRaised, raise * raise * (3f - 2f * raise));
+            }
+
+            if (!hammerHeld && ticksToSlam > EruptionDropTicks)
+            {
+                FaceX(target.Center.X);
+                SpawnHeadGlow(DustID.GoldFlame);
+                SpawnHeadGlow(DustID.Electric);
+            }
+
+            bool raiseStarts = MoveTicks == 1 || (!firstSlam && ticksSinceSlam == EruptionHeldTicks + 1);
+            if (raiseStarts && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.7f, Pitch = -0.6f }, NPC.Center);
+            }
+
+            if (ticksToSlam == EruptionFlashTicks && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.6f, Pitch = 0.1f }, NPC.Center);
+                Vector2 head = WeaponPoint(HammerReach);
+                for (int i = 0; i < 18; i++)
+                {
+                    Dust flash = Dust.NewDustPerfect(head, DustID.GoldFlame, Main.rand.NextVector2CircularEdge(4f, 4f), 0, default, 1.3f);
+                    flash.noGravity = true;
+                }
+            }
+
+            // The falling hammer itself hits anyone under it, from the start of the drop until a few ticks after it lands.
+            if (server && ticksToSlam == EruptionDropTicks)
+            {
+                ArmBlade(HammerReach, SuperLightExpert);
+            }
+
+            bool dropping = ticksToSlam >= 0 && ticksToSlam < EruptionDropTicks;
+            bool hammerLive = dropping || (!firstSlam && ticksSinceSlam <= 4);
+            if (hammerLive)
+            {
+                MarkLive();
+                TickBladeHit();
+            }
+
+            if (ticksToSlam == 0)
+            {
+                OnHeaveSlam();
+
+                // The drawn hammer is still a tick behind its landing pose here, so the burst uses the floor it lands on instead.
+                Vector2 impact = new Vector2(NPC.Center.X + NPC.direction * EruptionImpactReach, NPC.Bottom.Y - 14f);
+                SpawnSlamDust(impact);
+                if (server)
+                {
+                    EruptRocks(target, impact);
+                }
+            }
+
+            if (server && !firstSlam && ticksSinceSlam == 5)
+            {
+                StopMeleeHit();
+            }
+
+            // EruptionTicksToSlam goes negative only once the last slam is past.
+            if (server && ticksToSlam <= -EruptionHeldTicks)
+            {
+                StopMeleeHit();
+                SetStage(1);
+            }
+        }
+
+        // Server: 4 rocks a side. Each side's marks are evenly spaced slots moved by up to EruptionJitterTiles, each rock with its
+        // own arc height, so no two slams match. The rolls travel in the projectiles' velocity and ai, so every client agrees.
+        // On the player's side the slot nearest them is put on them, so standing still is never safe.
+        private void EruptRocks(Player target, Vector2 start)
+        {
+            float playerTiles = (target.Center.X - NPC.Center.X) / 16f;
+            int playerSlot = (int)Math.Round((Math.Abs(playerTiles) - EruptionFirstTiles) / EruptionSpacingTiles);
+            playerSlot = Math.Clamp(playerSlot, 0, EruptionRocksPerSide - 1);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int slot = 0; slot < EruptionRocksPerSide; slot++)
+                {
+                    float slotTiles = EruptionFirstTiles + slot * EruptionSpacingTiles + Main.rand.NextFloat(-EruptionJitterTiles, EruptionJitterTiles);
+                    float markX = NPC.Center.X + side * slotTiles * 16f;
+                    bool aimedAtPlayer = side == Math.Sign(playerTiles) && slot == playerSlot;
+                    if (aimedAtPlayer)
+                    {
+                        markX = target.Center.X;
+                    }
+
+                    LobHighRock(start, markX, Main.rand.NextFloat(EruptionMinApexTiles, EruptionMaxApexTiles) * 16f);
+                }
+            }
+        }
+
+        // Solves the lob from its height: rise time from the apex, fall time from the apex to the mark, and the sideways speed that
+        // covers the gap in that time. The apex stays under the ceiling over both ends.
+        private void LobHighRock(Vector2 start, float markX, float apexLift)
+        {
+            float markY = FloorUnder(markX, NPC.Bottom.Y);
+            float ceilingY = Math.Max(FindCeilingCap(start), FindCeilingCap(new Vector2(markX, markY - 32f)));
+            float apexY = Math.Min(start.Y - 64f, Math.Max(start.Y - apexLift, ceilingY));
+
+            float riseTicks = (float)Math.Sqrt(2f * (start.Y - apexY) / RockGravity);
+            float fallTicks = (float)Math.Sqrt(2f * Math.Max(16f, markY - apexY) / RockGravity);
+            Vector2 launch = new Vector2((markX - start.X) / (riseTicks + fallTicks), -RockGravity * riseTicks);
+
+            WardenLightning.Spawn(NPC.GetSource_FromThis(), start, launch, WardenBoltMode.ChargedRock, RockExpert, markX, markY);
         }
 
         // ── Presentation ─────────────────────────────────────────────────────────

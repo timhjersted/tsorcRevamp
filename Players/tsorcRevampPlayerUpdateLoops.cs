@@ -159,6 +159,9 @@ namespace tsorcRevamp
         public bool GhostStepEquipped = false;
         public bool CloakingSerpentScaleEquipped = false;
         public int serpentCloakCooldownTicks = 0;
+        // Top-left position where the cloaking roll began. Enemies chase this spot while the cloak buff is up
+        // (SerpentCloakDecoySystem). Set by the owner, sent to everyone else in the dodge roll packet.
+        public Vector2 serpentCloakDecoyPosition = Vector2.Zero;
         public int serpentsTailLashCracks = 0;
         public int serpentsCoilShots = 0;
         public int serpentsFangDashTicks = 0;

@@ -17,9 +17,9 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 {
     public enum WardenBoltMode
     {
-        Bolt,          // ai1 = lifetime ticks
+        Bolt,          // ai1 = lifetime ticks, ai2 = 1 for a star's bolt, which may start inside a wall and fly out of it
         Crawler,       // velocity.X = signed speed, ai1 = reach tiles, ai2 = armed-after ticks
-        SkyStrike,     // bottom-centre on the floor; ai1 = mark ticks, ai2 = column width in tiles
+        SkyStrike,     // bottom-centre on the floor; ai1 = mark ticks, ai2 = column height in tiles * 10 + width in tiles
         Annulus,       // ai1 = max radius, ai2 = start radius * 100 + speed
         Crescent,      // ai1 = range px
         Rock,          // gravity lob; ai1 / ai2 = landing mark x / y
@@ -31,7 +31,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         Constellation, // Center = sky anchor; ai1 = player, ai2 = star count * 1000 + boss whoAmI
         QuakePulse,    // ai1 = boss feet y, ai2 = boss x
         GolemShatter,  // ai1 = dash direction
-        Burst,         // ai1 = 1 gold column, 0 gold ring; ai2 = shake strength
+        Burst,         // ai1 = 2 great burst, 1 gold column, 0 gold ring; ai2 = shake strength
     }
 
     /// <summary>
@@ -44,10 +44,15 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
+        public const float GreatBurst = 2f;
         public const int LanceColumnExpertDamage = 170;
         public const int LanceCrawlerExpertDamage = 130;
         public const int ChargedRockPuffExpertDamage = 130;
-        public const float HighPlayerRise = 25f * 16f;
+
+        // Quake Slam: everyone within this of Smough's feet gets Weight of Shadow, and Crippled too if they are off the ground.
+        public const float QuakeRadius = 100f * 16f;
+        private const int QuakeShadowTicks = 6 * 60;
+        private const float QuakeCrippleRise = 4f * 16f;
 
         private const int BoltFadeTicks = 12;
         private const int CrescentFadeTicks = 15;
@@ -143,11 +148,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         }
 
         /// <summary>Server only: a ground mark that strikes after markTicks, skipped over a pit.</summary>
-        public static void SpawnSkyStrike(IEntitySource source, float worldX, float aroundY, int markTicks, int widthTiles, int expertDamage)
+        public static void SpawnSkyStrike(IEntitySource source, float worldX, float aroundY, int markTicks, int widthTiles, int expertDamage, int heightTiles = 12)
         {
             if (PuppetGroundDustWave.TryFindGroundY(worldX, aroundY, out float groundY))
             {
-                Spawn(source, new Vector2(worldX, groundY), Vector2.Zero, WardenBoltMode.SkyStrike, expertDamage, markTicks, widthTiles);
+                Spawn(source, new Vector2(worldX, groundY), Vector2.Zero, WardenBoltMode.SkyStrike, expertDamage, markTicks, heightTiles * 10f + widthTiles);
             }
         }
 
@@ -241,8 +246,26 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             Lighting.AddLight(Projectile.Center, 0.6f, 0.55f, 0.3f);
             SpawnTrailDust(DustID.Electric, 2f, 0.8f);
 
+            // A star's bolt that starts inside a wall ignores tiles until it first reaches open space. StuckFlag holds that state
+            // on each machine, which all see the same spawn point and path.
+            bool insideTile = HitsTileHere();
+            if (Age == 1f && Projectile.ai[2] == 1f && insideTile)
+            {
+                StuckFlag = 1f;
+            }
+
+            if (StuckFlag == 1f)
+            {
+                if (!insideTile)
+                {
+                    StuckFlag = 0f;
+                }
+
+                insideTile = false;
+            }
+
             float life = Projectile.ai[1];
-            if (HitsTileHere() || Age >= life + BoltFadeTicks)
+            if (insideTile || Age >= life + BoltFadeTicks)
             {
                 Projectile.Kill();
             }
@@ -414,23 +437,13 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return true;
         }
 
-        private int StrikeHeightTiles
-        {
-            get
-            {
-                if (Projectile.ai[2] >= 3f)
-                {
-                    return 14;
-                }
-
-                return 12;
-            }
-        }
+        private int StrikeHeightTiles => (int)Projectile.ai[2] / 10;
+        private int StrikeWidthTiles => (int)Projectile.ai[2] % 10;
 
         private void TickSkyStrike()
         {
             int markTicks = (int)Projectile.ai[1];
-            float halfWidth = Projectile.ai[2] * 8f;
+            float halfWidth = StrikeWidthTiles * 8f;
 
             if (!Main.dedServ && Age < markTicks && (int)Age % 3 == 0)
             {
@@ -442,7 +455,16 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (Age == markTicks && !Main.dedServ)
             {
                 SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.45f, Pitch = 0.2f, MaxInstances = 4 }, Projectile.Center);
-                for (int i = 0; i < 22; i++)
+
+                // 22 sparks per 12 tiles of column. A Storm Pillar drops about twenty tall columns at once, so only those this
+                // player could see spend dust.
+                int sparkCount = 0;
+                if (Math.Abs(Projectile.Center.X - Main.LocalPlayer.Center.X) <= 1900f)
+                {
+                    sparkCount = 22 * StrikeHeightTiles / 12;
+                }
+
+                for (int i = 0; i < sparkCount; i++)
                 {
                     Vector2 point = Projectile.Center + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(StrikeHeightTiles * 16f));
                     Dust bolt = Dust.NewDustPerfect(point, DustID.Electric, Main.rand.NextVector2Circular(2f, 2f), 40, default, 1.1f);
@@ -472,11 +494,22 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             float radius = AnnulusRadius;
             if (!Main.dedServ)
             {
-                for (int i = 0; i < 6; i++)
+                // The rim grows up to 1,800px out, so its dust grows with it: one mote per 70px of radius, at least 6.
+                int rimCount = Math.Max(6, (int)(radius / 70f));
+                for (int i = 0; i < rimCount; i++)
                 {
                     Vector2 rimPoint = Projectile.Center + Main.rand.NextVector2CircularEdge(radius, radius);
-                    Dust rim = Dust.NewDustPerfect(rimPoint, DustID.Electric, Vector2.Zero, 60, default, 1f);
+                    Dust rim = Dust.NewDustPerfect(rimPoint, DustID.Electric, Vector2.Zero, 40, default, 1.1f);
                     rim.noGravity = true;
+                }
+
+                // Where it crosses the floor is where players meet it: three sparks a tick up each side's first five tiles.
+                for (int i = 0; i < 6; i++)
+                {
+                    int side = i % 2 == 0 ? -1 : 1;
+                    Vector2 crossing = Projectile.Center + new Vector2(side * radius + Main.rand.NextFloat(-10f, 10f), -Main.rand.NextFloat(80f));
+                    Dust spark = Dust.NewDustPerfect(crossing, DustID.GoldFlame, new Vector2(side * 2f, -1f), 25, default, Main.rand.NextFloat(1f, 1.35f));
+                    spark.noGravity = true;
                 }
             }
 
@@ -505,10 +538,10 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             SpawnTrailDust(DustID.Lihzahrd, 1f, 1.1f);
             SpawnTrailDust(DustID.Stone, 1f, 1f);
 
-            if (!Main.dedServ && (int)Age % 4 == 0)
+            if (!Main.dedServ && (int)Age % 2 == 0)
             {
                 Vector2 markPoint = new Vector2(Projectile.ai[1] + Main.rand.NextFloat(-22f, 22f), Projectile.ai[2] - 2f);
-                Dust mark = Dust.NewDustPerfect(markPoint, DustID.GoldFlame, new Vector2(0f, -0.8f), 80, default, 0.9f);
+                Dust mark = Dust.NewDustPerfect(markPoint, DustID.GoldFlame, new Vector2(0f, -1f), 40, default, 1.1f);
                 mark.noGravity = true;
             }
 
@@ -556,7 +589,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (Age >= LanceFuseTicks)
             {
                 IEntitySource source = Projectile.GetSource_FromThis();
-                SpawnSkyStrike(source, Projectile.Center.X, Projectile.Center.Y, 0, 3, LanceColumnExpertDamage);
+                SpawnSkyStrike(source, Projectile.Center.X, Projectile.Center.Y, 1, 3, LanceColumnExpertDamage, 14);
                 SpawnCrawlerPair(source, Projectile.Center.X, Projectile.Center.Y, 9f, 18, 10, LanceCrawlerExpertDamage);
                 Projectile.Kill();
             }
@@ -578,21 +611,33 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 UsefulFunctions.ScreenShake(quakeCenter, 16f, 40, distanceFalloff: 3000f);
                 SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 1f, Pitch = -0.5f }, quakeCenter);
 
-                // Player-local: every client cripples only its own player, flat 8s in every mode. The fall still hurts.
+                // Player-local: every client weighs down only its own player, for the same time in every mode. The fall still hurts.
                 Player local = Main.LocalPlayer;
-                float rise = Projectile.ai[1] - local.Bottom.Y;
-                bool nearby = Math.Abs(local.Center.X - Projectile.ai[2]) <= 100f * 16f;
-                if (local.active && !local.dead && nearby && rise >= HighPlayerRise)
+                if (local.active && !local.dead && local.Distance(quakeCenter) <= QuakeRadius)
                 {
-                    local.AddBuff(ModContent.BuffType<Crippled>(), QuakeCrippleTicks, false);
-                    for (int i = 0; i < 30; i++)
+                    local.AddBuff(ModContent.BuffType<WeightOfShadow>(), QuakeShadowTicks, false);
+
+                    float rise = Projectile.ai[1] - local.Bottom.Y;
+                    if (rise >= QuakeCrippleRise)
+                    {
+                        local.AddBuff(ModContent.BuffType<Crippled>(), QuakeCrippleTicks, false);
+                    }
+
+                    for (int i = 0; i < 26; i++)
+                    {
+                        Dust shade = Dust.NewDustPerfect(local.Center + Main.rand.NextVector2Circular(22f, 30f), DustID.Shadowflame, new Vector2(Main.rand.NextFloat(-1f, 1f), Main.rand.NextFloat(1.5f, 5f)), 30, default, Main.rand.NextFloat(1f, 1.5f));
+                        shade.noGravity = true;
+                    }
+
+                    for (int i = 0; i < 16; i++)
                     {
                         Dust.NewDustPerfect(local.Center + Main.rand.NextVector2Circular(18f, 24f), DustID.Stone, Main.rand.NextVector2Circular(3f, 3f), 0, default, 1.2f);
                     }
                 }
             }
 
-            if (Age >= 2f)
+            // Lives a few ticks so a client that receives the spawn late still runs its first one before the kill arrives.
+            if (Age >= 10f)
             {
                 Projectile.Kill();
             }
@@ -650,7 +695,12 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         {
             if (Age == 1f && !Main.dedServ)
             {
-                bool column = Projectile.ai[1] > 0f;
+                if (Projectile.ai[1] == GreatBurst)
+                {
+                    SpawnGreatBurst();
+                }
+
+                bool column = Projectile.ai[1] == 1f;
                 for (int i = 0; i < 70; i++)
                 {
                     int dustType = DustID.GoldFlame;
@@ -678,9 +728,45 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 }
             }
 
-            if (Age >= 2f)
+            // Like the quake, it outlives its one working tick so a late client still plays it.
+            if (Age >= 10f)
             {
                 Projectile.Kill();
+            }
+        }
+
+        // On top of the ordinary 70 motes: 130 gold thrown out to about 130px, 60 fast white and electric sparks ahead of them, and 26
+        // slow gold-grey billows that hang after both.
+        private void SpawnGreatBurst()
+        {
+            SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.9f, Pitch = -0.2f }, Projectile.Center);
+            SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.9f, Pitch = -0.3f }, Projectile.Center);
+
+            for (int i = 0; i < 130; i++)
+            {
+                Vector2 goldVelocity = Main.rand.NextVector2Unit() * Main.rand.NextFloat(2f, 13f);
+                Dust gold = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(20f, 30f), DustID.GoldFlame, goldVelocity, 15, default, Main.rand.NextFloat(1.1f, 1.6f));
+                gold.noGravity = true;
+            }
+
+            for (int i = 0; i < 60; i++)
+            {
+                int sparkType = DustID.AncientLight;
+                if (i % 2 == 0)
+                {
+                    sparkType = DustID.Electric;
+                }
+
+                Dust spark = Dust.NewDustPerfect(Projectile.Center, sparkType, Main.rand.NextVector2Unit() * Main.rand.NextFloat(11f, 20f), 0, default, Main.rand.NextFloat(0.6f, 1f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 26; i++)
+            {
+                Vector2 hazeVelocity = Main.rand.NextVector2Circular(3f, 2.2f);
+                Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(36f, 36f), DustID.Smoke, hazeVelocity, 110, new Color(190, 150, 80), Main.rand.NextFloat(0.6f, 0.85f));
+                haze.fadeIn = Main.rand.NextFloat(1.4f, 1.75f);
+                haze.noGravity = true;
             }
         }
 
@@ -716,17 +802,6 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             return ConstellationLinesEnd + ConstellationWaveGap * wave;
         }
 
-        private bool ConstellationTargetStillHigh(Player target)
-        {
-            NPC boss = Main.npc[BossIndex];
-            if (!boss.active || !target.active || target.dead)
-            {
-                return false;
-            }
-
-            return boss.Bottom.Y - target.Bottom.Y >= HighPlayerRise;
-        }
-
         private void TickConstellation()
         {
             int starCount = StarCount;
@@ -744,6 +819,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     Dust gather = Dust.NewDustPerfect(from, DustID.GoldFlame, (star - from) * 0.12f, 80, default, 0.8f);
                     gather.noGravity = true;
                 }
+            }
+
+            if (!Main.dedServ)
+            {
+                KindleStars();
             }
 
             for (int wave = 0; wave < waveCount; wave++)
@@ -766,18 +846,52 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             }
         }
 
-        // Escape rule: a target no longer high at this wave's lock tick makes the wave fizzle into a puff.
+        // A hot gold core on every star that has not fired: one mote a tick within 4px of its centre, two while its wave is
+        // aiming, and a white glint every other tick. That is about 30 motes a tick for 20 stars, each living around 25 ticks.
+        private void KindleStars()
+        {
+            for (int i = 0; i < StarCount; i++)
+            {
+                int wave = i % WaveCount;
+                int lockTick = WaveLockTick(wave);
+                if (Age >= lockTick + ConstellationFireDelay)
+                {
+                    continue;
+                }
+
+                Vector2 star = StarPosition(i);
+                int moteCount = 1;
+                if (Age >= lockTick)
+                {
+                    moteCount = 2;
+                }
+
+                for (int mote = 0; mote < moteCount; mote++)
+                {
+                    Dust ember = Dust.NewDustPerfect(star + Main.rand.NextVector2Circular(4f, 4f), DustID.GoldFlame, Main.rand.NextVector2Circular(0.3f, 0.3f), 20, default, Main.rand.NextFloat(0.95f, 1.3f));
+                    ember.noGravity = true;
+                }
+
+                if (((int)Age + i) % 2 == 0)
+                {
+                    Dust glint = Dust.NewDustPerfect(star + Main.rand.NextVector2Circular(2f, 2f), DustID.AncientLight, Main.rand.NextVector2Circular(0.5f, 0.5f), 0, default, Main.rand.NextFloat(0.5f, 0.75f));
+                    glint.noGravity = true;
+                }
+            }
+        }
+
+        // Once cast it runs to the end wherever the target goes. Only a dead target or a departed boss makes a wave fizzle.
         private void LockWave(int wave, Player target)
         {
-            bool stillHigh = ConstellationTargetStillHigh(target);
-            waveFizzled[wave] = !stillHigh;
+            bool huntContinues = Main.npc[BossIndex].active && target.active && !target.dead;
+            waveFizzled[wave] = !huntContinues;
 
             for (int i = wave; i < StarCount; i += WaveCount)
             {
                 Vector2 star = StarPosition(i);
                 lockedStarAims[i] = (target.Center - star).SafeNormalize(Vector2.UnitY);
 
-                if (!stillHigh && !Main.dedServ)
+                if (!huntContinues && !Main.dedServ)
                 {
                     for (int puff = 0; puff < 8; puff++)
                     {
@@ -793,6 +907,17 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             if (!Main.dedServ)
             {
                 SoundEngine.PlaySound(SoundID.Item122 with { Volume = 0.45f, Pitch = 0.3f, MaxInstances = 4 }, Projectile.Center);
+
+                // Each star's core bursts along its bolt as it leaves.
+                for (int i = wave; i < StarCount; i += WaveCount)
+                {
+                    for (int mote = 0; mote < 12; mote++)
+                    {
+                        Vector2 burstVelocity = lockedStarAims[i] * Main.rand.NextFloat(0.5f, 4f) + Main.rand.NextVector2Circular(1.4f, 1.4f);
+                        Dust burst = Dust.NewDustPerfect(StarPosition(i), DustID.GoldFlame, burstVelocity, 20, default, Main.rand.NextFloat(0.9f, 1.35f));
+                        burst.noGravity = true;
+                    }
+                }
             }
 
             if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -803,7 +928,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             for (int i = wave; i < StarCount; i += WaveCount)
             {
                 Projectile.NewProjectile(Projectile.GetSource_FromThis(), StarPosition(i), lockedStarAims[i] * StarBoltSpeed, Type,
-                    Projectile.damage, 3f, Main.myPlayer, (float)WardenBoltMode.Bolt, StarBoltLife);
+                    Projectile.damage, 3f, Main.myPlayer, (float)WardenBoltMode.Bolt, StarBoltLife, 1f);
             }
         }
 
@@ -849,7 +974,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
                 case WardenBoltMode.SkyStrike:
                 {
-                    int width = (int)(Projectile.ai[2] * 16f);
+                    int width = StrikeWidthTiles * 16;
                     int height = StrikeHeightTiles * 16;
                     Rectangle column = new Rectangle((int)Projectile.Center.X - width / 2, (int)Projectile.Center.Y - height, width, height);
                     return column.Intersects(targetHitbox);
@@ -934,12 +1059,52 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                     SoundEngine.PlaySound(SoundID.Item89 with { Volume = 0.55f, MaxInstances = 4 }, Projectile.Center);
                     BreakRock();
                     break;
+                case WardenBoltMode.Annulus:
+                    BurstRing();
+                    break;
             }
 
             for (int i = 0; i < dustCount; i++)
             {
                 Dust burst = Dust.NewDustPerfect(Projectile.Center, dustType, Main.rand.NextVector2Circular(5f, 5f), 40, default, 1.15f);
                 burst.noGravity = dustType == DustID.Electric;
+            }
+        }
+
+        // The ring breaks up where it stands: every 10px of rim the local player could see leaves an electric mote drifting on
+        // outward, every other one a gold one, and every third a fast white spark.
+        private void BurstRing()
+        {
+            const float RimSpacing = 10f;
+            const float VisibleRange = 1300f;
+            float radius = AnnulusRadius;
+            int rimPoints = (int)(MathHelper.TwoPi * radius / RimSpacing);
+            Vector2 viewer = Main.LocalPlayer.Center;
+
+            for (int i = 0; i < rimPoints; i++)
+            {
+                Vector2 outward = (MathHelper.TwoPi * i / rimPoints).ToRotationVector2();
+                Vector2 rimPoint = Projectile.Center + outward * (radius + Main.rand.NextFloat(-14f, 14f));
+                if (Vector2.DistanceSquared(rimPoint, viewer) > VisibleRange * VisibleRange)
+                {
+                    continue;
+                }
+
+                Vector2 drift = outward * Main.rand.NextFloat(0.5f, 3.5f) + Main.rand.NextVector2Circular(1.2f, 1.2f);
+                Dust body = Dust.NewDustPerfect(rimPoint, DustID.Electric, drift, 30, default, Main.rand.NextFloat(0.95f, 1.35f));
+                body.noGravity = true;
+
+                if (i % 2 == 0)
+                {
+                    Dust ember = Dust.NewDustPerfect(rimPoint, DustID.GoldFlame, drift * 0.6f, 30, default, Main.rand.NextFloat(1f, 1.45f));
+                    ember.noGravity = true;
+                }
+
+                if (i % 3 == 0)
+                {
+                    Dust glint = Dust.NewDustPerfect(rimPoint, DustID.AncientLight, drift * 2f, 0, default, Main.rand.NextFloat(0.55f, 0.85f));
+                    glint.noGravity = true;
+                }
             }
         }
 
@@ -1028,22 +1193,34 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         /// <summary>A lightning strand through world points, layered the way vanilla draws its own: a faint wide glow, a brighter
         /// middle and a thin hot core. The beam texture is a flat 21px strip, so the widths carry the falloff: thickness 2
-        /// gives about 8, 4 and 2 pixels.</summary>
+        /// gives about 8, 4 and 2 pixels. Each segment is ONE stretched piece of it: Utils.DrawLaser would lay thousands of
+        /// sub-pixel steps at these widths. Segments off the screen are skipped, so an arena-wide ring costs only what shows.</summary>
         private static void DrawLightningPath(Vector2[] points, Color edge, Color core, float thickness)
         {
             Texture2D beamTexture = TextureAssets.Extra[33].Value;
             Color[] passColors = { edge * 0.3f, edge * 0.75f, core };
             float[] passScales = { 0.19f, 0.095f, 0.048f };
+            Rectangle strip = new Rectangle(0, 8, 21, 6);
+            Vector2 stripOrigin = new Vector2(10.5f, 0f);
+            const float OffScreenMargin = 200f;
+            Rectangle visible = new Rectangle((int)(Main.screenPosition.X - OffScreenMargin), (int)(Main.screenPosition.Y - OffScreenMargin),
+                (int)(Main.screenWidth + OffScreenMargin * 2f), (int)(Main.screenHeight + OffScreenMargin * 2f));
 
             for (int pass = 0; pass < passColors.Length; pass++)
             {
-                DelegateMethods.c_1 = passColors[pass];
-                DelegateMethods.f_1 = 1f;
-                Vector2 beamScale = new Vector2(passScales[pass] * thickness);
-
                 for (int i = 1; i < points.Length; i++)
                 {
-                    Utils.DrawLaser(Main.spriteBatch, beamTexture, points[i - 1] - Main.screenPosition, points[i] - Main.screenPosition, beamScale, DelegateMethods.LightningLaserDraw);
+                    Vector2 from = points[i - 1];
+                    Vector2 to = points[i];
+                    if (!visible.Contains(from.ToPoint()) && !visible.Contains(to.ToPoint()))
+                    {
+                        continue;
+                    }
+
+                    Vector2 span = to - from;
+                    Vector2 stretch = new Vector2(passScales[pass] * thickness, (span.Length() + 1f) / strip.Height);
+                    float rotation = span.ToRotation() - MathHelper.PiOver2;
+                    Main.EntitySpriteDraw(beamTexture, from - Main.screenPosition, strip, passColors[pass], rotation, stripOrigin, stretch, SpriteEffects.None, 0);
                 }
             }
         }
@@ -1159,7 +1336,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         private void DrawSkyStrike()
         {
             float markTicks = Projectile.ai[1];
-            float halfWidth = Projectile.ai[2] * 8f;
+            float halfWidth = StrikeWidthTiles * 8f;
             int height = StrikeHeightTiles * 16;
             Vector2 floor = Projectile.Center;
             Vector2 top = floor - new Vector2(0f, height);
@@ -1173,8 +1350,11 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
             float fade = 1f - MathHelper.Clamp((Age - markTicks - StrikeLiveTicks) / StrikeLingerTicks, 0f, 1f);
             // Two strands wandering across most of the column, so the strike looks as wide as it hits.
-            DrawLightning(top, floor, GoldEdge * fade, GoldCore * fade, 4.5f, 9, halfWidth * 0.75f);
-            DrawLightning(top, floor, StormBlue * 0.8f * fade, GoldCore * 0.8f * fade, 2.2f, 11, halfWidth, 53);
+            // Kinks keep their spacing (9 and 11 per 12 tiles) however tall the column is.
+            int goldKinks = 9 * StrikeHeightTiles / 12;
+            int stormKinks = 11 * StrikeHeightTiles / 12;
+            DrawLightning(top, floor, GoldEdge * fade, GoldCore * fade, 4.5f, goldKinks, halfWidth * 0.75f);
+            DrawLightning(top, floor, StormBlue * 0.8f * fade, GoldCore * 0.8f * fade, 2.2f, stormKinks, halfWidth, 53);
         }
 
         // The floor heaving: each recorded column draws its own surface tile as a loose block pushed up out of the floor, and
@@ -1283,22 +1463,22 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
         // as the damage; a second strand with its own shape fills the gaps.
         private void DrawAnnulus()
         {
-            const int Segments = 48;
             float radius = AnnulusRadius;
+            int segments = Math.Max(48, (int)(MathHelper.TwoPi * radius / 60f)); // a kink about every 60px at any size
             int flickerStep = (int)(Main.GameUpdateCount / 3);
 
             for (int strand = 0; strand < 2; strand++)
             {
                 Random random = new Random(Projectile.identity * 31 + flickerStep * 7 + strand * 131);
-                Vector2[] points = new Vector2[Segments + 1];
+                Vector2[] points = new Vector2[segments + 1];
 
-                for (int i = 0; i < Segments; i++)
+                for (int i = 0; i < segments; i++)
                 {
                     float wander = ((float)random.NextDouble() * 2f - 1f) * AnnulusHalfBand * 0.7f;
-                    points[i] = Projectile.Center + (MathHelper.TwoPi * i / Segments).ToRotationVector2() * (radius + wander);
+                    points[i] = Projectile.Center + (MathHelper.TwoPi * i / segments).ToRotationVector2() * (radius + wander);
                 }
 
-                points[Segments] = points[0];
+                points[segments] = points[0];
                 DrawLightningPath(points, GoldEdge * 0.6f, GoldCore, 2.2f);
             }
         }

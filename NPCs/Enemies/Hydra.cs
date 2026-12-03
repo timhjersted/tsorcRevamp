@@ -419,6 +419,9 @@ namespace tsorcRevamp.NPCs.Enemies
                         Main.dust[d2].noGravity = true;
                     }
 
+                    // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+                    using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
                     // 250px damage hitbox matching 250px VFX rings!
                     if (Vector2.Distance(player.Center, headPos) < 250f && Main.netMode != NetmodeID.MultiplayerClient)
                     {
@@ -492,6 +495,9 @@ namespace tsorcRevamp.NPCs.Enemies
                     SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = 0.2f }, headPos);
                     SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.9f, Pitch = -0.3f }, headPos);
                     UsefulFunctions.ScreenShake(headPos, 3.5f, 10, 8f, 500f);
+
+                    // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+                    using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
 
                     // Physical bite damage (75 damage) on player if within range of extended head
                     if (Vector2.Distance(player.Center, headPos) < 180f && Main.netMode != NetmodeID.MultiplayerClient)

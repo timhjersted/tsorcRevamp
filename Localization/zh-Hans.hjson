@@ -915,6 +915,7 @@ Mods: {
 				// CapUnlockedRadiantShop: The Demolitionist now sells Radiant Embers! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				// CapUnlockedAstral: Astral Embers unlocked! Bonfire Weapon Reinforcement cap has risen to +{0}!
 				TooltipBadge: "[c/e8c168:标志性武器 — 可在篝火处强化 (+{0} / +{1})]"
+				// RadiantBadge: "[c/e8c168:Radiant Weapon — Reinforceable at Bonfires (+{0} / +{1})]"
 				TooltipPerkActive: +{0} 特性已激活: {1}
 				TooltipPerkLocked: +{0} 特性: {1}
 			}
@@ -2093,7 +2094,8 @@ Mods: {
 				/* Tooltip:
 					'''
 					Dodge rolling shrouds you in serpentine stealth for {0} seconds
-					While cloaked, enemies are less likely to target you
+					While cloaked, enemies other than bosses lose track of you and attack the spot where you rolled
+					You can still be hit where you actually stand, and striking an enemy ends the cloak
 					Your next strike out of stealth gains +{1}% critical strike chance and +{2}% damage
 					{3} second cooldown
 					''' */
@@ -4754,10 +4756,10 @@ Mods: {
 				//   22  [HM]  The Hunter             (Bosses/TheHunter)                   — modded
 				//   23  [HM]  The Destroyer          (VanillaChanges.cs)                  — vanilla
 				//   24  [HM]  The Machine (PrimeV2)  (Bosses/PrimeV2/TheMachine)          — modded
-				//   25  [HM]  Plantera               (VanillaChanges.cs)                  — vanilla
-				//   26  [HM]  Golem                  (VanillaChanges.cs, GolemHeadFree)   — vanilla
-				//   27  [HM]  Empress of Light       (VanillaChanges.cs, HallowBoss)      — vanilla
-				//   28  [HM]  Cataluminance          (Bosses/Cataluminance)               — modded
+				//   25  [HM]  Cataluminance / Triad  (Bosses/Triad/Cataluminance)         — modded
+				//   26  [HM]  Plantera               (VanillaChanges.cs)                  — vanilla
+				//   27  [HM]  Ornstein & Smough      (Bosses/Ornsmough; GolemHeadFree in VanillaChanges.cs)
+				//   28  [HM]  Empress of Light       (VanillaChanges.cs, HallowBoss)      — vanilla
 				//   29  [HM]  Attraidies hidden phases (not shown as their own Tome entry)
 				//   30  [HM]  Attraidies (Real)      (Bosses/Okiku/FinalForm/Attraidies)  — modded
 				//   31  [SHM] Hellkite Drake         (Bosses/SuperHardMode/HellkiteDrake/HellkiteDrake) — modded
@@ -4811,14 +4813,14 @@ Mods: {
 				22: "{$BossChecklist.TheHunterDesc}"
 				23: 它在暗影神庙的尽头等待着你...
 				24: 在一座断裂的、熟悉的桥下，你会找到被淹没的机器神殿，那里有什么？
-				25:
+				25: 在阿拉齐姆双峰之上，他们凝视上天，下观沟壑。
+				26:
 					'''
 					大金字塔里为什么会有和猎手场地一样的粉色花苞？
 					重构版地图: 在丛林废墟中寻找其郁郁葱葱、被遗忘的深处的入口...
 					'''
-				26: 大金字塔的传送机通往何方？
-				27: 石巨人控制着村庄上方空岛的力场...
-				28: 在阿拉齐姆双峰之上，他们凝视上天，下观沟壑。
+				27: 大金字塔的传送机通往何方？
+				28: 石巨人控制着村庄上方空岛的力场...
 				29: 用冠冕和阿卓迪斯之塔顶端的碎块合成思绪立方体。在冒险地图中，将它带入他的竞技场。
 				30: "{$BossChecklist.RealAttraidiesDesc}"
 				31: "{$BossChecklist.HellkiteDragonDesc}"
@@ -4896,7 +4898,7 @@ Mods: {
 				DisplayName: 腐败之冠
 				Tooltip:
 					'''
-					一块发光的恶魔碎片，渗出古老的能量八分之一
+					一块发光的恶魔碎片，渗出古老的能量七分之一
 					[c/00ffd4:在底部有一段文字：]
 					[c/ffbf00:"在一座断裂的、熟悉的桥下，你会找到我。"]
 					'''
@@ -4907,14 +4909,14 @@ Mods: {
 				Tooltip: ""
 				AdvMode:
 					'''
-					一块纯净的矿物打磨而成八分之一
+					一块纯净的矿物打磨而成七分之一
 					[c/00ffd4:其中包含一个谜语：] 
 					[c/ffbf00:"有两条路通向入口。在沙漠遗迹之下, 赛里斯开启了道路"]
 					[c/ffbf00:"大漠边缘的暗影之洞，叶绿之门守护着秘密"]
 					'''
 				RemixMode:
 					'''
-					一块纯净的矿物打磨而成八分之一
+					一块纯净的矿物打磨而成七分之一
 					[c/00ffd4:其中包含一个谜语：] 
 					[c/ffbf00:"有两条路通向入口。黑暗之塔深处的秘库, 赛里斯开启了道路"]
 					[c/ffbf00:"菌丝林园的洞穴之中，叶绿之门守护着秘密"]
@@ -4945,32 +4947,31 @@ Mods: {
 
 			CrestOfSky: {
 				DisplayName: 天空之冠
-				Tooltip:
+				Tooltip: ""
+				AdvMode:
 					'''
 					三片含氧碳酸盐碎片
-					八分之一
-					当我把所有的碎片拼在一起时，仍然缺少一些东西
-					[c/00ffd4:这个纹章包含一个谜语：]
-					[c/ffbf00:"高耸入云，远在西方。阿卓迪斯之眼仰望天空，他在附近。"]
+					合而为一，七分之一
+					[c/00ffd4:碎片之间藏着另一个谜语：]
+					[c/ffbf00:"机器王座之上，树妖海湾之下：一扇锁着的门守卫着一座古老的金字塔，很久以前就被遗忘了。"]
+					'''
+				RemixMode:
+					'''
+					三片含氧碳酸盐碎片
+					合而为一，七分之一
+					[c/00ffd4:碎片之间藏着另一个谜语：]
+					[c/ffbf00:"在丛林的某个地方，火山的出口附近：一扇叶绿大门守卫着郁郁葱葱、被遗忘的深处的入口。"]
 					'''
 			}
 
 			CrestOfSteel: {
 				DisplayName: 钢铁之冠
-				Tooltip: ""
-				AdvMode:
+				Tooltip:
 					'''
 					一块燃烧的热钢碎片
-					八分之一
+					七分之一
 					[c/00ffd4:一个谜语刻在金属上：]
-					[c/ffbf00:"机器王座之上，树妖海湾之下：一扇锁着的门守卫着一座古老的金字塔，很久以前就被遗忘了。"]
-					'''
-				RemixMode:
-					'''
-					一块燃烧的热钢碎片
-					八分之一
-					[c/00ffd4:一个谜语刻在金属上：]
-					[c/ffbf00:"在丛林的某个地方，火山的出口附近：一扇叶绿大门守卫着郁郁葱葱、被遗忘的深处的入口。"]
+					[c/ffbf00:"在阿拉齐姆双峰之上，我们凝视上天，下观沟壑。我们是远古者的眼睛"]
 					'''
 			}
 
@@ -4979,9 +4980,10 @@ Mods: {
 				Tooltip:
 					'''
 					一块太阳能量的纹章碎片
-					八分之一
-					[c/00ffd4:一个谜语刻在石头上：]
-					[c/ffbf00:"在阿拉齐姆双峰之上，我们凝视上天，下观沟壑。我们是远古者的眼睛"]
+					七分之一
+					当我把所有的碎片拼在一起时，仍然缺少一些东西
+					[c/00ffd4:最后的谜语刻在石头上：]
+					[c/ffbf00:"高耸入云，远在西方。阿卓迪斯之眼仰望天空，他在附近。"]
 					'''
 			}
 
@@ -7008,7 +7010,7 @@ Mods: {
 					'''
 					The Holy Gigas's spell tome — four of its moves bound in one book
 					Tap left click: call heavenly spears down upon your cursor
-					Hold left click: gather a halo of hunting suns
+					Hold left click: unleash a barrage of piercing, homing solar comets
 					Tap right click: bring a pillar of judgment light down at your cursor
 					Hold right click: charge, then release a blade of golden lightning
 					Advanced control option available in Controls config
@@ -7018,7 +7020,7 @@ Mods: {
 					The Holy Gigas's spell tome — four of its moves bound in one book
 					Aim at or above a point 3 tiles below your feet:
 					Tap left click: call heavenly spears down upon your cursor
-					Hold left click: gather a halo of hunting suns
+					Hold left click: unleash a barrage of piercing, homing solar comets
 					Aim more than 3 tiles below your feet:
 					Tap left click: bring a pillar of judgment light down at your cursor
 					Hold left click: charge, then release a blade of golden lightning
@@ -11786,7 +11788,7 @@ Mods: {
 
 			CloakingSerpentScaleBuff: {
 				// DisplayName: Serpent Cloak
-				// Description: Reduced enemy aggro; next strike gains +{0}% crit chance and +{1}% damage
+				// Description: Enemies other than bosses attack the spot where you rolled; next strike gains +{0}% crit chance and +{1}% damage
 			}
 
 			CloakingSerpentScaleCooldownBuff: {
@@ -11952,6 +11954,7 @@ Mods: {
 			// DarkmoonExplosion.DisplayName: Moonlight Rupture
 			// BloodKnightArrow.DisplayName: Blood Arrow
 			// BloodKnightDarkHarvestWhip.DisplayName: Dark Harvest
+			// MirrorInvaderWhip.DisplayName: Mirrored Whip
 			// WitchkingVoidFlame.DisplayName: Void Flame
 			// WitchkingFireWall.DisplayName: Hellfire Wall
 			// WitchkingDeathSkull.DisplayName: Unmaking Skull
@@ -13143,6 +13146,7 @@ Mods: {
 			// OssricsSwordDanceController.DisplayName: Ossrics Sword Dance Controller
 			// ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 			// ArtemisRailBolt.DisplayName: Artemis Rail Bolt
+			// AbyssalSerpentMolt.DisplayName: Abyssal Serpent Molt
 		}
 
 		NPCs: {
@@ -13765,7 +13769,6 @@ Mods: {
 				DespawnHandler: 斯摩拖着巨锤退回了黑暗...
 			}
 
-			CutsceneGolem.DisplayName: "{$NPCName.Golem}"
 			ManOfWar.DisplayName: 战争缔造者
 			DarkrootImp.DisplayName: 黑森林小恶魔
 			DarkrootSentry.DisplayName: 黑森林哨兵
@@ -14038,7 +14041,7 @@ Mods: {
 				ArazSuspicion:
 					'''
 					你在飞龙法师堡垒遇到的那个巫师...我怀疑他所言非实
-					八块元素之冠乃维系世间自然魔力的基石，
+					七块元素之冠乃维系世间自然魔力的基石，
 					为何如今其上铭刻的尽是谜题与人类法术？更蹊跷的是，集齐元素之冠竟能削弱夺心魔之王？
 					'''
 				LunaticCultist:
@@ -14126,12 +14129,12 @@ Mods: {
 				HardmodeLorePart1:
 					'''
 					自你斩开隔绝凡人与超自然伟力的血肉之墙后
-					八位具有强大力量的恶魔守护者自长眠中苏醒					
+					七位具有强大力量的恶魔守护者自长眠中苏醒					
 					'''
 				HardmodeLorePart2:
 					'''
 					它们连结元素，吞噬世界以滋长己身，其合力重压初火，若任其长醒，此世将坠永恒暗夜
-					你须猎杀八位恶魔守护者，集齐元素之冠，其残躯蕴藏着治愈破碎现实的关键
+					你须猎杀七位恶魔守护者，集齐元素之冠，其残躯蕴藏着治愈破碎现实的关键
 					'''
 				3WingsLorePart1:
 					'''
@@ -14354,10 +14357,10 @@ Mods: {
 					'''
 				TriadLocationHint: 命运指引我们寻访远古守望者三子魔眼，它们应栖居于阿拉齐姆双峰之巅的圣所
 				TriadCaution: "{0}，务必小心！凡胆敢直视三子魔眼者，无人生还。在挑战前请尽可能提升实力"
-				TriadEmpressOfLight:
+				AttraidiesEmpressOfLight:
 					'''
-					三子魔眼近乎神明，凌驾凡俗之上。要战胜他们，或许需要真神之力
-					你可曾仰望过埃什峰村上空的流云？传说光之女皇在被伪神封印前居于此地
+					夺心魔之王绝非凡俗之辈。要战胜他，或许需要真神之力
+					你可曾仰望过埃什峰村上空的流云？传说光之女皇在被伪神封印前居于此地。如今伪神的神庙已被攻破，封印也随之解除
 					漫长封印已削弱她的力量—若再隔绝日光，她将更为衰弱，你必须夺取她的权能
 					'''
 				AttraidesLocation:

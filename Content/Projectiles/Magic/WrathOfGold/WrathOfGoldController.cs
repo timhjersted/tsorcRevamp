@@ -13,7 +13,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
     ///<summary>
     ///Wrath of Gold's held brain: watches whether the button is TAPPED (released within 18 ticks)
     ///or HELD, and routes to the right spell. ai[0] = 0 for cursor high (tap: heavenly spears at the
-    ///cursor / hold: halo sun channel), 1 for cursor low (tap: sun pillar at the cursor / hold:
+    ///cursor / hold: solar comet barrage), 1 for cursor low (tap: sun pillar at the cursor / hold:
     ///charged golden sweep). Deals no damage itself — children inherit its damage.
     ///</summary>
     class WrathOfGoldController : ModProjectile
@@ -27,6 +27,12 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
         const int SweepManaCost = 25;  // surcharge on releasing the sweep
         const int MaxHaloSuns = 8;
 
+        // Damage of each spell relative to the tome's; the heavenly spears deal 1x each. Set so the homing suns and the pillar
+        // (one hit per cast) land a little under the spears' single-target DPS, and the 40-tile piercing sweep at a bit over half.
+        const float PillarDamageMultiplier = 2.5f;
+        const float HaloDamageMultiplier = 1.6f;
+        const float SweepDamageMultiplier = 4f;
+
         int Mode => (int)Projectile.ai[0];
         bool UsesRightClick => Projectile.ai[1] == 1f;
         float Timer => Projectile.localAI[0];
@@ -35,7 +41,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
         float EffectiveUseTime => Projectile.ai[2] > 0f ? Projectile.ai[2] : WrathOfGoldItem.BaseUseTime;
         int UseTicks => Math.Max(1, (int)EffectiveUseTime);
         int ScaledChargeTicks => ScaleInterval(ChargeTicks);
-        int ScaledHaloSpawnInterval => ScaleInterval(HaloSpawnInterval);
+        int ScaledHaloSpawnInterval => Math.Max(10, ScaleInterval(HaloSpawnInterval));
 
         bool castFinished;
         bool sweepRepeating;
@@ -152,7 +158,11 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
             {
                 // Heavenly Spears: three golden spears form over the cursor and lance down onto it.
                 Vector2 cursor = Main.MouseWorld;
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.8f, Pitch = -0.2f }, player.Center);
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/harmonic-magic")
+                {
+                    Volume = WrathOfGoldItem.CastSoundVolume,
+                    MaxInstances = 2
+                }, player.Center);
                 Span<Vector2> offsets = stackalloc Vector2[]
                 {
                     new Vector2(-60f, -170f),
@@ -190,8 +200,8 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
                     return;
                 }
 
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.4f }, cursor);
-                int pillarDamage = (int)(Projectile.damage * 0.9f);
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = WrathOfGoldItem.CastSoundVolume, Pitch = -0.4f }, cursor);
+                int pillarDamage = (int)(Projectile.damage * PillarDamageMultiplier);
                 Projectile.NewProjectile(Projectile.GetSource_FromThis(),
                     new Vector2(cursor.X, groundY - TomeSunPillar.PillarHeight / 2f), Vector2.Zero,
                     ModContent.ProjectileType<TomeSunPillar>(), pillarDamage, Projectile.knockBack,
@@ -216,6 +226,9 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
             int remaining = Math.Max(channeling ? 2 : 0, UseTicks - (int)Timer);
             player.itemTime = remaining;
             player.itemAnimation = remaining;
+
+            // The tap window held itemAnimation at 2. PreItemCheck reads any rise as a new use, so without this a tap paid stamina twice.
+            player.GetModPlayer<tsorcRevampPlayer>().oldItemAnimation = remaining;
 
             if (!channeling && Timer >= UseTicks)
             {
@@ -269,18 +282,19 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
                     }
                 }
 
-                int slot = (holdTicks / haloInterval) % 6;
-                int sunDamage = (int)(Projectile.damage * 0.9f);
-                Projectile.NewProjectile(Projectile.GetSource_FromThis(), player.Center + new Vector2(0f, -60f), Vector2.Zero,
-                    ModContent.ProjectileType<TomeHaloSun>(), sunDamage, Projectile.knockBack * 0.5f, Projectile.owner, slot);
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.4f, Pitch = 0.4f }, player.Center);
+                int slot = (holdTicks / haloInterval) % 5;
+                Vector2 formation = player.Center + new Vector2((slot - 2) * 36f, -90f);
+                Vector2 launchDirection = (Main.MouseWorld - formation).SafeNormalize(Vector2.UnitX * player.direction);
+                int sunDamage = (int)(Projectile.damage * HaloDamageMultiplier);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), formation, launchDirection * TomeHaloSun.LaunchSpeed,
+                    ModContent.ProjectileType<TomeHaloSun>(), sunDamage, Projectile.knockBack * 0.5f,
+                    Projectile.owner, 0f, 0f, slot);
             }
 
-            if (!Main.dedServ && Main.rand.NextBool(3))
+            if (!Main.dedServ)
             {
-                int sparkle = Dust.NewDust(player.position, player.width, player.height, DustID.GoldCoin, 0f, -1f, 0, default, 0.9f);
-                Main.dust[sparkle].noGravity = true;
-                Main.dust[sparkle].velocity *= 0.3f;
+                WrathOfGoldVFX.Gather(player.Center + new Vector2(player.direction * 16f, -12f), 24f, 3);
+                Lighting.AddLight(player.Center, 0.5f, 0.4f, 0.12f);
             }
         }
 
@@ -331,12 +345,11 @@ namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
 
                 if (player.CheckMana(SweepManaCost, true))
                 {
-                    SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.4f, Pitch = 0.3f }, player.Center);
                     int facingDir = Main.MouseWorld.X > player.Center.X ? 1 : -1;
                     Vector2 beamCenter = new Vector2(
                         player.Center.X + facingDir * (20f + TomeGoldSweep.BeamLength / 2f),
                         player.Bottom.Y - TomeGoldSweep.BeamHeight / 2f);
-                    int sweepDamage = (int)(Projectile.damage * 1.6f);
+                    int sweepDamage = (int)(Projectile.damage * SweepDamageMultiplier);
 
                     Projectile.NewProjectile(Projectile.GetSource_FromThis(), beamCenter, Vector2.Zero,
                         ModContent.ProjectileType<TomeGoldSweep>(), sweepDamage, Projectile.knockBack * 1.5f,

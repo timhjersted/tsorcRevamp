@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.Audio;
 using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.Localization;
@@ -12,7 +13,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic
     ///<summary>
     ///The Holy Gigas's spell tome: four of its moves in one book.
     ///  • Cursor high tap:   Heavenly Spears — three golden spears form over the cursor and lance down
-    ///  • Cursor high hold:  Halo Volley — suns gather in orbit around you and hunt nearby foes
+    ///  • Cursor high hold:  Solar Barrage — a crown of comets launches toward the cursor and hunts distant foes
     ///  • Cursor low tap:    Sun Pillar — a column of judgment light slams down at the cursor
     ///  • Cursor low hold:   Lightning of the First Sun — charge, then release a long golden sweep
     ///Routed through WrathOfGoldController (tap = released within 18 ticks, otherwise hold).
@@ -21,6 +22,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic
     class WrathOfGold : ModItem
     {
         public const int BaseUseTime = 20;
+        public const float CastSoundVolume = 0.7f;
 
         public override void SetDefaults()
         {
@@ -37,7 +39,11 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic
             Item.knockBack = 4.5f;
             Item.value = Item.sellPrice(gold: 20);
             Item.rare = ItemRarityID.Yellow;
-            Item.UseSound = SoundID.Item29;
+            Item.UseSound = new SoundStyle("tsorcRevamp/Sounds/DarkSouls/magic-attack-1")
+            {
+                Volume = CastSoundVolume,
+                MaxInstances = 2
+            };
             Item.autoReuse = false;
             Item.shoot = ModContent.ProjectileType<WrathOfGoldController>();
             Item.shootSpeed = 1f;

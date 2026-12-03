@@ -13,6 +13,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
     /// </summary>
     public class DestinedDeathBreath : ModProjectile
     {
+        internal const float BreathStreamMode = 1f;
         internal const float CinderRainMode = 2f;
         const int RainLifetimeTicks = 240;
         bool IsCinderRain => Projectile.ai[1] == CinderRainMode;
@@ -45,9 +46,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 float fadeOut = MathHelper.Clamp(Projectile.timeLeft / 16f, 0f, 1f);
                 Projectile.alpha = (int)(255f * (1f - fadeIn * fadeOut));
             }
-            else if (Projectile.ai[1] == 1f)
+            else if (Projectile.ai[1] == BreathStreamMode)
             {
-                Projectile.tileCollide = true;
+                //The serpent's abyssal stream deliberately passes through solid terrain. Falling cinders
+                //keep their separate ground collision; the stream still expires after its usual 48 ticks.
+                Projectile.tileCollide = false;
+                Projectile.light = 0f;
 
                 if (Projectile.timeLeft > 48)
                 {
@@ -78,6 +82,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
 
             if (Main.dedServ)
             {
+                return;
+            }
+
+            if (Projectile.ai[1] == BreathStreamMode)
+            {
+                SpawnStreamDust();
                 return;
             }
 
@@ -118,6 +128,45 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             }
         }
 
+        void SpawnStreamDust()
+        {
+            float visibility = 1f - Projectile.alpha / 255f;
+            Vector3 light = new Vector3(0.95f, 0.22f, 0.62f) * visibility;
+            Lighting.AddLight(Projectile.Center, light);
+            Lighting.AddLight(Projectile.Center - Projectile.velocity * 0.5f, light * 0.65f);
+
+            //Three motes bridge each 10px step (3.33px gaps); PinkTorch stays readable with blood disabled.
+            for (int i = 0; i < 3; i++)
+            {
+                Vector2 position = Projectile.Center - Projectile.velocity * (i / 3f);
+                Vector2 velocity = -Projectile.velocity * Main.rand.NextFloat(0.04f, 0.1f)
+                    + Main.rand.NextVector2Circular(0.4f, 0.4f);
+                int dustType = DustID.PinkTorch;
+                Color tint = default;
+                if (i == 2)
+                {
+                    dustType = DustID.TintableDustLighted;
+                    tint = new Color(255, 55, 170);
+                }
+
+                Dust body = Dust.NewDustPerfect(position, dustType, velocity, 40, tint, Main.rand.NextFloat(0.95f, 1.3f));
+                body.noGravity = true;
+            }
+
+            Vector2 sparkPosition = Projectile.Center + Main.rand.NextVector2Circular(3f, 3f);
+            Vector2 sparkVelocity = -Projectile.velocity * 0.15f + Main.rand.NextVector2Circular(0.6f, 0.6f);
+            Dust spark = Dust.NewDustPerfect(sparkPosition, DustID.TintableDustLighted, sparkVelocity, 10, new Color(255, 165, 220), Main.rand.NextFloat(0.55f, 0.85f));
+            spark.noGravity = true;
+
+            if (Projectile.timeLeft % 3 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(Projectile.Center, DustID.Smoke, -Projectile.velocity * 0.04f, 155, new Color(55, 15, 40), Main.rand.NextFloat(0.55f, 0.75f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = 1.4f;
+            }
+        }
+
         public override bool TileCollideStyle(ref int width, ref int height, ref bool fallThrough, ref Vector2 hitboxCenterFrac)
         {
             if (IsCinderRain)
@@ -149,6 +198,33 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         {
             if (Main.dedServ)
             {
+                return;
+            }
+
+            if (Projectile.ai[1] == BreathStreamMode)
+            {
+                //A sweep emits 30 overlapping puffs. Cap each three-layer exit at 28 motes so the
+                //whole stream stays within the dust budget instead of bursting 50+ for every puff.
+                for (int i = 0; i < 14; i++)
+                {
+                    Dust body = Dust.NewDustPerfect(Projectile.Center, DustID.PinkTorch, Main.rand.NextVector2Circular(2.5f, 2.5f), 40, default, Main.rand.NextFloat(0.85f, 1.25f));
+                    body.noGravity = true;
+                }
+
+                for (int i = 0; i < 8; i++)
+                {
+                    Dust spark = Dust.NewDustPerfect(Projectile.Center, DustID.TintableDustLighted, Main.rand.NextVector2Circular(4.5f, 4.5f), 10, new Color(255, 155, 215), Main.rand.NextFloat(0.5f, 0.85f));
+                    spark.noGravity = true;
+                }
+
+                for (int i = 0; i < 6; i++)
+                {
+                    Dust haze = Dust.NewDustPerfect(Projectile.Center, DustID.Smoke, Main.rand.NextVector2Circular(0.8f, 1f), 155, new Color(55, 15, 40), Main.rand.NextFloat(0.55f, 0.75f));
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                    haze.fadeIn = 1.4f;
+                }
+
                 return;
             }
 

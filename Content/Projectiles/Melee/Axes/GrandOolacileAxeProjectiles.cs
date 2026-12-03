@@ -813,8 +813,11 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Axes
             Projectile.ignoreWater = true;
             Projectile.timeLeft = Lifetime;
             Projectile.penetrate = -1;
-            Projectile.usesLocalNPCImmunity = true;
-            Projectile.localNPCHitCooldown = 20;
+
+            // One cooldown shared by every column: 3 hits/s per enemy, however many columns or fields overlap on it.
+            // At 6 hits/s the field alone out-damaged the axe's own swings for the stamina of one throw every 4 seconds.
+            Projectile.usesIDStaticNPCImmunity = true;
+            Projectile.idStaticNPCHitCooldown = 20;
         }
 
         public override void OnSpawn(IEntitySource source)

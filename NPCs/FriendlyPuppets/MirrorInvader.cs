@@ -73,6 +73,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// HM/SHM health lives in Systems/EnemyBalance.cs.</summary>
         private const int UnregisteredLifeMax = 20000;
         private const float KnockbackTaken = 0.4f;
+        /// <summary>Minimum gap between Dark Souls hurt voices (2 s), the same as the player's own.</summary>
+        private const uint HurtVoiceCooldownTicks = 120;
 
         private const int WeaponSwitchTicks = 20;
         private const int RetargetIntervalTicks = 30;
@@ -196,6 +198,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private int _lastHitTicksAgo = int.MaxValue / 2;
         private bool _wasRecovering;
         private bool _wasUseFailed;
+        // An attack finished (or failed to start): the next action waits until the weapon has changed. Latched, because
+        // the burst's end can land while a leap or wing landing still blocks switching.
+        private bool _weaponSwitchDue;
         private int _tooCloseTicks;
         private int _outOfReachTicks;
         private int _rollDirection;
@@ -464,6 +469,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         public Vector2 WhipAim => _whipAim;
         public bool IsWhipActive => NPC.active && State == InvaderState.Whipping;
 
+        // Each client: when it last played a hurt voice for this invader.
+        private uint _lastHurtVoiceTick;
+
         // All machines: a local timer for the current state (reset when ai[3] changes).
         private InvaderState _lastSeenState = InvaderState.Fight;
         private int _stateTimer;
@@ -544,7 +552,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             NPC.npcSlots = 10f;
             NPC.dontTakeDamage = false;
             NPC.immortal = false;
-            NPC.HitSound = SoundID.PlayerHit;
+            // The hurt voice is played in HitEffect: it follows the player's hurt sound setting and has a cooldown.
+            NPC.HitSound = null;
             NPC.DeathSound = SoundID.PlayerKilled;
             NPC.knockBackResist = KnockbackTaken;
             NPC.value = 0f;
@@ -1545,6 +1554,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         _flight.HoverAnchor = null;
                     }
 
+                    // The lash runs outside the use wrapper, so it never reaches the wrapper's Recovery, which is what
+                    // normally asks for the next weapon. Without this it lashes forever.
+                    _weaponSwitchDue = _loadoutCount > 1;
                     _whipRecovery = 42;
                     State = InvaderState.Fight;
                     _chooseAction = true;
@@ -1575,7 +1587,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             }
 
             bool readyForAction = state == InvaderState.Fight && !attacking
-                && (OwnerFlags & OwnerFlagRecovering) == 0 && !winded;
+                && (OwnerFlags & OwnerFlagRecovering) == 0 && !winded && !_weaponSwitchDue;
             bool firstSummon = _lastSummonedType == 0;
 
             if (_summonsUnlocked && _activeEcho == null && firstSummon
@@ -1645,8 +1657,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _whipAim = (target.Center - WhipAnchor).SafeNormalize(Vector2.UnitX);
                 State = InvaderState.Whipping;
                 _whipProjectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), WhipAnchor,
-                    _whipAim, ModContent.ProjectileType<BloodKnightDarkHarvestWhip>(),
-                    45, 0f, Main.myPlayer, NPC.whoAmI);
+                    _whipAim, ModContent.ProjectileType<MirrorInvaderWhip>(),
+                    45, 0f, Main.myPlayer, NPC.whoAmI, 0f, ActiveWeapon.shoot);
                 NPC.netUpdate = true;
                 return;
             }
@@ -1826,9 +1838,12 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             bool tooClose = (OwnerFlags & OwnerFlagTooClose) != 0;
             bool justEnteredRecovery = recovering && !_wasRecovering;
             bool justFailed = useFailed && !_wasUseFailed;
+
             if (justEnteredRecovery || justFailed)
             {
                 _chooseAction = true;
+                _weaponSwitchDue = _loadoutCount > 1;
+                NPC.netUpdate = true;
             }
 
             _wasRecovering = recovering;
@@ -1852,11 +1867,12 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _outOfReachTicks = 0;
             }
 
-            bool wantsNewWeapon = justEnteredRecovery || justFailed || _tooCloseTicks >= TooCloseSwitchTicks || _outOfReachTicks >= OutOfReachSwitchTicks;
+            bool wantsNewWeapon = _weaponSwitchDue || _tooCloseTicks >= TooCloseSwitchTicks || _outOfReachTicks >= OutOfReachSwitchTicks;
             bool canSwitch = state == InvaderState.Fight && !attacking && _loadoutCount > 1 && _moveAction == MoveAction.None;
 
             if (wantsNewWeapon && canSwitch)
             {
+                _weaponSwitchDue = false;
                 _tooCloseTicks = 0;
                 _outOfReachTicks = 0;
                 int pickedSlot = -1;
@@ -3801,6 +3817,56 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 return;
             }
 
+            // Hurt voice of the copied player, under the local hurt sound setting (tsorcRevampPlayer.PostHurt is the
+            // player's version). The killing blow is left to DeathSound.
+            if (NPC.life > 0)
+            {
+                HurtSoundMode hurtSoundMode = ModContent.GetInstance<tsorcRevampConfig>().HurtSoundMode;
+                bool male = DisplayClone == null || DisplayClone.Male;
+
+                if (hurtSoundMode == HurtSoundMode.Vanilla)
+                {
+                    SoundStyle vanillaHurt = male ? SoundID.PlayerHit : SoundID.FemaleHit;
+                    SoundEngine.PlaySound(vanillaHurt, NPC.Center);
+                }
+                else if (Main.GameUpdateCount - _lastHurtVoiceTick >= HurtVoiceCooldownTicks)
+                {
+                    _lastHurtVoiceTick = Main.GameUpdateCount;
+                    int voiceIndex = 1;
+
+                    // Full Realistic: 20% of lines are the low-health ones (2-5), at the player's health bands.
+                    if (hurtSoundMode == HurtSoundMode.FullRealistic && Main.rand.NextBool(5))
+                    {
+                        float lifeFraction = NPC.life / (float)NPC.lifeMax;
+
+                        if (lifeFraction < 0.30f)
+                        {
+                            voiceIndex = 5;
+                        }
+                        else if (lifeFraction < 0.45f)
+                        {
+                            voiceIndex = 4;
+                        }
+                        else if (lifeFraction < 0.60f)
+                        {
+                            voiceIndex = 3;
+                        }
+                        else if (lifeFraction <= 0.75f)
+                        {
+                            voiceIndex = 2;
+                        }
+                    }
+
+                    string voicePath = male ? "Male/m-hurt-" : "Female/f-hurt-";
+                    SoundStyle hurtVoice = new SoundStyle("tsorcRevamp/Sounds/DarkSouls/Voices/" + voicePath + voiceIndex)
+                    {
+                        Volume = 0.45f,
+                        Pitch = Main.rand.Next(-1, 2) * 0.08f
+                    };
+                    SoundEngine.PlaySound(hurtVoice, NPC.Center);
+                }
+            }
+
             // A hit chips the reflection (a few silver flecks); death shatters it.
             int fleckCount = 3;
 
@@ -3822,6 +3888,127 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.Asphalt, hit.HitDirection, -1.5f, 0, default, 1.3f);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The invader's lash: Dark Harvest's rope, timing and latch, drawn as the copied player's own whip.
+    /// ai[2] = that whip's projectile type. Its real draw code (vanilla or modded) runs on an unspawned instance, with
+    /// <see cref="Projectile.FillWhipControlPoints"/> answered from this rope, so any whip looks right with no table here.
+    /// </summary>
+    public class MirrorInvaderWhip : BloodKnightDarkHarvestWhip
+    {
+        // Permanent share: only drawn if ai[2] isn't a usable whip type.
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(BloodKnightDarkHarvestWhip));
+
+        /// <summary>Stand-in for the swing length the whip's draw code divides ai[0] by (it only scales the tip).</summary>
+        private const int LookSwingTicks = 30;
+        /// <summary>Whips authored with very few links (10) would leave 43px gaps at this reach; they get 20 links.</summary>
+        private const int MinLookLinks = 15;
+        private const int RaisedLookLinks = 20;
+
+        // Client only: the unspawned whip being drawn right now, and the rope its control points come from.
+        private static Projectile _drawnLook;
+        private static IReadOnlyList<Vector2> _drawnRope;
+
+        private Projectile _look;
+
+        public override void Load()
+        {
+            On_Projectile.FillWhipControlPoints += FillFromRope;
+        }
+
+        public override void Unload()
+        {
+            On_Projectile.FillWhipControlPoints -= FillFromRope;
+            _drawnLook = null;
+            _drawnRope = null;
+        }
+
+        private static void FillFromRope(On_Projectile.orig_FillWhipControlPoints original, Projectile projectile, List<Vector2> controlPoints)
+        {
+            if (_drawnLook == null || projectile != _drawnLook)
+            {
+                original(projectile, controlPoints);
+                return;
+            }
+
+            // Vanilla returns links + 1 points, and some whips pick the tip frame by that count: resample to match.
+            int links = projectile.WhipSettings.Segments;
+
+            for (int i = 0; i <= links; i++)
+            {
+                float ropePosition = i / (float)links * (_drawnRope.Count - 1);
+                int ropeIndex = Math.Min((int)ropePosition, _drawnRope.Count - 2);
+                Vector2 point = Vector2.Lerp(_drawnRope[ropeIndex], _drawnRope[ropeIndex + 1], ropePosition - ropeIndex);
+                controlPoints.Add(point);
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            int lookType = (int)Projectile.ai[2];
+            bool lookValid = lookType > ProjectileID.None && lookType < ProjectileLoader.ProjectileCount && ProjectileID.Sets.IsAWhip[lookType];
+
+            if (!lookValid)
+            {
+                return base.PreDraw(ref lightColor);
+            }
+
+            // Not built until the first AI tick on this client (a join or sync mid-lash).
+            if (ControlPoints.Count != SegmentCount)
+            {
+                return false;
+            }
+
+            if (_look == null || _look.type != lookType)
+            {
+                _look = new Projectile();
+                _look.SetDefaults(lookType);
+
+                if (_look.WhipSettings.Segments < MinLookLinks)
+                {
+                    _look.WhipSettings.Segments = RaisedLookLinks;
+                }
+            }
+
+            // Swing progress only sizes the tip: small while cocked, full (0.7) while the lash is live, small again after.
+            float extend = Utils.GetLerpValue(0f, DamageStart, LashAge, true);
+            float retract = Utils.GetLerpValue(DamageEnd, LashDuration, LashAge, true);
+            float swingProgress = 0.7f * extend + 0.2f * retract;
+
+            if (IsLatched)
+            {
+                swingProgress = 0.7f;
+            }
+
+            Player localPlayer = Main.LocalPlayer;
+            int savedAnimationMax = localPlayer.itemAnimationMax;
+
+            _look.owner = Main.myPlayer;
+            _look.Center = Projectile.Center;
+            _look.velocity = Projectile.velocity;
+            _look.rotation = Projectile.velocity.ToRotation() + MathHelper.PiOver2;
+            _look.direction = Projectile.direction;
+            _look.spriteDirection = Projectile.spriteDirection;
+            _look.ai[0] = swingProgress * LookSwingTicks * _look.MaxUpdates;
+
+            // GetWhipSettings reads the swing length off the owner, so the local player lends it for this one draw.
+            try
+            {
+                _drawnLook = _look;
+                _drawnRope = ControlPoints;
+                localPlayer.itemAnimationMax = LookSwingTicks;
+                Main.instance.DrawProjDirect(_look);
+            }
+            finally
+            {
+                localPlayer.itemAnimationMax = savedAnimationMax;
+                _drawnLook = null;
+                _drawnRope = null;
+            }
+
+            return false;
         }
     }
 

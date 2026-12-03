@@ -1,124 +1,189 @@
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.Audio;
 using Terraria.ID;
 using Terraria.ModLoader;
+using WrathOfGoldItem = tsorcRevamp.Content.Items.Weapons.Magic.WrathOfGold;
 
 namespace tsorcRevamp.Content.Projectiles.Magic.WrathOfGold
 {
-    ///<summary>
-    ///Wrath of Gold left hold: a small sun that joins a halo orbiting the caster, then detaches
-    ///after its orbit time and hunts the nearest enemy with lazy homing. ai[0] = orbit slot (0-5,
-    ///spaces the halo). Harmless while orbiting.
-    ///</summary>
+    // Solar Barrage: comets form above the caster, then pierce toward the cursor with gentle homing.
+    // ai[0] = age, ai[1] = owner-selected target index + 1 (0 means no target), ai[2] = crown position.
     class TomeHaloSun : ModProjectile
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
-        const float OrbitRadius = 52f;
-        const float OrbitSpeed = 0.06f;
-        const int OrbitTicks = 45;
-        const float LaunchSpeed = 9f;
+        public const float LaunchSpeed = 20f;
+        const int FormationTicks = 12;
+        const int LifetimeTicks = 112;
+        const float CometLength = 96f;
+        const float CometWidth = 26f;
+        bool releasePlayed;
 
-        float SlotAngle => Projectile.ai[0] / 6f * MathHelper.TwoPi;
-        bool Detached => Projectile.localAI[0] > OrbitTicks;
+        int Timer => (int)Projectile.ai[0];
+        bool Flying => Timer > FormationTicks;
 
         public override void SetDefaults()
         {
             Projectile.friendly = true;
-            Projectile.width = 18;
-            Projectile.height = 18;
+            Projectile.width = 32;
+            Projectile.height = 32;
             Projectile.tileCollide = false;
-            Projectile.penetrate = 1;
+            Projectile.penetrate = 3;
+            Projectile.usesLocalNPCImmunity = true;
+            Projectile.localNPCHitCooldown = -1;
             Projectile.aiStyle = 0;
-            Projectile.timeLeft = 600;
+            Projectile.timeLeft = LifetimeTicks;
             Projectile.DamageType = DamageClass.Magic;
-            Projectile.light = 0.5f;
         }
 
         public override bool? CanDamage()
         {
-            return Detached;
+            return Flying;
+        }
+
+        public override bool ShouldUpdatePosition()
+        {
+            return Flying;
+        }
+
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+            Vector2 start = Projectile.Center - direction * 80f;
+            Vector2 end = Projectile.Center + direction * 16f;
+            float collisionPoint = 0f;
+            return Collision.CheckAABBvLineCollision(targetHitbox.TopLeft(), targetHitbox.Size(),
+                start, end, CometWidth, ref collisionPoint);
         }
 
         public override void AI()
         {
-            Projectile.localAI[0]++;
+            Projectile.ai[0]++;
+            Projectile.timeLeft = System.Math.Max(1, LifetimeTicks - Timer + 1);
             Player player = Main.player[Projectile.owner];
-
-            if (!Detached)
+            if (!Flying)
             {
                 if (!player.active || player.dead)
                 {
                     Projectile.Kill();
                     return;
                 }
-                float angle = SlotAngle + Projectile.localAI[0] * OrbitSpeed;
-                Projectile.Center = player.Center + new Vector2(0f, -50f) + angle.ToRotationVector2() * OrbitRadius;
-                Projectile.velocity = Vector2.Zero;
 
-                if (Projectile.localAI[0] >= OrbitTicks)
+                float crownOffset = (Projectile.ai[2] - 2f) * 36f;
+                Projectile.Center = player.Center + new Vector2(crownOffset, -90f);
+                float progress = Timer / (float)FormationTicks;
+                WrathOfGoldVFX.Gather(Projectile.Center, MathHelper.Lerp(36f, 10f, progress), 3 + (int)(progress * 2f));
+
+                if (Timer == FormationTicks && Main.myPlayer == Projectile.owner)
                 {
-                    //Detach: hunt the nearest valid enemy, or fly out along the orbit tangent
-                    NPC target = FindTarget();
-                    Vector2 dir = target != null
-                        ? (target.Center - Projectile.Center).SafeNormalize(Vector2.UnitX)
-                        : (angle + MathHelper.PiOver2).ToRotationVector2();
-                    Projectile.velocity = dir * LaunchSpeed;
-                    Projectile.tileCollide = true;
-                    Projectile.timeLeft = 240;
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item72 with { Volume = 0.4f, Pitch = 0.6f }, Projectile.Center);
+                    Vector2 direction = (Main.MouseWorld - Projectile.Center).SafeNormalize(Vector2.UnitX * player.direction);
+                    Projectile.velocity = direction * LaunchSpeed;
+                    float bestScore = float.MaxValue;
+                    for (int i = 0; i < Main.maxNPCs; i++)
+                    {
+                        NPC candidate = Main.npc[i];
+                        if (!candidate.CanBeChasedBy(Projectile))
+                        {
+                            continue;
+                        }
+
+                        Vector2 offset = candidate.Center - Projectile.Center;
+                        float distance = offset.Length();
+                        Vector2 targetDirection = offset.SafeNormalize(direction);
+                        float alignment = Vector2.Dot(direction, targetDirection);
+                        bool visible = Collision.CanHitLine(Projectile.Center, 1, 1, candidate.Center, 1, 1);
+                        if (distance > 1400f || alignment < 0.6f || !visible)
+                        {
+                            continue;
+                        }
+
+                        float score = Vector2.Distance(candidate.Center, Main.MouseWorld) + distance * 0.1f;
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            Projectile.ai[1] = i + 1;
+                        }
+                    }
+
+                    Projectile.netUpdate = true;
                 }
             }
             else
             {
-                NPC target = FindTarget();
-                if (target != null)
+                Projectile.tileCollide = true;
+                if (Main.myPlayer == Projectile.owner)
                 {
-                    UsefulFunctions.SmoothHoming(Projectile, target.Center, 0.08f, LaunchSpeed, target.velocity, false);
+                    int targetIndex = (int)Projectile.ai[1] - 1;
+                    if (targetIndex >= 0 && targetIndex < Main.maxNPCs)
+                    {
+                        NPC target = Main.npc[targetIndex];
+                        if (target.CanBeChasedBy(Projectile))
+                        {
+                            Vector2 desired = (target.Center - Projectile.Center).SafeNormalize(Vector2.UnitX) * LaunchSpeed;
+                            Vector2 steering = Vector2.Lerp(Projectile.velocity, desired, 0.06f);
+                            Projectile.velocity = steering.SafeNormalize(Vector2.UnitX) * LaunchSpeed;
+                        }
+                        else
+                        {
+                            Projectile.ai[1] = 0f;
+                            Projectile.netUpdate = true;
+                        }
+                    }
+
+                    if (Timer % 6 == 0)
+                    {
+                        Projectile.netUpdate = true;
+                    }
+                }
+
+                WrathOfGoldVFX.Trail(Projectile, 6);
+            }
+
+            if (Timer >= FormationTicks && !releasePlayed)
+            {
+                releasePlayed = true;
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/Item/GlaiveBeam")
+                    {
+                        Volume = WrathOfGoldItem.CastSoundVolume,
+                        PitchVariance = 0.06f,
+                        MaxInstances = 2
+                    }, Projectile.Center);
+                    WrathOfGoldVFX.Burst(Projectile.Center, Projectile.velocity.SafeNormalize(Vector2.UnitX));
                 }
             }
 
-            //The sun: bright golden core with drifting flame
-            int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldFlame, 0f, 0f, 80, default, 1.5f);
-            Main.dust[dust].noGravity = true;
-            Main.dust[dust].velocity *= 0.15f;
-            if (Main.rand.NextBool(3))
+            if (!Main.dedServ)
             {
-                int sparkle = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldCoin, 0f, -0.5f, 0, default, 0.9f);
-                Main.dust[sparkle].noGravity = true;
+                Lighting.AddLight(Projectile.Center, 0.8f, 0.6f, 0.2f);
             }
-            Lighting.AddLight(Projectile.Center, 0.55f, 0.47f, 0.2f);
-        }
-
-        NPC FindTarget()
-        {
-            NPC best = null;
-            float bestDist = 800f;
-            for (int i = 0; i < Main.maxNPCs; i++)
-            {
-                NPC npc = Main.npc[i];
-                if (!npc.CanBeChasedBy(Projectile))
-                {
-                    continue;
-                }
-                float dist = Vector2.Distance(npc.Center, Projectile.Center);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    best = npc;
-                }
-            }
-            return best;
         }
 
         public override void OnKill(int timeLeft)
         {
-            for (int i = 0; i < 10; i++)
+            if (!Main.dedServ)
             {
-                Vector2 vel = Main.rand.NextVector2Circular(3f, 3f);
-                int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldFlame, vel.X, vel.Y, 80, default, 1.3f);
-                Main.dust[dust].noGravity = true;
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/HollowKnight/mage_lord_projectile_impact")
+                {
+                    Volume = WrathOfGoldItem.CastSoundVolume,
+                    MaxInstances = 2
+                }, Projectile.Center);
+                WrathOfGoldVFX.Burst(Projectile.Center, Projectile.velocity.SafeNormalize(Vector2.UnitX));
             }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            float progress = MathHelper.Clamp(Timer / (float)FormationTicks, 0f, 1f);
+            float length = MathHelper.Lerp(24f, CometLength, progress);
+            Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+            Vector2 end = Projectile.Center + direction * 16f;
+            Vector2 start = end - direction * length;
+            float opacity = progress * MathHelper.Min(1f, Projectile.timeLeft / 12f);
+            WrathOfGoldVFX.DrawBeam(start, end, CometWidth, opacity);
+            return false;
         }
     }
 }

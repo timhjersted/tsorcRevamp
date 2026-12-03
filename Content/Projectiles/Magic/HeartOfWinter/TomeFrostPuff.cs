@@ -7,7 +7,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
 {
     ///<summary>
     ///Heart of Winter left hold: one puff of the channeled frost breath. Billows out and dies down,
-    ///pierces everything with a local hit cooldown so the stream reads as continuous ticks.
+    ///Pierces enemies with a shared hit cooldown so overlapping puffs cannot stack hurt sounds.
     ///</summary>
     class TomeFrostPuff : ModProjectile
     {
@@ -20,8 +20,9 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
             Projectile.height = 20;
             Projectile.tileCollide = true;
             Projectile.penetrate = -1;
-            Projectile.usesLocalNPCImmunity = true;
-            Projectile.localNPCHitCooldown = 20;
+            // All puffs share this 20-tick window: three hits per second per enemy, even in a dense stream.
+            Projectile.usesIDStaticNPCImmunity = true;
+            Projectile.idStaticNPCHitCooldown = 20;
             Projectile.aiStyle = 0;
             Projectile.timeLeft = 40;
             Projectile.DamageType = DamageClass.Magic;

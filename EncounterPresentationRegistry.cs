@@ -102,11 +102,11 @@ namespace tsorcRevamp
         private static readonly HashSet<int> RequiredMajorClues = new()
         {
             6, 15,
-            17, 19, 22, 23, 24, 26, 28, 30,
+            17, 19, 22, 23, 24, 25, 27, 30,
             34, 35, 36, 39, 40, 44
         };
 
-        private static readonly HashSet<int> OptionalMajorClues = new() { 27, 33, 43, 47 };
+        private static readonly HashSet<int> OptionalMajorClues = new() { 28, 33, 43, 47 };
         private static readonly HashSet<int> OptionalFieldClues = new() { 1, 7, 14 };
         private static readonly HashSet<int> AlwaysRevealedClues = new() { 46, 47 };
 

@@ -12,7 +12,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Halberds
 {
     public class DarkrootHalberd : ModItem
     {
-        public const int BaseDamage = 360;
+        public const int BaseDamage = 315;
 
         public override void SetDefaults()
         {

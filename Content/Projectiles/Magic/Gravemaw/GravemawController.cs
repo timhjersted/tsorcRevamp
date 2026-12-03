@@ -165,7 +165,14 @@ namespace tsorcRevamp.Content.Projectiles.Magic.Gravemaw
             int remaining = Math.Max(channeling ? 2 : 0, UseTicks - (int)Timer);
             player.itemTime = remaining;
             player.itemAnimation = remaining;
-            if (!channeling && Timer >= UseTicks) Projectile.Kill();
+
+            // The tap window held itemAnimation at 2. PreItemCheck reads any rise as a new use, so without this a tap paid stamina twice.
+            player.GetModPlayer<tsorcRevampPlayer>().oldItemAnimation = remaining;
+
+            if (!channeling && Timer >= UseTicks)
+            {
+                Projectile.Kill();
+            }
         }
 
         // Cursor high hold — charge, then release the expanding Reliquary Nova.

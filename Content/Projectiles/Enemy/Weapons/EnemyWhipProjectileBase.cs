@@ -57,6 +57,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Weapons
         protected int Age => (int)Projectile.localAI[0];
         protected int LashAge => Age - TelegraphDuration;
         protected IReadOnlyList<Vector2> ControlPoints => _controlPoints;
+        /// <summary>True while the tip holds a player and tows them in.</summary>
+        protected bool IsLatched => _attachedPlayer >= 0;
 
         public override void SetStaticDefaults()
         {

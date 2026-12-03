@@ -189,7 +189,9 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             SpitTelegraph, SpitCombo, SpitRecover,
             CoilTelegraph, CoilBurst, CoilRecover,
             MortarTelegraph, MortarVolley, MortarRecover,
-            FissureTelegraph, FissureSlam, FissureRecover
+            FissureTelegraph, FissureSlam, FissureRecover,
+            MoltTelegraph, MoltErupt, MoltRecover,
+            MawInhale, MawLock, MawSnap, MawRecover
         }
         public enum SerpentAttackCard
         {
@@ -200,7 +202,9 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             Mortar,
             CoilBurst,
             FeintLunge,
-            Fissure
+            Fissure,
+            AbyssalMolt,
+            DevouringMaw
         }
         public AttackState Attack = AttackState.None;
         public int AttackTimer;          //counts down within the current attack phase
@@ -212,6 +216,14 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public int SpitTick;             //elapsed ticks within the spit combo
         public bool FeintToTailStab;     //below 50% HP: BiteLunge stops short of player and chains into a single fast TailStab
         public bool FissureWaveFired;    //true once FissureSlam has released its forward Destined Death ground wave
+        public int MoltCooldown;
+        public int MawCooldown;
+        public Vector2 MawPreviousMouth;
+        //Client-only deduplication of effects when a phase snapshot arrives partway through its timer.
+        public AttackState LastAbyssalVisualPhase;
+
+        public bool IsMoltAttack => Attack == AttackState.MoltTelegraph || Attack == AttackState.MoltErupt || Attack == AttackState.MoltRecover;
+        public bool IsAbyssalAttack => IsMoltAttack || Attack == AttackState.MawInhale || Attack == AttackState.MawLock || Attack == AttackState.MawSnap || Attack == AttackState.MawRecover;
 
         //Server/singleplayer-only shuffled grab bag so every move surfaces regularly without immediate repeats.
         public AttackBag<SerpentAttackCard> AttackBag;
@@ -222,12 +234,13 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public const int MouthTransitionTicks = MouthFrameTicks * (HeadFrameCount - 1);
         public int MouthTransitionTimer;
 
-        public bool IsLunging => Attack == AttackState.BiteLunge || Attack == AttackState.PounceLunge;
+        public bool IsLunging => Attack == AttackState.BiteLunge || Attack == AttackState.PounceLunge || Attack == AttackState.MawSnap;
         public bool IsTelegraphing =>
             Attack == AttackState.BiteTelegraph || Attack == AttackState.PounceTelegraph ||
             Attack == AttackState.BreathTelegraph || Attack == AttackState.SpitTelegraph ||
             Attack == AttackState.CoilTelegraph || Attack == AttackState.MortarTelegraph ||
-            Attack == AttackState.FissureTelegraph;
+            Attack == AttackState.FissureTelegraph || Attack == AttackState.MoltTelegraph ||
+            Attack == AttackState.MawInhale || Attack == AttackState.MawLock;
         public bool IsMouthAttackActive =>
             Attack == AttackState.BiteTelegraph || Attack == AttackState.BiteLunge ||
             Attack == AttackState.PounceTelegraph || Attack == AttackState.PounceLunge ||
@@ -235,7 +248,8 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             Attack == AttackState.SpitTelegraph || Attack == AttackState.SpitCombo ||
             Attack == AttackState.CoilTelegraph || Attack == AttackState.CoilBurst ||
             Attack == AttackState.MortarTelegraph || Attack == AttackState.MortarVolley ||
-            Attack == AttackState.FissureTelegraph || Attack == AttackState.FissureSlam;
+            Attack == AttackState.FissureTelegraph || Attack == AttackState.FissureSlam ||
+            Attack == AttackState.MawInhale || Attack == AttackState.MawLock || Attack == AttackState.MawSnap;
 
         //-- AcidBody (below 50% HP): body pieces trail purple dust + acid pools while slithering --
         public int AcidBodyTimer;      //>0 = actively trailing acid
@@ -278,7 +292,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         public int AmbushTimer;
         public int AmbushThresholdsTriggered; //how many 30% HP steps have already spent their ambush, so each fires once
 
-        //-- Scripted death: the body stays whole, thrashes, flops, drops loot, lies limp for 30s, then fades --
+        //-- Scripted death: the body stays whole, thrashes, flops, drops loot, lies limp for 6s, then fades --
         //CheckDead() intercepts the killing blow (see below); SerpentAI.RunDeathSequence plays the rest off DeathTimer.
         public bool IsDying;
         public int DeathTimer;          //ticks since the killing blow; synced, and every death phase is a window of it
@@ -351,7 +365,7 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         ///<summary>
         ///Intercepts every killing blow and never lets the vanilla kill through (always returns false). The first time,
         ///it pegs life at 1, stops damage, cancels whatever attack was running, and starts SerpentAI.RunDeathSequence,
-        ///which drops the loot itself through NPC.NPCLoot() when the body lands and removes the chain 30s later.
+        ///which drops the loot itself through NPC.NPCLoot() when the body lands, and removes the chain once it has lain there and faded.
         ///</summary>
         public override bool CheckDead()
         {
@@ -374,12 +388,27 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             NPC.life = 1;
             NPC.dontTakeDamage = true;
             NPC.netUpdate = true;
+
+            //A hit on a body piece copies the head's new life (now <= 0) onto that piece, and vanilla silently deletes any
+            //NPC at <= 0 life on its next update. One lost link dissolves the whole body and leaves only the head, so
+            //every piece is pegged back to 1 along with the head.
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC piece = Main.npc[i];
+                if (piece.active && piece.realLife == NPC.whoAmI && i != NPC.whoAmI)
+                {
+                    piece.life = 1;
+                    piece.dontTakeDamage = true;
+                    piece.netUpdate = true;
+                }
+            }
+
             return false;
         }
 
         public override void AI()
         {
-            //A dying serpent finishes its sequence (at most ~34s) even if every player is gone.
+            //A dying serpent finishes its sequence (~10s) even if every player is gone.
             if (!IsDying)
             {
                 despawnHandler.TargetAndDespawn(NPC.whoAmI);
@@ -394,6 +423,11 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             int[] bodyTypes = SerpentAI.BuildBodyTypes();
             //Base pursuit speed above 50% HP; SerpentAI boosts closing speed further at range and much more below 50% HP.
             SerpentAI.Run(NPC, ModContent.NPCType<GreatSerpentHead>(), bodyTypes, ModContent.NPCType<GreatSerpentTail>(), TotalSegmentCount, 5.2f);
+
+            if (!IsAbyssalAttack)
+            {
+                LastAbyssalVisualPhase = AttackState.None;
+            }
 
             //Advance the synced visual clock in AI so dedicated servers and clients count the same ticks.
             //FindFrame only reads it; rendering frequency cannot alter the opening sequence.
@@ -435,6 +469,9 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             writer.Write((byte)Math.Clamp(MouthTransitionTimer, 0, byte.MaxValue));
             writer.Write(FeintToTailStab);
             writer.Write(FissureWaveFired);
+            writer.Write((short)Math.Clamp(MoltCooldown, 0, short.MaxValue));
+            writer.Write((short)Math.Clamp(MawCooldown, 0, short.MaxValue));
+            writer.WriteVector2(MawPreviousMouth);
 
             writer.Write((byte)TailStab);
             writer.Write((byte)TailStabMode);
@@ -502,6 +539,9 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
             MouthTransitionTimer = reader.ReadByte();
             FeintToTailStab = reader.ReadBoolean();
             FissureWaveFired = reader.ReadBoolean();
+            MoltCooldown = reader.ReadInt16();
+            MawCooldown = reader.ReadInt16();
+            MawPreviousMouth = reader.ReadVector2();
 
             TailStab = (TailStabState)reader.ReadByte();
             TailStabMode = (TailStabKind)reader.ReadByte();
@@ -555,7 +595,12 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
 
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)
         {
-            if (Attack == AttackState.BiteLunge)
+            if (Attack == AttackState.MawSnap)
+            {
+                target.AddBuff(ModContent.BuffType<DestinedDeath>(), DestinedDeath.DefaultDurationTicks);
+                SerpentAI.SpawnAbyssalMawBurst(SerpentAI.MouthPosition(NPC), NPC.velocity.SafeNormalize(Vector2.UnitX));
+            }
+            else if (Attack == AttackState.BiteLunge)
             {
                 target.AddBuff(BuffID.Bleeding, 16 * 60, false);
             }
@@ -566,6 +611,41 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
                 int venomTicks = Math.Max(1, (int)Math.Round(5f * 60f / debuffMultiplier));
                 target.AddBuff(BuffID.Venom, venomTicks, false);
             }
+        }
+
+        public override bool ModifyCollisionData(Rectangle victimHitbox, ref int immunityCooldownSlot, ref MultipliableFloat damageMultiplier, ref Rectangle npcHitbox)
+        {
+            if (Attack != AttackState.MawSnap)
+            {
+                return false;
+            }
+
+            //The bite follows the visible jaws, including the motion between ticks; the ordinary head box
+            //would miss the projecting snout and could tunnel past a player at the 20px/t snap speed.
+            Vector2 mouth = SerpentAI.MouthPosition(NPC);
+            Vector2 forward = LungeVelocity.SafeNormalize(Vector2.UnitX);
+            Vector2 previousMouth = MawPreviousMouth;
+            if (Vector2.DistanceSquared(previousMouth, mouth) > 96f * 96f)
+            {
+                previousMouth = mouth;
+            }
+
+            float collisionPoint = 0f;
+            Vector2 jawRoot = mouth - forward * 30f;
+            Vector2 jawTip = mouth + forward * 14f;
+            bool intersects = Collision.CheckAABBvLineCollision(victimHitbox.TopLeft(), victimHitbox.Size(), jawRoot, jawTip, 26f * NPC.scale, ref collisionPoint);
+            if (!intersects)
+            {
+                intersects = Collision.CheckAABBvLineCollision(victimHitbox.TopLeft(), victimHitbox.Size(), previousMouth, mouth, 26f * NPC.scale, ref collisionPoint);
+            }
+
+            npcHitbox = Rectangle.Empty;
+            if (intersects && NPC.damage > 0)
+            {
+                npcHitbox = victimHitbox;
+            }
+
+            return false;
         }
 
         public override void FindFrame(int frameHeight)
@@ -582,6 +662,11 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
                     frame = gaspFrames[(DeathTimer / 5) % gaspFrames.Length];
                 }
             }
+            else if (Attack == AttackState.MawSnap)
+            {
+                int snapAge = SerpentAI.MawSnapTicks - AttackTimer;
+                frame = Math.Clamp(HeadFrameCount - 1 - snapAge / 4, 0, HeadFrameCount - 1);
+            }
             else if (IsMouthAttackActive)
             {
                 int openingFrame = HeadFrameCount - 1 - MouthTransitionTimer / MouthFrameTicks;
@@ -595,6 +680,36 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
         //the wide attached collar across the body; the separate neck now bridges the two NPC centers.
         static readonly Vector2 HeadDrawOrigin = new Vector2(38f, 64f);
         const float NeckSocketOverlap = 2f;
+
+        internal static Color SuperHardmodeGlowColor(NPC segment)
+        {
+            //Reuse DemonBase's additive body flash, held at 60% red for the SHM variant.
+            //Scale RGB by visibility before clearing alpha so cloak, tail retract, and corpse fades still work.
+            float visibility = 1f - segment.alpha / 255f;
+            Color glowColor = Color.Red * (0.6f * visibility);
+            glowColor.A = 0;
+            return glowColor;
+        }
+
+        internal static void DrawSuperHardmodeSegmentGlow(SpriteBatch spriteBatch, NPC segment, Vector2 screenPos)
+        {
+            if (!tsorcRevampWorld.SuperHardMode || Main.dedServ)
+            {
+                return;
+            }
+
+            Texture2D texture = TextureAssets.Npc[segment.type].Value;
+            Vector2 drawPosition = segment.Center - screenPos + new Vector2(0f, segment.gfxOffY);
+            Vector2 origin = segment.frame.Size() * 0.5f;
+            SpriteEffects effects = SpriteEffects.None;
+            if (segment.spriteDirection == 1)
+            {
+                effects = SpriteEffects.FlipHorizontally;
+            }
+
+            Color glowColor = SuperHardmodeGlowColor(segment);
+            spriteBatch.Draw(texture, drawPosition, segment.frame, glowColor, segment.rotation, origin, segment.scale, effects, 0f);
+        }
 
         public override void DrawBehind(int index)
         {
@@ -646,6 +761,11 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
                         }
 
                         spriteBatch.Draw(neckTexture, neckPosition, null, headColor, neckRotation, neckOrigin, neckScale, neckEffects, 0f);
+                        if (tsorcRevampWorld.SuperHardMode)
+                        {
+                            Color neckGlowColor = SuperHardmodeGlowColor(NPC);
+                            spriteBatch.Draw(neckTexture, neckPosition, null, neckGlowColor, neckRotation, neckOrigin, neckScale, neckEffects, 0f);
+                        }
                     }
                 }
             }
@@ -655,18 +775,46 @@ namespace tsorcRevamp.NPCs.Bosses.GreatSerpent
                 //When cloaked, draw a ghostly violet-white phantom afterimage trail ignoring cloak alpha so the strike
                 //reads clearly in the dark (Phantom / Cloak Double-Strike synergy).
                 bool cloakedLunge = CloakAlphaTarget > 0;
+                Color baseColor = headColor;
+                float trailOpacity = 0.6f;
+                if (cloakedLunge)
+                {
+                    baseColor = new Color(205, 130, 255);
+                    trailOpacity = 0.5f;
+                }
+
                 for (int k = 0; k < NPC.oldPos.Length; k++)
                 {
                     Vector2 drawPos = NPC.oldPos[k] + new Vector2(NPC.width / 2f, NPC.height / 2f) - screenPos;
                     float trailFade = (float)(NPC.oldPos.Length - k) / NPC.oldPos.Length;
-                    Color baseColor = cloakedLunge ? new Color(205, 130, 255) : NPC.GetAlpha(drawColor);
-                    float trailOpacity = cloakedLunge ? 0.5f : 0.6f;
                     Color color = baseColor * trailFade * trailOpacity;
                     spriteBatch.Draw(texture, drawPos, NPC.frame, color, NPC.rotation, HeadDrawOrigin, NPC.scale, effects, 0f);
                 }
             }
 
             spriteBatch.Draw(texture, NPC.Center - screenPos, NPC.frame, headColor, NPC.rotation, HeadDrawOrigin, NPC.scale, effects, 0f);
+            if (tsorcRevampWorld.SuperHardMode)
+            {
+                Color headGlowColor = SuperHardmodeGlowColor(NPC);
+                spriteBatch.Draw(texture, NPC.Center - screenPos, NPC.frame, headGlowColor, NPC.rotation, HeadDrawOrigin, NPC.scale, effects, 0f);
+            }
+
+            if (Attack == AttackState.MawInhale || Attack == AttackState.MawLock || Attack == AttackState.MawSnap)
+            {
+                float flashStrength = 0.3f;
+                if (Attack == AttackState.MawLock)
+                {
+                    flashStrength = 0.45f + 0.15f * (float)Math.Sin(AttackTimer * 0.8f);
+                }
+                else if (Attack == AttackState.MawSnap)
+                {
+                    flashStrength = 0.65f;
+                }
+
+                Color mawFlash = new Color(255, 130, 110, 0) * flashStrength;
+                spriteBatch.Draw(texture, NPC.Center - screenPos, NPC.frame, mawFlash, NPC.rotation, HeadDrawOrigin, NPC.scale, effects, 0f);
+            }
+
             return false;
         }
 

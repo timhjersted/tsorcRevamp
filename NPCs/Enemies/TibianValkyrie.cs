@@ -2933,6 +2933,9 @@ namespace tsorcRevamp.NPCs.Enemies
         void TestCapsule(Vector2 origin, Vector2 tip, float width, PuppetHandSlot hand, int expertDamage,
             ref bool hasPrevious, ref Vector2 previousOrigin, ref Vector2 previousTip)
         {
+            // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+            using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
             for (int i = 0; i < Main.maxPlayers; i++)
             {
                 Player player = Main.player[i];

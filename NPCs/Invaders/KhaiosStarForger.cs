@@ -815,6 +815,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 Vector2 breathDir = breathAngle.ToRotationVector2();
                 int breathDamage = EnemyDamage.Projectile(230);
 
+                // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
+                using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
+
                 for (int i = 0; i < Main.maxPlayers; i++)
                 {
                     Player player = Main.player[i];

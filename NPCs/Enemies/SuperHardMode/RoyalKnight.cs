@@ -8,11 +8,13 @@ using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Items.Armor.Enemy.RoyalKnightSet;
 using tsorcRevamp.Content.Items.Weapons.Enemy;
+using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy.Gwyn;
 using tsorcRevamp.Content.Projectiles.Enemy.RoyalKnightBolts;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
 using tsorcRevamp.NPCs.AI;
 using tsorcRevamp.NPCs.Invaders;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
@@ -39,6 +41,76 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         protected override string DespawnFlavorText => LangUtils.GetTextValue("NPCs.RoyalKnight.DespawnHandler");
         protected override Color DespawnFlavorColor => Color.Gold;
         protected override int DespawnDustType => DustID.GoldFlame;
+
+        // Only the Drake's summoned Knight uses this lifecycle; naturally spawned Knights retain their normal stats.
+        public const int DrakeEscortLife = 250000;
+        private const int DrakeEscortFadeTicks = 60;
+        private const int DrakeEscortWingBeatTicks = 60;
+        private int drakeOwner = -1;
+        private bool escortReleased;
+        private int escortFadeTimer = -1;
+        private int escortVisualTicks;
+        private bool escortManifestBurst;
+        private bool escortSettledBurst;
+        private bool escortExitBurst;
+
+        protected override bool DespawnsOnPartyWipe => drakeOwner < 0;
+        protected override bool HasSpectralOverlay => drakeOwner >= 0;
+        protected override float SpectralOverlayScale => 1f;
+        protected override float SpectralCoreTintStrength => 0f;
+        protected override bool SpectralKeepsArmorDyes => true;
+        protected override bool ShowSpectralGhostCopies => false;
+        protected override float SpectralCoreOpacity
+        {
+            get
+            {
+                if (escortFadeTimer >= 0)
+                {
+                    return MathHelper.Clamp(1f - escortFadeTimer / (float)DrakeEscortFadeTicks, 0f, 1f);
+                }
+
+                if (drakeOwner >= 0 && !escortReleased)
+                {
+                    NPC owner = Main.npc[drakeOwner];
+                    float timer = owner.ai[1] - HellkiteDrake.RoyalArrivalFadeStart;
+                    return MathHelper.Clamp(timer / HellkiteDrake.RoyalArrivalFadeTicks, 0f, 1f);
+                }
+
+                return 1f;
+            }
+        }
+
+        public void BeginDrakeEscort(int ownerIndex, Vector2 arrivalPosition)
+        {
+            drakeOwner = ownerIndex;
+            NPC.Center = arrivalPosition;
+            NPC.lifeMax = DrakeEscortLife;
+            NPC.life = DrakeEscortLife;
+            NPC.target = Main.npc[ownerIndex].target;
+            NPC.direction = Main.npc[ownerIndex].direction;
+            NPC.spriteDirection = NPC.direction;
+            NPC.noGravity = true;
+            NPC.noTileCollide = true;
+            NPC.dontTakeDamage = true;
+            NPC.netAlways = true;
+            NPC.netUpdate = true;
+            Flight = new EnemyFlightController(FlightConfig);
+            Flight.RequestHover(arrivalPosition);
+
+            tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            globalNPC.AllowDynamicEventNaturalDespawn = false;
+            globalNPC.CanTeleport = false;
+        }
+
+        public override bool CheckActive()
+        {
+            if (drakeOwner >= 0)
+            {
+                return false;
+            }
+
+            return base.CheckActive();
+        }
 
         // The rig draws at Knight of Gwyn's old 1.35 size. DrawPlayer scales every layer about the feet, so the drawn
         // grips stay aligned; gameplay points (blade capsule, arrow nock, tip dust) are scaled the same way below.
@@ -860,7 +932,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         {
             get
             {
-                if (_setPiece == KnightSetPiece.PhaseTwo)
+                if (escortFadeTimer >= 0 || _setPiece == KnightSetPiece.PhaseTwo)
                 {
                     return true;
                 }
@@ -1987,6 +2059,11 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
         public override void AI()
         {
+            if (drakeOwner >= 0 && TickDrakeEscort())
+            {
+                return;
+            }
+
             bool server = Main.netMode != NetmodeID.MultiplayerClient;
 
             if (server)
@@ -2022,6 +2099,187 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             TickWeaponSwapCues(previousPhase);
             TickPresentation();
             _lastPhase = Phase;
+        }
+
+        private bool TickDrakeEscort()
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            NPC owner = Main.npc[drakeOwner];
+            HellkiteDrake drake = owner.ModNPC as HellkiteDrake;
+            bool ownerAlive = owner.active && drake != null && drake.RoyalKnightIndex == NPC.whoAmI
+                && drake.State != HellkiteDrake.DrakeState.Collapse && owner.ai[3] == 0f;
+            NPC.timeLeft = 750;
+            NPC.damage = 0;
+
+            if (authority && !ownerAlive && escortFadeTimer < 0)
+            {
+                OnStagger(NPC);
+                escortFadeTimer = 0;
+                NPC.netUpdate = true;
+
+                // Retire only this Knight's remaining hitboxes and shots; child projectiles inherit source attribution.
+                for (int i = 0; i < Main.maxProjectiles; i++)
+                {
+                    Projectile projectile = Main.projectile[i];
+                    if (!projectile.active || !projectile.hostile)
+                    {
+                        continue;
+                    }
+
+                    tsorcGlobalProjectile globalProjectile = projectile.GetGlobalProjectile<tsorcGlobalProjectile>();
+                    if (globalProjectile.SourceNPCIndex == NPC.whoAmI && globalProjectile.SourceNPCType == NPC.type)
+                    {
+                        projectile.Kill();
+                    }
+                }
+            }
+
+            if (escortFadeTimer >= 0)
+            {
+                // Cancel the puppet before it can issue another hitbox. Dismissal is removal, so it grants no death loot.
+                NPC.dontTakeDamage = true;
+                NPC.noGravity = true;
+                NPC.noTileCollide = true;
+                NPC.velocity = Vector2.Zero;
+                SetDisplayWeapon(MeleeWeaponItemType, swing: false);
+                if (!Main.dedServ)
+                {
+                    SpawnEscortDust(burst: false, converging: false);
+                    if (escortFadeTimer >= DrakeEscortFadeTicks - 6 && !escortExitBurst)
+                    {
+                        escortExitBurst = true;
+                        SpawnEscortDust(burst: true, converging: false);
+                    }
+                }
+
+                escortFadeTimer = Math.Min(escortFadeTimer + 1, DrakeEscortFadeTicks);
+                if (authority && escortFadeTimer >= DrakeEscortFadeTicks)
+                {
+                    NPC.active = false;
+                    if (Main.netMode == NetmodeID.Server)
+                    {
+                        NetMessage.SendData(MessageID.SyncNPC, number: NPC.whoAmI);
+                    }
+                }
+
+                return true;
+            }
+
+            if (!escortReleased)
+            {
+                NPC.dontTakeDamage = true;
+                NPC.noGravity = true;
+                NPC.noTileCollide = true;
+                NPC.velocity = Vector2.Zero;
+                SetDisplayWeapon(MeleeWeaponItemType, swing: false);
+                if (ownerAlive && drake.State == HellkiteDrake.DrakeState.RoyalArrival)
+                {
+                    if (!Main.dedServ)
+                    {
+                        Flight.AnimateScriptedWings(drake.StateTimer, DrakeEscortWingBeatTicks);
+                    }
+
+                    NPC.Center = drake.RoyalArrivalPosition;
+                    NPC.target = owner.target;
+                    NPC.direction = drake.Facing;
+                    NPC.spriteDirection = NPC.direction;
+                    if (!Main.dedServ && drake.StateTimer >= HellkiteDrake.RoyalArrivalFadeStart)
+                    {
+                        bool forming = drake.StateTimer < HellkiteDrake.RoyalArrivalFadeStart + HellkiteDrake.RoyalArrivalFadeTicks;
+                        SpawnEscortDust(burst: false, converging: forming);
+                        if (!forming && !escortManifestBurst)
+                        {
+                            escortManifestBurst = true;
+                            SpawnEscortDust(burst: true, converging: false);
+                            SoundEngine.PlaySound(SoundID.Item29, NPC.Center);
+                        }
+
+                        if (drake.StateTimer >= HellkiteDrake.RoyalDescentEnd && !escortSettledBurst)
+                        {
+                            escortSettledBurst = true;
+                            SpawnEscortDust(burst: true, converging: false);
+                        }
+                    }
+
+                    return true;
+                }
+
+                if (!authority || !ownerAlive)
+                {
+                    return true;
+                }
+
+                escortReleased = true;
+                NPC.dontTakeDamage = false;
+                NPC.noTileCollide = false;
+                Flight.RequestHover(NPC.Center);
+                Flight.HoverAnchor = null;
+                _minFlightTicks = 120;
+                _flightCooldown = FlightCooldown;
+                EnterPhase(AttackPhase.MeleeRecovery, 30);
+                NPC.netUpdate = true;
+            }
+
+            return false;
+        }
+
+        private void SpawnEscortDust(bool burst, bool converging)
+        {
+            escortVisualTicks++;
+            int bodyCount = 3;
+            int sparkCount = 2;
+            int hazeCount = 0;
+            if (escortVisualTicks % 2 == 0)
+            {
+                hazeCount = 1;
+            }
+
+            if (burst)
+            {
+                bodyCount = 30;
+                sparkCount = 18;
+                hazeCount = 12;
+            }
+
+            // Three separate lifetimes: bright gold body, small fast glints, then slow billowing gold haze.
+            // Descent peaks at 4.27px/t: three body motes keep spacing below 1.43px; jitter ceiling is 1.68.
+            for (int i = 0; i < bodyCount; i++)
+            {
+                Vector2 offset = Main.rand.NextVector2Circular(26f, 38f);
+                Vector2 drift = offset.SafeNormalize(Vector2.UnitY) * Main.rand.NextFloat(1.4f, 3.2f);
+                if (converging)
+                {
+                    drift *= -1f;
+                }
+
+                int dustType = DustID.GoldFlame;
+                if (i % 2 == 0)
+                {
+                    dustType = DustID.YellowTorch;
+                }
+
+                Dust body = Dust.NewDustPerfect(NPC.Center + offset, dustType, drift, 40, default, Main.rand.NextFloat(0.95f, 1.4f));
+                body.noGravity = true;
+            }
+
+            for (int i = 0; i < sparkCount; i++)
+            {
+                Vector2 drift = Main.rand.NextVector2Circular(6f, 6f);
+                Dust spark = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(20f, 32f),
+                    DustID.AncientLight, drift, 15, new Color(255, 232, 160), Main.rand.NextFloat(0.5f, 0.85f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < hazeCount; i++)
+            {
+                Dust haze = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(24f, 34f), DustID.Smoke,
+                    new Vector2(0f, -0.6f), 150, new Color(190, 142, 55), Main.rand.NextFloat(0.55f, 0.75f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = 1.5f;
+            }
+
+            Lighting.AddLight(NPC.Center, new Vector3(0.7f, 0.45f, 0.08f));
         }
 
         /// <summary>Weapon swap (attack-quality §2): the bow appears on the first ranged-telegraph tick with a gold+electric
@@ -2243,6 +2501,14 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         // inside its own read, which reads _groundingArmed / _airVolley), then base. Same order on read. ──────────────────
         public override void SendExtraAI(BinaryWriter writer)
         {
+            writer.Write(drakeOwner);
+            writer.Write(escortReleased);
+            writer.Write(escortFadeTimer);
+            if (drakeOwner >= 0)
+            {
+                writer.Write(NPC.life);
+            }
+
             writer.Write(_phaseTwo);
             writer.Write(_groundingArmed);
             writer.Write(_airVolley);
@@ -2261,6 +2527,22 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
+            drakeOwner = reader.ReadInt32();
+            escortReleased = reader.ReadBoolean();
+            escortFadeTimer = reader.ReadInt32();
+            if (drakeOwner >= 0)
+            {
+                // Vanilla's full-health flag resolves against local defaults (150k); send current life explicitly
+                // so both full health and partially damaged values above that default stay exact on clients.
+                NPC.life = reader.ReadInt32();
+                NPC.lifeMax = DrakeEscortLife;
+                NPC.noTileCollide = !escortReleased || escortFadeTimer >= 0;
+                NPC.dontTakeDamage = !escortReleased || escortFadeTimer >= 0;
+                tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+                globalNPC.AllowDynamicEventNaturalDespawn = false;
+                globalNPC.CanTeleport = false;
+            }
+
             _phaseTwo = reader.ReadBoolean();
             _groundingArmed = reader.ReadBoolean();
             _airVolley = reader.ReadBoolean();

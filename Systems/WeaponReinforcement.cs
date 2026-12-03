@@ -21,6 +21,7 @@ using tsorcRevamp.Content.Items.Weapons.Magic.Tomes;
 using tsorcRevamp.Content.Items.Weapons.Magic.Tomes.CausticMaw;
 using tsorcRevamp.Content.Items.Weapons.Melee.Axes;
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords;
+using tsorcRevamp.Content.Items.Weapons.Melee.Halberds;
 using tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang;
 using tsorcRevamp.Content.Items.Weapons.Ranged.Bows;
 using tsorcRevamp.Content.Items.Weapons.Ranged.Bows.SerpentsCoil;
@@ -53,6 +54,8 @@ namespace tsorcRevamp.Systems
 
     public sealed class WeaponReinforcementEntry
     {
+        // Radiant weapons are the Super Hardmode group: native +5, up to +10, damage only (no milestone perks). Only the tooltip badge reads this.
+        public bool IsRadiant { get; init; }
         public byte NativeLevel { get; init; }
         public byte MaxLevel { get; init; }
         public int[] DamageByLevel { get; init; }
@@ -546,7 +549,7 @@ namespace tsorcRevamp.Systems
                 {
                     NativeLevel = 0,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 22, 32, 52, 54, 70, 130, 155, 180, 208, 242, 280 },
+                    DamageByLevel = new[] { 22, 32, 52, 66, 95, 195, 250, 290, 335, 390, 450 },
                     MilestonePerks = new Dictionary<byte, ReinforcementPerk>
                     {
                         [2] = new ReinforcementPerk
@@ -684,18 +687,48 @@ namespace tsorcRevamp.Systems
                         }
                     }
                 },
-                // Provisional +5..+10 SHM curves (pending WeaponBench tuning runs)
+                // Radiant weapons (+5..+10). The per-spell damage multipliers of the two tomes live in their controllers.
                 [ModContent.ItemType<HeartOfWinter>()] = new WeaponReinforcementEntry
                 {
+                    IsRadiant = true,
                     NativeLevel = MaxPreShmLevel,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 95, 110, 128, 148, 172, 200 }
+                    DamageByLevel = new[] { 95, 118, 135, 153, 174, 198 }
                 },
                 [ModContent.ItemType<WrathOfGold>()] = new WeaponReinforcementEntry
                 {
+                    IsRadiant = true,
                     NativeLevel = MaxPreShmLevel,
                     MaxLevel = MaxShmLevel,
-                    DamageByLevel = new[] { 95, 110, 128, 148, 172, 200 }
+                    DamageByLevel = new[] { 95, 118, 135, 153, 174, 198 }
+                },
+                [ModContent.ItemType<ArtoriasGreatsword>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 330, 420, 485, 565, 655, 760 }
+                },
+                [ModContent.ItemType<GrandOolacileAxe>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 300, 380, 445, 515, 595, 690 }
+                },
+                [ModContent.ItemType<DarkrootHalberd>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { DarkrootHalberd.BaseDamage, 400, 465, 540, 625, 725 }
+                },
+                [ModContent.ItemType<AbyssalFang>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 250, 320, 370, 430, 495, 575 }
                 },
                 [ModContent.ItemType<SerpentsFangItem>()] = new WeaponReinforcementEntry
                 {
@@ -1308,7 +1341,14 @@ namespace tsorcRevamp.Systems
                 }
             }
 
-            string badgeText = LangUtils.GetTextValue("UI.WeaponReinforcement.TooltipBadge", displayedLevel, entry.MaxLevel);
+            string badgeKey = "UI.WeaponReinforcement.TooltipBadge";
+
+            if (entry.IsRadiant)
+            {
+                badgeKey = "UI.WeaponReinforcement.RadiantBadge";
+            }
+
+            string badgeText = LangUtils.GetTextValue(badgeKey, displayedLevel, entry.MaxLevel);
             tooltips.Add(new TooltipLine(Mod, "ReinforcementBadge", badgeText));
 
             if (entry.MilestonePerks != null)

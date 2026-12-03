@@ -3914,7 +3914,7 @@ namespace tsorcRevamp.NPCs.Special
             bool openingWaits = StoryCutscenes.BuriedSceneDue(Main.LocalPlayer) || StoryCutscenes.IsBuriedSceneRunning;
             if (!foundProp && openingWaits)
             {
-                Rectangle fullScreen = new Rectangle(0, 0, (int)(Main.screenWidth / Main.UIScale) + 2, (int)(Main.screenHeight / Main.UIScale) + 2);
+                Rectangle fullScreen = new Rectangle(0, 0, Main.screenWidth + 2, Main.screenHeight + 2);
                 Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, fullScreen, new Rectangle(0, 0, 1, 1), Color.Black);
             }
 
@@ -3956,8 +3956,9 @@ namespace tsorcRevamp.NPCs.Special
             SpriteBatch spriteBatch = Main.spriteBatch;
             Texture2D pixel = TextureAssets.MagicPixel.Value;
             Rectangle pixelSource = new Rectangle(0, 0, 1, 1);
-            float uiWidth = Main.screenWidth / Main.UIScale;
-            float uiHeight = Main.screenHeight / Main.UIScale;
+            // Already in UI units: this draws in an InterfaceScaleType.UI layer.
+            float uiWidth = Main.screenWidth;
+            float uiHeight = Main.screenHeight;
             Rectangle fullScreen = new Rectangle(0, 0, (int)uiWidth + 2, (int)uiHeight + 2);
 
             if (cue == StoryCue.GraveDark)

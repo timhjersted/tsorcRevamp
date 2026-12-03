@@ -2745,16 +2745,21 @@ namespace tsorcRevamp
                 if (!IsEventDisabled(QueuedEvents[i]) && QueuedEvents[i].condition() && !QueuedEvents[i].blockedBossEvent)
                 {
                     //Wait 5 seconds (300 ticks) and show the player a flashing dust warning before it reactivates
+                    //Events with a hidden ring only wait: the warning would give away where they are
                     if (QueuedEvents[i].eventCooldownTimer > 0)
                     {
                         QueuedEvents[i].eventCooldownTimer--;
-                        if (QueuedEvents[i].square)
+
+                        if (QueuedEvents[i].visible)
                         {
-                            DrawSquareEvent(QueuedEvents[i].centerpoint, QueuedEvents[i].radius, QueuedEvents[i].dustID, true);
-                        }
-                        else
-                        {
-                            DrawCircularEvent(QueuedEvents[i].centerpoint, QueuedEvents[i].radius, QueuedEvents[i].dustID, true);
+                            if (QueuedEvents[i].square)
+                            {
+                                DrawSquareEvent(QueuedEvents[i].centerpoint, QueuedEvents[i].radius, QueuedEvents[i].dustID, true);
+                            }
+                            else
+                            {
+                                DrawCircularEvent(QueuedEvents[i].centerpoint, QueuedEvents[i].radius, QueuedEvents[i].dustID, true);
+                            }
                         }
                     }
                     else
@@ -3391,7 +3396,9 @@ namespace tsorcRevamp
                     {
                         //If it's not marked as killed by a player, is indeed alive, and is the proper type then the event isn't over
                         //(The type check is to ensure the index of the NPC was not replaced with another)
-                        if (eventNPCs[i].npc.active && eventNPCs[i].npc.type == eventNPCs[i].type)
+                        bool placedNpcAlive = eventNPCs[i].npc.active && eventNPCs[i].npc.type == eventNPCs[i].type;
+                        bool successorsAlive = eventNPCs[i].FightContinues != null && eventNPCs[i].FightContinues();
+                        if (placedNpcAlive || successorsAlive)
                         {
                             oneAlive = true;
                         }
@@ -3698,6 +3705,7 @@ namespace tsorcRevamp
                 for (int i = 0; i < eventNPCs.Count; i++)
                 {
                     eventNPCs[i].killed = false;
+                    eventNPCs[i].FightContinues = null;
                 }
             }
 
@@ -3752,6 +3760,10 @@ namespace tsorcRevamp
 
         //Whether it has been killed
         public bool killed;
+
+        //Set when the placed NPC hands its fight to other NPCs (the Golem to Ornstein and Smough). While it returns true the
+        //event keeps running without the original; a successor whose global NPC carries this event completes it in OnKill.
+        public Func<bool> FightContinues;
 
         //Where it should spawn
         public Vector2 spawnCoords;

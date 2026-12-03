@@ -23,9 +23,14 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
         const int TapWindow = 18;           // released before this = the tap spell
         const int ChargeTicks = 60;         // cursor-low hold: charge time after the window before the nova
         const int BreathManaInterval = 9;   // base ticks between breath mana/stamina upkeep pulses
-        const int BreathSpawnInterval = 3;  // base ticks between frost puff volleys
+        const int BreathSpawnInterval = 6;  // minimum ticks between frost puff volleys
         const int BreathManaCost = 6;       // per breath upkeep pulse
         const int NovaManaCost = 20;        // surcharge on releasing the freeze ring
+
+        // Damage of each held spell relative to the tome's; the taps deal 1x per projectile. Set so the breath (3 hits/s) lands
+        // near the taps' single-target DPS, and the ring (one hit per charge, on everything in range) at a bit over half.
+        const float BreathDamageMultiplier = 2.25f;
+        const float NovaDamageMultiplier = 4.5f;
 
         int Mode => (int)Projectile.ai[0];
         bool UsesRightClick => Projectile.ai[1] == 1f;
@@ -36,7 +41,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
         int UseTicks => Math.Max(1, (int)EffectiveUseTime);
         int ScaledChargeTicks => ScaleInterval(ChargeTicks);
         int ScaledBreathManaInterval => ScaleInterval(BreathManaInterval);
-        int ScaledBreathSpawnInterval => ScaleInterval(BreathSpawnInterval);
+        int ScaledBreathSpawnInterval => Math.Max(BreathSpawnInterval, ScaleInterval(BreathSpawnInterval));
 
         bool castFinished;
         bool novaRepeating;
@@ -191,19 +196,22 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
                     return;
                 }
 
-                SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.7f, Pitch = -0.2f }, cursor);
-                for (int i = -1; i <= 1; i++)
+                SoundEngine.PlaySound(SoundID.Item28 with { Volume = 0.3f, Pitch = 0.1f, MaxInstances = 2 }, cursor);
+                // Deal all five sheet variants once per cast; ai[2] keeps the chosen frame identical on clients.
+                int firstVariant = Projectile.identity % TomeIceSpike.VariantCount;
+                for (int i = 0; i < TomeIceSpike.VariantCount; i++)
                 {
-                    float x = cursor.X + i * 26f;
+                    float x = cursor.X + (i - 2) * 52f;
                     float colGround = FindGroundY(new Vector2(x, groundY - 40f), 8);
                     if (colGround < 0f)
                     {
                         continue;
                     }
 
-                    Projectile.NewProjectile(Projectile.GetSource_FromThis(), new Vector2(x, colGround - 27f), Vector2.Zero,
+                    int variant = (firstVariant + i) % TomeIceSpike.VariantCount;
+                    Projectile.NewProjectile(Projectile.GetSource_FromThis(), new Vector2(x, colGround - TomeIceSpike.SpikeHeight / 2f), Vector2.Zero,
                         ModContent.ProjectileType<TomeIceSpike>(), Projectile.damage, Projectile.knockBack,
-                        Projectile.owner, 6f + (i + 1) * 4f, 1f);
+                        Projectile.owner, 6f + i * 8f, 1f, variant);
                 }
             }
         }
@@ -225,6 +233,9 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
             int remaining = Math.Max(channeling ? 2 : 0, UseTicks - (int)Timer);
             player.itemTime = remaining;
             player.itemAnimation = remaining;
+
+            // The tap window held itemAnimation at 2. PreItemCheck reads any rise as a new use, so without this a tap paid stamina twice.
+            player.GetModPlayer<tsorcRevampPlayer>().oldItemAnimation = remaining;
 
             if (!channeling && Timer >= UseTicks)
             {
@@ -285,7 +296,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
                 {
                     Vector2 mouth = player.Center + new Vector2(player.direction * 14f, -4f);
                     Vector2 aimDir = (Main.MouseWorld - mouth).SafeNormalize(Vector2.UnitX * player.direction);
-                    int puffDamage = (int)(Projectile.damage * 0.5f);
+                    int puffDamage = (int)(Projectile.damage * BreathDamageMultiplier);
 
                     for (int i = 0; i < 2; i++)
                     {
@@ -350,7 +361,7 @@ namespace tsorcRevamp.Content.Projectiles.Magic.HeartOfWinter
                 if (player.CheckMana(NovaManaCost, true))
                 {
                     SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.9f, Pitch = -0.6f }, player.Center);
-                    int ringDamage = (int)(Projectile.damage * 1.5f);
+                    int ringDamage = (int)(Projectile.damage * NovaDamageMultiplier);
                     Projectile.NewProjectile(Projectile.GetSource_FromThis(), player.Center, Vector2.Zero,
                         ModContent.ProjectileType<TomeFreezeRing>(), ringDamage, Projectile.knockBack * 1.5f,
                         Projectile.owner, 260f);

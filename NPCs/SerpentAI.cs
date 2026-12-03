@@ -236,7 +236,7 @@ namespace tsorcRevamp.NPCs
         const int DeathFlailTicks = 110;          //~1.8s rearing up and thrashing
         const int DeathFlopTicks = 45;            //~0.75s falling flat; DeathFallGravity covers a ~600px drop in that time
         public const int DeathLootTick = DeathFlailTicks + DeathFlopTicks; //loot, OnKill and "has been defeated" fire on this tick
-        const int DeathLimpTicks = 30 * 60;       //the corpse lies still for 30s
+        const int DeathLimpTicks = 6 * 60;        //the whole corpse lies still for 6s
         const int DeathCorpseFadeTicks = 90;      //then fades out over 1.5s
         const int DeathEndTick = DeathLootTick + DeathLimpTicks + DeathCorpseFadeTicks;
         const float DeathFlailRisePixels = 70f;   //how far the head rears up above where it died
@@ -524,7 +524,7 @@ namespace tsorcRevamp.NPCs
                 }
 
                 //AcidBody: active body pieces (not the tail) trail purple dust + acid pools on the ground they cross
-                if (!isTail && headData.AcidBodyTimer > 0)
+                if (!isTail && headData.AcidBodyTimer > 0 && !headData.IsAbyssalAttack)
                 {
                     ApplyAcidBodyTrail(npc);
                 }
@@ -918,11 +918,12 @@ namespace tsorcRevamp.NPCs
         const float TailExtendRate = 0.045f; //~1/rate ticks to fully pop out or retract
 
         ///<summary>Idles at 0 (hidden); the instant a tail attack starts, ramps to 1 so the tail pokes out
-        ///smoothly through the Coiling windup, then eases back to 0 once the attack ends.</summary>
+        ///smoothly through the Coiling windup, then eases back to 0 once the attack ends. A dying serpent holds it
+        ///at 1, so the corpse shows its tail as well.</summary>
         static void UpdateTailExtend(GreatSerpentHead data)
         {
             float target = 0f;
-            if (data.TailStab != GreatSerpentHead.TailStabState.None || data.TailFlickAmount > 0f)
+            if (data.IsDying || data.TailStab != GreatSerpentHead.TailStabState.None || data.TailFlickAmount > 0f)
             {
                 target = 1f;
             }
@@ -958,6 +959,16 @@ namespace tsorcRevamp.NPCs
             //Contact damage is OFF by default; only specific attack states below turn it back on.
             npc.damage = 0;
 
+            if (data.MoltCooldown > 0)
+            {
+                data.MoltCooldown--;
+            }
+
+            if (data.MawCooldown > 0)
+            {
+                data.MawCooldown--;
+            }
+
             //Passive tail flick curl amount: eases toward 1 while a flick is wanted and back to 0 otherwise. Runs
             //before the stagger/passive branches so a flick interrupted by a hit or a stagger still lays itself
             //back down instead of leaving the tail frozen up in the air.
@@ -980,12 +991,35 @@ namespace tsorcRevamp.NPCs
             UpdateAcidBody(npc, data);
             UpdateTailExtend(data);
 
-            if (data.ChargeCooldown > 0) { data.ChargeCooldown--; }
-            if (data.RippleCooldown > 0) { data.RippleCooldown--; }
-            if (data.AttackCooldown > 0) { data.AttackCooldown--; }
-            if (data.TailStabCooldown > 0) { data.TailStabCooldown--; }
-            if (data.CrossOverCooldown > 0) { data.CrossOverCooldown--; }
-            if (data.CloakCooldown > 0) { data.CloakCooldown--; }
+            if (data.ChargeCooldown > 0)
+            {
+                data.ChargeCooldown--;
+            }
+
+            if (data.RippleCooldown > 0)
+            {
+                data.RippleCooldown--;
+            }
+
+            if (data.AttackCooldown > 0)
+            {
+                data.AttackCooldown--;
+            }
+
+            if (data.TailStabCooldown > 0)
+            {
+                data.TailStabCooldown--;
+            }
+
+            if (data.CrossOverCooldown > 0)
+            {
+                data.CrossOverCooldown--;
+            }
+
+            if (data.CloakCooldown > 0)
+            {
+                data.CloakCooldown--;
+            }
 
             //Passive until struck. Any drop in the head's life (body hits reach it through realLife) provokes it for
             //good; after that every branch below runs exactly as it always has. The authority decides, clients follow
@@ -1609,7 +1643,7 @@ namespace tsorcRevamp.NPCs
             data.LastAction = "dying";
             int deathTick = data.DeathTimer;
 
-            //Lay a curled tail back down and pull the tail tip in, the same way the living snake does after a flick.
+            //Lay a curled tail back down, and slide the tail tip out so it stays visible on the corpse (UpdateTailExtend).
             data.TailFlickAmount = Math.Max(0f, data.TailFlickAmount - 1f / TailFlickLowerTicks);
             UpdateTailExtend(data);
 
@@ -2425,6 +2459,13 @@ namespace tsorcRevamp.NPCs
         ///<summary>Below 50% HP: cycle 10s of acid-trailing on / 10s off. Body segments read AcidBodyTimer.</summary>
         static void UpdateAcidBody(NPC npc, GreatSerpentHead data)
         {
+            //Keep the authored escape and punish windows clear. Existing pools expire normally;
+            //the body cannot start a fresh acid cycle until the abyssal sequence has finished.
+            if (data.IsAbyssalAttack)
+            {
+                return;
+            }
+
             if (npc.life > npc.lifeMax / 2)
             {
                 return;
@@ -3516,6 +3557,21 @@ namespace tsorcRevamp.NPCs
         const int FissureDamage = 55;
         const float FissureWaveTravelPixels = 680f;
 
+        //SHM signatures: a fixed shell hazard, and a pull that stops 25t before a locked, rollable bite.
+        internal const int MoltTellTicks = 60;
+        internal const int MoltEruptTicks = 12;
+        internal const int MoltRecoverTicks = 60;
+        const int MoltDamage = 30;
+        const int MoltCooldownTicks = 900;
+        const int MawInhaleTicks = 45;
+        const int MawLockTicks = 25;
+        internal const int MawSnapTicks = 16;
+        const int MawRecoverTicks = 72;
+        const int MawContactDamage = 80;
+        const int MawCooldownTicks = 540;
+        const float MawPullRange = 400f;
+        const float MawPullPixels = 2f;
+
         //The last TelegraphCommitTicks of a telegraph are hyper-armor (white flash fires here); before that the
         //windup is stagger-cancellable, matching the FighterAI AddAttack telegraph/commit convention.
         const int TelegraphCommitTicks = 25;
@@ -3626,7 +3682,7 @@ namespace tsorcRevamp.NPCs
         const float MouthForwardPixels = 46f;
         const float MouthSidePixels = 16f;
 
-        static Vector2 MouthPosition(NPC npc)
+        internal static Vector2 MouthPosition(NPC npc)
         {
             float sideSign = -1f;
             if (Math.Sin(npc.rotation) > 0f)
@@ -3703,6 +3759,8 @@ namespace tsorcRevamp.NPCs
 
                     if (tsorcRevampWorld.SuperHardMode)
                     {
+                        cards.Add(GreatSerpentHead.SerpentAttackCard.AbyssalMolt);
+                        cards.Add(GreatSerpentHead.SerpentAttackCard.DevouringMaw);
                         cards.Add(GreatSerpentHead.SerpentAttackCard.Fissure);
                         if (phaseTwo)
                         {
@@ -3763,6 +3821,13 @@ namespace tsorcRevamp.NPCs
                                 && data.TailStabCooldown <= 0 && hasTailReach;
                         case GreatSerpentHead.SerpentAttackCard.Fissure:
                             return tsorcRevampWorld.SuperHardMode && distTiles <= FissureRangeTiles;
+                        case GreatSerpentHead.SerpentAttackCard.AbyssalMolt:
+                            return tsorcRevampWorld.SuperHardMode && data.MoltCooldown <= 0 && distTiles <= 36f
+                                && !IsInWater(npc) && AbyssalArenaClear(npc, 2400f);
+                        case GreatSerpentHead.SerpentAttackCard.DevouringMaw:
+                            return tsorcRevampWorld.SuperHardMode && data.MawCooldown <= 0 && distTiles <= 18f
+                                && Math.Abs(player.Center.Y - npc.Center.Y) <= 80f
+                                && !IsInWater(npc) && AbyssalArenaClear(npc, 480f);
                         default:
                             return false;
                     }
@@ -3814,6 +3879,14 @@ namespace tsorcRevamp.NPCs
                     chosen = GreatSerpentHead.AttackState.FissureTelegraph;
                     telegraph = FissureTelegraphTicks;
                     break;
+                case GreatSerpentHead.SerpentAttackCard.AbyssalMolt:
+                    chosen = GreatSerpentHead.AttackState.MoltTelegraph;
+                    telegraph = MoltTellTicks;
+                    break;
+                case GreatSerpentHead.SerpentAttackCard.DevouringMaw:
+                    chosen = GreatSerpentHead.AttackState.MawInhale;
+                    telegraph = MawInhaleTicks;
+                    break;
                 default:
                     return;
             }
@@ -3822,6 +3895,45 @@ namespace tsorcRevamp.NPCs
             data.AttackTimer = telegraph;
             data.MouthTransitionTimer = GreatSerpentHead.MouthTransitionTicks;
             data.AttackAnchorY = npc.position.Y;
+
+            if (data.IsAbyssalAttack)
+            {
+                //Reveal before the tell, and prevent an old navigation plan or tail flick from changing its pose.
+                data.CloakAlphaTarget = 0;
+                data.CloakTimer = 0;
+                data.CloakCooldown = Math.Max(data.CloakCooldown, 240);
+                npc.alpha = 0;
+                data.CrossingOver = false;
+                data.TailFlickWanted = false;
+                data.Plan = null;
+                data.PlanIndex = 0;
+                data.LungeVelocity = Vector2.Zero;
+
+                if (chosen == GreatSerpentHead.AttackState.MoltTelegraph)
+                {
+                    data.MoltCooldown = MoltCooldownTicks;
+                    int shellIndex = Projectile.NewProjectile(npc.GetSource_FromAI(), npc.Center, Vector2.Zero,
+                        ModContent.ProjectileType<AbyssalSerpentMolt>(), MoltDamage, 0f, Main.myPlayer, npc.whoAmI);
+                    if (shellIndex < Main.maxProjectiles && Main.projectile[shellIndex].ModProjectile is AbyssalSerpentMolt shell)
+                    {
+                        shell.Capture(npc);
+                    }
+                    else
+                    {
+                        EndAttack(npc, data, npc.GetGlobalNPC<tsorcRevampGlobalNPC>());
+                        return;
+                    }
+
+                    data.LungeVelocity = new Vector2(-data.Facing * 6f, 0f);
+                }
+                else
+                {
+                    data.MawCooldown = MawCooldownTicks;
+                    data.Facing = player.Center.X >= npc.Center.X ? 1 : -1;
+                    data.BreathBaseAngle = (player.Center - MouthPosition(npc)).ToRotation();
+                    data.MawPreviousMouth = MouthPosition(npc);
+                }
+            }
 
             if (chosen == GreatSerpentHead.AttackState.SpitTelegraph)
             {
@@ -3846,8 +3958,333 @@ namespace tsorcRevamp.NPCs
             npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
         }
 
+        static bool AbyssalArenaClear(NPC npc, float radius)
+        {
+            float radiusSquared = radius * radius;
+            int acidType = ModContent.ProjectileType<AcidPool>();
+            foreach (Projectile hazard in Main.ActiveProjectiles)
+            {
+                if (hazard.type == acidType && Vector2.DistanceSquared(hazard.Center, npc.Center) <= radiusSquared)
+                {
+                    return false;
+                }
+            }
+
+            //Every nearby player needs either a clear lateral escape or a jump-sized vertical opening.
+            //TileCollision sweeps the player's full box, rather than checking only the destination tile.
+            foreach (Player nearby in Main.ActivePlayers)
+            {
+                if (nearby.dead || Vector2.DistanceSquared(nearby.Center, npc.Center) > radiusSquared)
+                {
+                    continue;
+                }
+
+                bool canEscape = false;
+                Vector2[] escapeSteps = { new Vector2(-96f, 0f), new Vector2(96f, 0f), new Vector2(0f, -96f) };
+                foreach (Vector2 step in escapeSteps)
+                {
+                    Vector2 allowed = Collision.TileCollision(nearby.position, step, nearby.width, nearby.height);
+                    if (Vector2.DistanceSquared(allowed, step) < 1f)
+                    {
+                        canEscape = true;
+                        break;
+                    }
+                }
+
+                if (!canEscape)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        static void RunAbyssalAttack(NPC npc, GreatSerpentHead data, tsorcRevampGlobalNPC poise)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            Player target = Main.player[npc.target];
+            bool timerAdvanced = data.AttackTimer > 0;
+            data.AttackTimer = Math.Max(0, data.AttackTimer - 1);
+
+            if (!Main.dedServ && data.LastAbyssalVisualPhase != data.Attack)
+            {
+                data.LastAbyssalVisualPhase = data.Attack;
+                Vector2 mouth = MouthPosition(npc);
+                Vector2 forward = HeadForward(npc);
+                if (data.Attack == GreatSerpentHead.AttackState.MawInhale)
+                {
+                    Terraria.Audio.SoundEngine.PlaySound(SoundID.DD2_BetsyFlameBreath with { Volume = 0.6f, Pitch = -0.6f }, mouth);
+                }
+                else if (data.Attack == GreatSerpentHead.AttackState.MawLock || data.Attack == GreatSerpentHead.AttackState.MawSnap)
+                {
+                    SpawnAbyssalMawBurst(mouth, forward);
+                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.85f, Pitch = -0.55f }, mouth);
+                }
+                else if (data.Attack == GreatSerpentHead.AttackState.MawRecover)
+                {
+                    SpawnAbyssalMawBurst(mouth, forward);
+                }
+            }
+
+            switch (data.Attack)
+            {
+                case GreatSerpentHead.AttackState.MoltTelegraph:
+                {
+                    SetTelegraphPoise(poise, data.AttackTimer);
+                    HoldGround(npc, target);
+                    if (data.AttackTimer > MoltTellTicks / 2)
+                    {
+                        //The retreat is decorative and harmless. Check the same terrain box used by normal
+                        //head movement, so a wall stops the retreat without moving the frozen shell.
+                        Vector2 retreatStep = data.LungeVelocity;
+                        Vector2 terrainBox = HeadTerrainBoxTopLeft(npc.position, npc.width, npc.height);
+                        if (!HeadTerrainBoxBlocked(terrainBox + retreatStep))
+                        {
+                            npc.velocity.X = retreatStep.X;
+                        }
+                    }
+
+                    if (data.AttackTimer == 0 && authority)
+                    {
+                        data.Attack = GreatSerpentHead.AttackState.MoltErupt;
+                        data.AttackTimer = MoltEruptTicks;
+                        npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+                    }
+                    break;
+                }
+                case GreatSerpentHead.AttackState.MoltErupt:
+                {
+                    SetCommittedPoise(poise);
+                    HoldGround(npc, target);
+                    if (data.AttackTimer == 0 && authority)
+                    {
+                        data.Attack = GreatSerpentHead.AttackState.MoltRecover;
+                        data.AttackTimer = MoltRecoverTicks;
+                        npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+                    }
+                    break;
+                }
+                case GreatSerpentHead.AttackState.MawInhale:
+                {
+                    SetTelegraphPoise(poise, data.AttackTimer + MawLockTicks);
+                    HoldArch(npc, data, target, 42f);
+                    if (authority)
+                    {
+                        data.BreathBaseAngle = (target.Center - MouthPosition(npc)).ToRotation();
+                    }
+
+                    SpawnAbyssalMawDust(npc, data, true);
+
+                    //Movement belongs to the victim's physics owner. Remote/server copies do not overwrite
+                    //client input; normal player position packets carry this <=2px/t collision-safe displacement.
+                    if (!Main.dedServ && timerAdvanced)
+                    {
+                        Player victim = Main.LocalPlayer;
+                        Vector2 mouth = MouthPosition(npc);
+                        Vector2 offset = victim.Center - mouth;
+                        float distance = offset.Length();
+                        Vector2 forward = HeadForward(npc);
+                        bool inCone = distance > 64f && distance <= MawPullRange
+                            && Vector2.Dot(offset / distance, forward) >= 0.7f;
+                        if (victim.active && !victim.dead && !victim.immune && inCone
+                            && Collision.CanHitLine(mouth, 1, 1, victim.position, victim.width, victim.height))
+                        {
+                            float pullX = Math.Sign(mouth.X - victim.Center.X) * MawPullPixels;
+                            Vector2 pullStep = new Vector2(pullX, 0f);
+                            Vector2 allowed = Collision.TileCollision(victim.position, pullStep, victim.width, victim.height);
+                            victim.position += allowed;
+                        }
+                    }
+
+                    if (data.AttackTimer == 0 && authority)
+                    {
+                        Vector2 mouth = MouthPosition(npc);
+                        Vector2 toTarget = target.Center - mouth;
+                        //The skull can tilt only 29 degrees. Commit the lunge to that same visible axis;
+                        //players who move above it during the inhale have successfully escaped the bite.
+                        float horizontalDistance = Math.Max(1f, Math.Abs(toTarget.X));
+                        float maxRise = horizontalDistance * (float)Math.Tan(MaxHeadTilt);
+                        toTarget.Y = MathHelper.Clamp(toTarget.Y, -maxRise, maxRise);
+                        Vector2 direction = toTarget.SafeNormalize(new Vector2(data.Facing, 0f));
+                        float travel = MathHelper.Clamp(toTarget.Length() + 32f, 160f, 320f);
+                        data.LungeVelocity = direction * (travel / MawSnapTicks);
+                        data.BreathBaseAngle = direction.ToRotation();
+                        data.Attack = GreatSerpentHead.AttackState.MawLock;
+                        data.AttackTimer = MawLockTicks;
+                        npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+                    }
+                    break;
+                }
+                case GreatSerpentHead.AttackState.MawLock:
+                {
+                    SetCommittedPoise(poise);
+                    npc.velocity = Vector2.Zero;
+                    Vector2 direction = data.BreathBaseAngle.ToRotationVector2();
+                    AimHead(npc, direction.X, direction.Y);
+                    SpawnAbyssalMawDust(npc, data, true);
+                    if (data.AttackTimer == 0 && authority)
+                    {
+                        data.MawPreviousMouth = MouthPosition(npc);
+                        data.Attack = GreatSerpentHead.AttackState.MawSnap;
+                        //RunAbyssalAttack decrements before dispatch; the extra entry tick gives exactly
+                        //16 moving/damaging updates, followed by a harmless wait if a phase packet is late.
+                        data.AttackTimer = MawSnapTicks + 1;
+                        npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+                    }
+                    break;
+                }
+                case GreatSerpentHead.AttackState.MawSnap:
+                {
+                    SetCommittedPoise(poise);
+                    if (data.AttackTimer == 0)
+                    {
+                        //A client waiting for the recovery packet cannot extend the advertised 16t hit window.
+                        npc.damage = 0;
+                        npc.velocity = Vector2.Zero;
+                    }
+
+                    data.MawPreviousMouth = MouthPosition(npc);
+                    bool hitTerrain = false;
+                    if (data.AttackTimer > 0)
+                    {
+                        hitTerrain = AdvanceLunge(npc, data);
+                        npc.damage = MawContactDamage;
+                        SpawnAbyssalMawDust(npc, data, false);
+                        if (hitTerrain)
+                        {
+                            npc.damage = 0;
+                            npc.velocity = Vector2.Zero;
+                        }
+                    }
+                    if ((hitTerrain || data.AttackTimer == 0) && authority)
+                    {
+                        npc.damage = 0;
+                        npc.velocity *= 0.2f;
+                        data.Attack = GreatSerpentHead.AttackState.MawRecover;
+                        data.AttackTimer = MawRecoverTicks;
+                        npc.GetGlobalNPC<tsorcRevampGlobalNPC>().RequestNetworkSnapshot();
+                    }
+                    break;
+                }
+                case GreatSerpentHead.AttackState.MoltRecover:
+                case GreatSerpentHead.AttackState.MawRecover:
+                {
+                    ClearAttackPoise(poise);
+                    RunRecovery(npc);
+                    if (data.AttackTimer == 0 && authority)
+                    {
+                        EndAttack(npc, data, poise);
+                    }
+                    break;
+                }
+            }
+        }
+
+        static void SpawnAbyssalMawDust(NPC npc, GreatSerpentHead data, bool gathering)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 mouth = MouthPosition(npc) + npc.velocity;
+            Vector2 forward = HeadForward(npc);
+            float charge = 1f;
+            if (data.Attack == GreatSerpentHead.AttackState.MawInhale)
+            {
+                charge = 1f - data.AttackTimer / (float)MawInhaleTicks;
+            }
+
+            Lighting.AddLight(mouth, new Vector3(0.9f, 0.08f, 0.18f) * (0.35f + charge * 0.65f));
+            int bodyCount = 4;
+            if (gathering)
+            {
+                bodyCount = 1 + (int)(charge * 3f);
+            }
+
+            for (int i = 0; i < bodyCount; i++)
+            {
+                Vector2 position;
+                Vector2 velocity;
+                if (gathering)
+                {
+                    float gatherRange = 120f;
+                    if (data.Attack == GreatSerpentHead.AttackState.MawLock)
+                    {
+                        gatherRange = 32f;
+                    }
+
+                    Vector2 offset = forward.RotatedByRandom(0.7f) * Main.rand.NextFloat(20f, gatherRange);
+                    position = mouth + offset;
+                    velocity = -offset * 0.11f;
+                }
+                else
+                {
+                    position = mouth - npc.velocity * (i / (float)bodyCount);
+                    velocity = -forward * Main.rand.NextFloat(1f, 3f);
+                }
+
+                Dust body = Dust.NewDustPerfect(position, DustID.RedTorch, velocity, 45, default, Main.rand.NextFloat(0.95f, 1.45f));
+                body.noGravity = true;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                Vector2 offset = Main.rand.NextVector2Circular(10f, 10f);
+                Dust spark = Dust.NewDustPerfect(mouth + offset, DustID.TintableDustLighted, -forward * 2.5f, 10, new Color(255, 120, 130), 0.7f);
+                spark.noGravity = true;
+            }
+
+            if (data.AttackTimer % 2 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(mouth + forward * 18f, DustID.Smoke, -forward * 1.5f, 150, new Color(45, 15, 30), 0.65f);
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = 1.4f;
+            }
+
+        }
+
+        internal static void SpawnAbyssalMawBurst(Vector2 position, Vector2 forward)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            for (int i = 0; i < 24; i++)
+            {
+                Vector2 velocity = forward.RotatedByRandom(0.8f) * Main.rand.NextFloat(2f, 6f);
+                Dust body = Dust.NewDustPerfect(position, DustID.RedTorch, velocity, 40, default, Main.rand.NextFloat(0.95f, 1.55f));
+                body.noGravity = true;
+            }
+
+            for (int i = 0; i < 14; i++)
+            {
+                Vector2 velocity = forward.RotatedByRandom(0.6f) * Main.rand.NextFloat(5f, 10f);
+                Dust spark = Dust.NewDustPerfect(position, DustID.TintableDustLighted, velocity, 10, new Color(255, 160, 150), Main.rand.NextFloat(0.55f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 10; i++)
+            {
+                Vector2 velocity = forward.RotatedByRandom(1f) * Main.rand.NextFloat(0.5f, 2f);
+                Dust haze = Dust.NewDustPerfect(position, DustID.Smoke, velocity, 150, new Color(45, 15, 30), Main.rand.NextFloat(0.55f, 0.8f));
+                haze.noGravity = true;
+                haze.noLight = true;
+                haze.fadeIn = 1.4f;
+            }
+        }
+
         static void RunAttack(NPC npc, GreatSerpentHead data, tsorcRevampGlobalNPC poise)
         {
+            if (data.IsAbyssalAttack)
+            {
+                RunAbyssalAttack(npc, data, poise);
+                return;
+            }
+
             Player player = Main.player[npc.target];
             data.AttackTimer--;
 
