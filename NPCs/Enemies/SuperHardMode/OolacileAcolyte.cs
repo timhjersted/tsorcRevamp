@@ -1802,7 +1802,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 // Mirrors SyncPuppet + vanilla GetFrontHandPosition with a throwaway Player, so a dedicated server gets the
                 // same tip as the clients (the Archdeacon's method).
                 _staffPose ??= new Player();
-                _staffPose.position = NPC.Bottom - new Vector2(PuppetVisualWidth, PuppetVisualHeight) + PuppetVisualOffset;
+                _staffPose.position = PuppetVisualPosition;
                 _staffPose.width = PuppetVisualWidth;
                 _staffPose.height = PuppetVisualHeight;
                 _staffPose.direction = NPC.direction;

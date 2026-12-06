@@ -916,7 +916,7 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 // Mirrors SyncPuppet + vanilla GetFrontHandPosition. No render cache or dedicated-server approximation.
                 _staffPose ??= new Player();
-                _staffPose.position = NPC.Bottom - new Vector2(PuppetVisualWidth, PuppetVisualHeight) + PuppetVisualOffset;
+                _staffPose.position = PuppetVisualPosition;
                 _staffPose.width = PuppetVisualWidth; _staffPose.height = PuppetVisualHeight;
                 _staffPose.direction = NPC.direction; _staffPose.gravDir = 1f;
                 float angle = StaffRotation;

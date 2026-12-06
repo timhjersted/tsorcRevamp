@@ -1163,7 +1163,7 @@
   {
     "EventID": "571121cd-22da-4a3b-8eca-ccc76079bcfa",
     "CenterX": 305.0,
-    "CenterY": 1914.0,
+    "CenterY": 1909.0,
     "Radius": 2560000.0,
     "Square": false,
     "TriggerDust": 60,
@@ -1175,6 +1175,9 @@
     "MapCondition": "RemixMarilithCustomCondition",
     "CustomAction": null,
     "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [
+      "RemixMarilithFight"
+    ],
     "Npcs": [
       {
         "NpcName": "tsorcRevamp/MarilithIntro",
@@ -8421,6 +8424,417 @@
         "NpcName": "tsorcRevamp/CursedDragon",
         "SpawnX": 1082.0,
         "SpawnY": 536.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "ad2511fe-7828-4f34-ae2a-ad00bd7faa5b",
+    "CenterX": 7648.0,
+    "CenterY": 1645.0,
+    "Radius": 640000.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7646.0,
+        "SpawnY": 1654.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "f3987130-4cb2-44d0-a689-815562fe629a",
+    "CenterX": 7894.0,
+    "CenterY": 1679.0,
+    "Radius": 409600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7914.0,
+        "SpawnY": 1685.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "1d2f9b36-e6a5-4f25-86d3-fed9dd7a16dc",
+    "CenterX": 7473.0,
+    "CenterY": 1759.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7488.0,
+        "SpawnY": 1767.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "46d40f53-df0c-49bf-8f54-119e0e53c742",
+    "CenterX": 7563.0,
+    "CenterY": 2054.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": []
+  },
+  {
+    "EventID": "df5a9242-b04f-461f-92cb-0b064b87cfd6",
+    "CenterX": 7568.0,
+    "CenterY": 1584.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7569.0,
+        "SpawnY": 1590.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "fb9ee69c-f141-49d4-b69d-28f333e6c6d8",
+    "CenterX": 7372.0,
+    "CenterY": 1613.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7370.0,
+        "SpawnY": 1626.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "3adf71a9-68a1-44bd-9244-3dc2d61c67fe",
+    "CenterX": 7232.0,
+    "CenterY": 1687.0,
+    "Radius": 57600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7163.0,
+        "SpawnY": 1689.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      },
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7288.0,
+        "SpawnY": 1687.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "1fd06cfc-e96c-4320-8123-2b5f58200d3a",
+    "CenterX": 7233.0,
+    "CenterY": 1728.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceGigas",
+        "SpawnX": 7195.0,
+        "SpawnY": 1760.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "fd14cffc-de46-4921-bfd7-439fe01884c8",
+    "CenterX": 7134.0,
+    "CenterY": 1743.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/CrystalKnight",
+        "SpawnX": 7068.0,
+        "SpawnY": 1758.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "896c5303-adcb-4d62-9e77-bda7c09c6cc6",
+    "CenterX": 7303.0,
+    "CenterY": 1741.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 297,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/CosmicCrystalLizard",
+        "SpawnX": 7281.0,
+        "SpawnY": 1754.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "042b7d21-a4ce-422f-a0f0-22105aca35c2",
+    "CenterX": 7201.0,
+    "CenterY": 2117.0,
+    "Radius": 57600.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7152.0,
+        "SpawnY": 2133.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "1add43a5-dad3-41c5-b648-44205d0a063a",
+    "CenterX": 7058.0,
+    "CenterY": 2120.0,
+    "Radius": 102400.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/IceSkeleton",
+        "SpawnX": 7027.0,
+        "SpawnY": 2133.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "45281701-98e3-4c45-8464-59fa0f2c4c50",
+    "CenterX": 7917.0,
+    "CenterY": 2020.0,
+    "Radius": 518400.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/CrystalKnight",
+        "SpawnX": 7912.0,
+        "SpawnY": 2027.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "16e79e7d-2bfb-4839-a5fc-4eae941efa46",
+    "CenterX": 7797.0,
+    "CenterY": 2013.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": []
+  },
+  {
+    "EventID": "0ff3f1a1-3fcf-4e55-8e55-62eea8b3a937",
+    "CenterX": 7221.0,
+    "CenterY": 2018.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/CrystalKnight",
+        "SpawnX": 7191.0,
+        "SpawnY": 2029.0,
         "CustomHealth": null,
         "CustomDamage": null,
         "CustomDefense": null,

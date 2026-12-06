@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -323,6 +324,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
     {
         public const float Speed = 9f;
         public const int LifetimeTicks = 50;
+        public const float LongSweepMode = 1f;
         private const int FadeTicks = 14;
         private const int OnFireTicks = 4 * 60;
         private const int CurseAmount = 10;
@@ -332,7 +334,35 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
 
         protected virtual DemonTier Tier => (DemonTier)(int)Projectile.ai[0];
 
-        protected virtual int PuffLifetimeTicks => LifetimeTicks;
+        protected virtual int PuffLifetimeTicks
+        {
+            get
+            {
+                if (Tier == DemonTier.Ancient && Projectile.ai[1] == LongSweepMode)
+                {
+                    return LifetimeTicks * 2;
+                }
+
+                return LifetimeTicks;
+            }
+        }
+
+        public override void OnSpawn(IEntitySource source)
+        {
+            // ai is assigned after SetDefaults. Apply the long second-wave lifetime here, before either machine advances the puff.
+            Projectile.timeLeft = PuffLifetimeTicks;
+        }
+
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write(Projectile.timeLeft);
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            // A late join must inherit the remaining reach, rather than restarting a long puff at its current position.
+            Projectile.timeLeft = reader.ReadInt32();
+        }
 
         // The demons draw two flames per puff so the stream has no gaps. The Hellkite Drake's puffs inherit this class and turn it off.
         protected virtual bool DrawsSecondFlame => true;
@@ -1364,23 +1394,25 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
         }
     }
 
-    // The Ancient Demon's Doom Orb. Harmless itself; a knot of black smoke around a red core that drifts to a point
-    // HoverHeight above its target and fires BoltCount DemonFireball bolts at them, then implodes. ai[0] = target player,
-    // ai[1] = owning NPC whoAmI (the demon gates "max 1 alive" on it). Timeline, in localAI[0] ticks since spawn:
-    //   0..DriftTicks drift into place · bolt k fires at FirstBoltTick + k·BoltInterval, glinting red-white for the 20t
-    //   before (sound at glint start) · ImplodeTick: smoke rushes inward for 20t → burst → gone.
-    // Bolts aim on the server only; the drift follows the synced player position on every machine.
+    // A harmless, independent sentry: three original four-bolt rounds, quiet flank relocation for 120t between rounds,
+    // then the same 20t shot glints. ai[0] = target, ai[1] = owner, ai[2] = synced age; flank side travels in ExtraAI.
+    // Its implosion is exactly 600t later than before. The demon resumes its own attacks after the summon recovery.
     public class DemonDoomOrb : ModProjectile
     {
         public const int BoltCount = 4;
-        private const int DriftTicks = 50;
         private const int FirstBoltTick = 70;
         private const int BoltInterval = 40;
         private const int GlintTicks = 20;
-        private const int ImplodeTick = FirstBoltTick + (BoltCount - 1) * BoltInterval + 40; // 230
+        public const int PauseTicks = 120;
+        public const int ExtraLifetimeTicks = 600;
+        public const int RoundCount = 3;
+        private const int RoundIntervalTicks = (BoltCount - 1) * BoltInterval + PauseTicks + GlintTicks;
+        private const int ImplodeTick = FirstBoltTick + (BoltCount - 1) * BoltInterval + 40 + ExtraLifetimeTicks; // 830
         private const int ImplodeDurationTicks = 20;
         private const float HoverHeight = 160f; // 10 tiles above the player
         private const float DriftSpeed = 6f;
+        private const float FlankDistance = 180f;
+        int flankSide;
 
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
@@ -1396,17 +1428,70 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             Projectile.timeLeft = ImplodeTick + ImplodeDurationTicks + 5;
         }
 
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write((sbyte)flankSide);
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            flankSide = reader.ReadSByte();
+        }
+
         public override void AI()
         {
-            Projectile.localAI[0]++;
-            int age = (int)Projectile.localAI[0];
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            Projectile.ai[2]++;
+            int age = (int)Projectile.ai[2];
             int targetIndex = (int)Projectile.ai[0];
             bool targetValid = targetIndex >= 0 && targetIndex < Main.maxPlayers && Main.player[targetIndex].active && !Main.player[targetIndex].dead;
 
-            // Drift: ease toward the hover point above the player (it keeps tracking them, at most DriftSpeed px/t).
+            int ownerIndex = (int)Projectile.ai[1];
+            bool ownerValid = ownerIndex >= 0 && ownerIndex < Main.maxNPCs && Main.npc[ownerIndex].active
+                && Main.npc[ownerIndex].ModNPC is AncientDemon;
+            if (authority && flankSide == 0 && targetValid && ownerValid)
+            {
+                // First move to the side opposite its owner, then alternate sides after completed rounds.
+                flankSide = 1;
+                if (Main.npc[ownerIndex].Center.X >= Main.player[targetIndex].Center.X)
+                {
+                    flankSide = -1;
+                }
+
+                Projectile.netUpdate = true;
+            }
+
+            if (authority && (!targetValid || !ownerValid) && age < ImplodeTick)
+            {
+                Projectile.ai[2] = ImplodeTick;
+                age = ImplodeTick;
+                Projectile.timeLeft = ImplodeDurationTicks + 5;
+                Projectile.netUpdate = true;
+            }
+
+            int firstRoundLastBolt = FirstBoltTick + (BoltCount - 1) * BoltInterval;
+            int flankRound = 0;
+            if (age > firstRoundLastBolt)
+            {
+                flankRound = Math.Min(RoundCount - 1, 1 + (age - firstRoundLastBolt - 1) / RoundIntervalTicks);
+            }
+
+            // Relocate during the quiet interval, leaving the full original 20t glint before firing again.
+            // Both sides stay 160px up; diagonal bolts start about 240px away, or 20t at 12px/t.
             if (targetValid && age < ImplodeTick)
             {
                 Vector2 hoverPoint = Main.player[targetIndex].Center - new Vector2(0f, HoverHeight);
+                if (flankRound > 0)
+                {
+                    int side = flankSide;
+                    if (flankRound % 2 == 0)
+                    {
+                        side = -side;
+                    }
+
+                    hoverPoint.X += side * FlankDistance;
+                }
+
                 Vector2 toHover = hoverPoint - Projectile.Center;
                 float hoverDistance = toHover.Length();
                 float speed = MathHelper.Min(DriftSpeed, hoverDistance * 0.08f);
@@ -1418,30 +1503,27 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
                 Projectile.velocity *= 0.9f;
             }
 
-            if (!targetValid && age < ImplodeTick)
-            {
-                Projectile.localAI[0] = ImplodeTick;
-                age = ImplodeTick;
-            }
-
             int boltIndex = -1;
             bool glinting = false;
-            for (int k = 0; k < BoltCount; k++)
+            for (int round = 0; round < RoundCount; round++)
             {
-                int fireTick = FirstBoltTick + k * BoltInterval;
-                if (age == fireTick)
+                for (int bolt = 0; bolt < BoltCount; bolt++)
                 {
-                    boltIndex = k;
-                }
+                    int fireTick = FirstBoltTick + round * RoundIntervalTicks + bolt * BoltInterval;
+                    if (age == fireTick)
+                    {
+                        boltIndex = bolt;
+                    }
 
-                if (age >= fireTick - GlintTicks && age < fireTick)
-                {
-                    glinting = true;
-                }
+                    if (age >= fireTick - GlintTicks && age < fireTick)
+                    {
+                        glinting = true;
+                    }
 
-                if (age == fireTick - GlintTicks && !Main.dedServ)
-                {
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.4f, Pitch = -0.2f }, Projectile.Center);
+                    if (age == fireTick - GlintTicks && !Main.dedServ)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.4f, Pitch = -0.2f }, Projectile.Center);
+                    }
                 }
             }
 
@@ -1452,8 +1534,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item73 with { Volume = 0.6f, Pitch = -0.3f }, Projectile.Center);
                 }
 
-                if (targetValid && Main.netMode != NetmodeID.MultiplayerClient)
+                if (targetValid && ownerValid && authority)
                 {
+                    Projectile.netUpdate = true;
                     Vector2 boltVelocity = Projectile.DirectionTo(Main.player[targetIndex].Center) * DemonFireball.BoltSpeed;
                     Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, boltVelocity, ModContent.ProjectileType<DemonFireball>(), Projectile.damage, 0f, Main.myPlayer, (float)DemonTier.Ancient, DemonFireball.ModeBolt);
                 }
@@ -1488,16 +1571,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
                 Vector2 orbitVelocity = offset.RotatedBy(MathHelper.PiOver2) * 0.06f - offset * 0.05f;
                 Dust smoke = Dust.NewDustPerfect(Projectile.Center + offset, DustID.Wraith, orbitVelocity + Projectile.velocity, 80, default, 1.6f);
                 smoke.noGravity = true;
+                smoke.noLight = true;
             }
 
-            Dust coreFlame = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(6f, 6f), DustID.RedTorch, Projectile.velocity, 40, default, 1.8f);
+            Dust coreFlame = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(6f, 6f), DustID.RedTorch, Projectile.velocity, 40, default, 1.6f);
             coreFlame.noGravity = true;
 
             if (glinting)
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    Dust glint = Dust.NewDustPerfect(Projectile.Center, DustID.RedTorch, Main.rand.NextVector2Circular(2.8f, 2.8f), 0, Color.White, 1.5f);
+                    Dust glint = Dust.NewDustPerfect(Projectile.Center, DustID.RedTorch, Main.rand.NextVector2Circular(2.8f, 2.8f), 0, Color.White, 0.8f);
                     glint.noGravity = true;
                 }
             }

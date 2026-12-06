@@ -1,6 +1,7 @@
 ﻿using System;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
 
@@ -51,30 +52,39 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
 
         public override void OnKill(int timeLeft)
         {
-
-            for (int i = 0; i < 20; i++)
+            if (!Main.dedServ)
             {
-                int thisDust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 15, 0, 0, 100, default, 2f);
-                Main.dust[thisDust].noGravity = true;
-                Main.dust[thisDust].velocity.X += Main.rand.Next(-15, 15);
+                for (int i = 0; i < 20; i++)
+                {
+                    int thisDust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.MagicMirror, 0, 0, 100, default, 1.8f);
+                    Main.dust[thisDust].noGravity = true;
+                    Main.dust[thisDust].velocity.X += Main.rand.Next(-15, 15);
+                }
             }
-            Vector2 positionOffset = new Vector2(1000, 0);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle1>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle2>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle3>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle4>(), Projectile.damage, 3f, Projectile.owner);
 
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle1>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle2>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle3>(), Projectile.damage, 3f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle4>(), Projectile.damage, 3f, Projectile.owner);
+            // Spawn child icicles only on the authority so clients do not duplicate the synced volley.
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                Vector2 positionOffset = new Vector2(1000, 0);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle1>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle2>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle3>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position + positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(-9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle4>(), Projectile.damage, 3f, Projectile.owner);
 
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle1>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle2>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle3>(), Projectile.damage, 3f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position - positionOffset + Main.rand.NextVector2Circular(32, 32), new Vector2(9 + (Main.rand.NextFloat(-1, 1)), 0), ModContent.ProjectileType<EnemySpellIcestormIcicle4>(), Projectile.damage, 3f, Projectile.owner);
+            }
 
-            Vector2 projectilePos = new Vector2(Projectile.position.X - Projectile.velocity.X, Projectile.position.Y - Projectile.velocity.Y);
-            int num41 = Dust.NewDust(projectilePos, Projectile.width, Projectile.height, 15, 0f, 0f, 100, default, 2f);
-            Main.dust[num41].noGravity = true;
-            Main.dust[num41].velocity *= 2f;
-            Dust.NewDust(projectilePos, Projectile.width, Projectile.height, 15, 0f, 0f, 100, default, 1f);
+            if (!Main.dedServ)
+            {
+                Vector2 projectilePos = new Vector2(Projectile.position.X - Projectile.velocity.X, Projectile.position.Y - Projectile.velocity.Y);
+                int sparkDust = Dust.NewDust(projectilePos, Projectile.width, Projectile.height, DustID.MagicMirror, 0f, 0f, 100, default, 1.8f);
+                Main.dust[sparkDust].noGravity = true;
+                Main.dust[sparkDust].velocity *= 2f;
+                Dust.NewDust(projectilePos, Projectile.width, Projectile.height, DustID.MagicMirror, 0f, 0f, 100, default, 1f);
+            }
         }
 
     }

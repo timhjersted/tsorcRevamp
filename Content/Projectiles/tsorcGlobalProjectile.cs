@@ -858,7 +858,8 @@ namespace tsorcRevamp.Content.Projectiles
             // 1 per tick inside the stream (FrozenDragonsBreath.AI). Runs on the hit player's machine; FrostBuildup.Apply
             // reports the gain to the server, which owns the meter.
             bool firedBySeath = SourceNPCType == ModContent.NPCType<NPCs.Bosses.SuperHardMode.Seath.SeathTheScalelessHead>();
-            bool isBreath = projectile.type == ModContent.ProjectileType<Enemy.FrozenDragonsBreath>();
+            bool isBreath = projectile.type == ModContent.ProjectileType<Enemy.FrozenDragonsBreath>()
+                || projectile.type == ModContent.ProjectileType<Enemy.Seath.SeathCrystalBreath>();
 
             if (projectile.hostile && info.Damage > 0 && firedBySeath && !isBreath)
             {

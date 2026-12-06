@@ -3825,7 +3825,8 @@ namespace tsorcRevamp.NPCs
                     || npc.type == NPCID.Herpling
                     || npc.type == NPCID.Crimslime
                     || npc.type == NPCID.FloatyGross
-                    || npc.type == NPCID.AngryNimbus)
+                    || npc.type == NPCID.AngryNimbus
+                    || npc.type == NPCID.ArmoredViking)
                 {
                     npc.active = false;
                 }
@@ -3877,7 +3878,9 @@ namespace tsorcRevamp.NPCs
                             || npc.type == NPCID.Piranha
                             || npc.type == NPCID.UndeadViking
                             || npc.type == NPCID.SandSlime
-                            || npc.type == NPCID.CursedSkull)
+                            || npc.type == NPCID.CursedSkull
+                            || npc.type == NPCID.SkeletonArcher
+                            || npc.type == NPCID.Unicorn)
                         {
                             npc.active = false; //Most PHM enemies are removed SHM, they're taking up spawn slots for nothing at this point
                         }

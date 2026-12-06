@@ -1,0 +1,112 @@
+{
+  "intact": "CeilingCrag.png",
+  "width": 288,
+  "height": 134,
+  "pixelScale": 2,
+  "fragments": [
+    {
+      "image": "Chunks/Chunk01.png",
+      "assemblyTopLeft": [
+        0,
+        0
+      ],
+      "pivot": [
+        40,
+        28
+      ],
+      "width": 82,
+      "height": 58
+    },
+    {
+      "image": "Chunks/Chunk02.png",
+      "assemblyTopLeft": [
+        74,
+        0
+      ],
+      "pivot": [
+        40,
+        32
+      ],
+      "width": 82,
+      "height": 64
+    },
+    {
+      "image": "Chunks/Chunk03.png",
+      "assemblyTopLeft": [
+        150,
+        0
+      ],
+      "pivot": [
+        36,
+        28
+      ],
+      "width": 74,
+      "height": 58
+    },
+    {
+      "image": "Chunks/Chunk04.png",
+      "assemblyTopLeft": [
+        218,
+        0
+      ],
+      "pivot": [
+        36,
+        28
+      ],
+      "width": 70,
+      "height": 56
+    },
+    {
+      "image": "Chunks/Chunk05.png",
+      "assemblyTopLeft": [
+        48,
+        40
+      ],
+      "pivot": [
+        40,
+        32
+      ],
+      "width": 78,
+      "height": 64
+    },
+    {
+      "image": "Chunks/Chunk06.png",
+      "assemblyTopLeft": [
+        120,
+        38
+      ],
+      "pivot": [
+        40,
+        32
+      ],
+      "width": 78,
+      "height": 66
+    },
+    {
+      "image": "Chunks/Chunk07.png",
+      "assemblyTopLeft": [
+        190,
+        24
+      ],
+      "pivot": [
+        24,
+        36
+      ],
+      "width": 50,
+      "height": 70
+    },
+    {
+      "image": "Chunks/Chunk08.png",
+      "assemblyTopLeft": [
+        100,
+        78
+      ],
+      "pivot": [
+        34,
+        28
+      ],
+      "width": 68,
+      "height": 56
+    }
+  ]
+}

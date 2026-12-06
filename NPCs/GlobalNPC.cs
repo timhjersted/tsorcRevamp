@@ -751,6 +751,7 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.SuperHardMode.Witchking>(0.15f, 120f);
             Add<Bosses.SuperHardMode.GrandOccultist.GrandOccultist>(0.15f, 120f); // the one stagger window is Dark Bead Barrage's first 55t
             Add<Bosses.SuperHardMode.Chaos>(0.15f, 120f); // the one stagger window is the Fireball Storm channel's first 66t
+            Add<Bosses.SuperHardMode.Seath.SeathTheScalelessHead>(0.15f, 120f); // head-only poise; breath/prism-beam charges are the stagger windows
             Add<Bosses.GreatSerpent.GreatSerpentHead>(0.15f, 150f); // sturdier than the other bosses -- a lot of boss to stagger
             Add<Bosses.Slogra>(0.4f, 90f);   // kept at its already-tuned 0.4
             Add<Invaders.HeroofLumelia>(0.15f, 120f);
@@ -761,6 +762,8 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.Gigas.Gigas>(0.15f, 120f); // caster-giant mini-boss: boss-tier poise; its long Wrath of Gold telegraph is the stagger window
             Add<Bosses.Gigas.IceGigas>(0.15f, 120f); // frost terrain-controller mini-boss: boss-tier poise; Absolute Zero's channel is the stagger window
             Add<Bosses.GravelordNito.GravelordNito>(0.15f, 120f); // Skeletron-tier boss: harmless contact body, sword/projectile damage, Death Nova channel is the stagger window
+            Add<Bosses.SuperHardMode.Fiends.EarthFiendLich>(0.15f, 120f); // Native staff caster: poise breaks cancel unreleased rituals.
+            Add<Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>(0f, 240f); // Large shared skeleton; stagger cancels unreleased attacks.
             Add<Bosses.VesselOfSouls.VesselOfSouls>(0.15f, 120f); // EoC-slot flying eye boss: boss-tier poise; its gravity-well channel (phase 2) will be the stagger window
             Add<Enemies.DemonLordApocalypse>(0.15f, 80f);
             // Big bruisers
@@ -1069,6 +1072,24 @@ namespace tsorcRevamp.NPCs
         /// runs just before this GlobalNPC hook).</summary>
         private void SubmitHitReport(NPC npc, NPCHitReport report)
         {
+            if (npc.ModNPC is Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox bone
+                && bone.Owner is Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede centipede)
+            {
+                report.NPCIndex = centipede.NPC.whoAmI;
+                report.NPCType = centipede.NPC.type;
+                centipede.NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().SubmitHitReport(centipede.NPC, report);
+                return;
+            }
+            // A demon's incoming head surface shares the body's poise and hit reaction as well as its health.
+            // Route this single report to the owner before consuming the flags set by its ModNPC hit hook.
+            if (npc.ModNPC is Bosses.Demons.DemonHeadHurtbox head && head.Owner is Bosses.Demons.DemonBase owner)
+            {
+                report.NPCIndex = owner.NPC.whoAmI;
+                report.NPCType = owner.NPC.type;
+                owner.NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().SubmitHitReport(owner.NPC, report);
+                return;
+            }
+
             report.EvasiveOnHitRequested = EvasiveOnHitRequested;
             EvasiveOnHitRequested = false;
             report.OnHitBlockRequested = OnHitBlockRequested;

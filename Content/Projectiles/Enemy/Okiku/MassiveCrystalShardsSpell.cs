@@ -33,19 +33,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
         public override void OnKill(int timeLeft)
         {
+            if (!Main.dedServ)
+            {
+                Terraria.Audio.SoundEngine.PlaySound(Terraria.ID.SoundID.Item30 with { Volume = 0.5f, Pitch = 0.1f }, Projectile.Center);
+            }
 
-            //Terraria.Audio.SoundEngine.PlaySound(SoundID.Item, (int)projectile.position.X, (int)projectile.position.Y, 14);
-            Terraria.Audio.SoundEngine.PlaySound(Terraria.ID.SoundID.Item30 with { Volume = 0.5f, Pitch = 0.1f }, Projectile.Center); //ice materialize - good
-            var Shards = ModContent.ProjectileType<MassiveCrystalShards>();
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width), Projectile.position.Y + (float)(Projectile.height), 0, 5, Shards, (int)(this.Projectile.damage), 4f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width * 5), Projectile.position.Y + (float)(Projectile.height * 4), 0, 5, Shards, (int)(this.Projectile.damage), 4f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width * -3), Projectile.position.Y + (float)(Projectile.height * 7), 0, 5, Shards, (int)(this.Projectile.damage), 4f, Projectile.owner);
-            Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width), Projectile.position.Y + (float)(Projectile.height * 10), 0, 5, Shards, (int)(this.Projectile.damage), 4f, Projectile.owner);
-            Vector2 projectilePos = new Vector2(Projectile.position.X - Projectile.velocity.X, Projectile.position.Y - Projectile.velocity.Y);
-            int num41 = Dust.NewDust(projectilePos, Projectile.width, Projectile.height, 15, 0f, 0f, 100, default, 2f);
-            Main.dust[num41].noGravity = true;
-            Main.dust[num41].velocity *= 2f;
-            Dust.NewDust(projectilePos, Projectile.width, Projectile.height, 15, 0f, 0f, 100, default, 1f);
+            // Spawn child shards only on the authority so clients do not duplicate the synced volley.
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                int shardType = ModContent.ProjectileType<MassiveCrystalShards>();
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width), Projectile.position.Y + (float)(Projectile.height), 0, 5, shardType, Projectile.damage, 4f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width * 5), Projectile.position.Y + (float)(Projectile.height * 4), 0, 5, shardType, Projectile.damage, 4f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width * -3), Projectile.position.Y + (float)(Projectile.height * 7), 0, 5, shardType, Projectile.damage, 4f, Projectile.owner);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X + (float)(Projectile.width), Projectile.position.Y + (float)(Projectile.height * 10), 0, 5, shardType, Projectile.damage, 4f, Projectile.owner);
+            }
+
+            if (!Main.dedServ)
+            {
+                Vector2 projectilePos = new Vector2(Projectile.position.X - Projectile.velocity.X, Projectile.position.Y - Projectile.velocity.Y);
+                int sparkDust = Dust.NewDust(projectilePos, Projectile.width, Projectile.height, DustID.MagicMirror, 0f, 0f, 100, default, 1.8f);
+                Main.dust[sparkDust].noGravity = true;
+                Main.dust[sparkDust].velocity *= 2f;
+                Dust.NewDust(projectilePos, Projectile.width, Projectile.height, DustID.MagicMirror, 0f, 0f, 100, default, 1f);
+            }
 
             if (Projectile.owner == Main.myPlayer)
             {
@@ -54,6 +64,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
                     NetMessage.SendData(MessageID.KillProjectile, -1, -1, null, Projectile.identity, (float)Projectile.owner, 0f, 0f, 0);
                 }
             }
+
             Projectile.active = false;
         }
 

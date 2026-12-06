@@ -119,12 +119,10 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         protected override float WalkAnimationSpeedMultiplier => 0f;
 
         // ── Body size ───────────────────────────────────────────────────────
-        // A 28x44 rig drawn at 1.5x about its feet fills the 42x66 hitbox. The base rig position sits half a rig width
-        // left of the feet, so this offset is what puts the drawn body on NPC.Center.
+        // A 28x44 rig drawn at 1.5x about its feet fills the 42x66 hitbox.
         protected override int PuppetVisualWidth => RigWidth;
         protected override int PuppetVisualHeight => RigHeight;
         protected override float PuppetDrawScale => BodyScale;
-        protected override Vector2 PuppetVisualOffset => new Vector2(RigWidth * 0.5f, 0f);
         internal override float BodyOpacity => 1f - NPC.alpha / 255f;
 
         // ── Staff ───────────────────────────────────────────────────────────

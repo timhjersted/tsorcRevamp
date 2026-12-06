@@ -26,7 +26,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.IceGigas
         const float WobbleAmplitude = 2f;  //px of side-to-side
         const float WobblePeriod = 10f;    //ticks per full shake
         const int GrowTicks = GrowFrameTicks * 4;
-        //Hoarfrost Creep lays 40 segments 8 ticks apart and each one plays its own erupt/drop/shatter sound,
+        //Hoarfrost Creep lays 28 segments 8 ticks apart and each one plays its own erupt/drop/shatter sound,
         //so per-segment volumes stay low or the carpet stacks into a machine-gun rattle.
         const float EruptVolume = 0.15f;
         const float DropVolume = 0.15f;

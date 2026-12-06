@@ -141,24 +141,97 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int MeleeComboInterStepLingerTicks => 3;  // hold through inter-step pauses
         protected override int MeleeRecoveryLingerTicks => 10;       // park the finished pose before easing to carry
         protected override bool UseLandingTimedLeapSlam => true;     // Windmill finisher, Dragoon Leap, Dragoon Plunge
-        // The spear is held in both hands; the staffs and knives in one.
-        protected override bool UseTwoHandedCompositeSwing => SpearInHand;
-        // Where along the shaft the rear hand takes hold, px from the front hand toward the tip. Its shoulder sits 10px ahead
-        // of the front one, so it leads by 7px with the spear level or carried (under 1px off the shaft) and slides back past
-        // the front hand as the spear goes overhead. Below ~30 degrees under level neither hand spot is reachable; 3px is closest.
-        protected override float TwoHandedBackGripOffset
+        // ── Two-handed spear grip ──
+        // Both painted fists sit on the drawn shaft at every spear angle. The front arm decides where the shaft runs, so it is
+        // turned until the shaft passes close enough for the rear arm; the spear's own angle never changes.
+        // Px on the 40x56 arm cells, facing right. Shoulders are measured from the feet, fists from their shoulder with the arm hanging.
+        private static readonly Vector2 FrontShoulder = new Vector2(-5f, -24f);
+        private static readonly Vector2 FrontFist = new Vector2(-2f, 12f);
+        private static readonly Vector2 RearShoulder = new Vector2(6f, -22f);
+        private static readonly Vector2 RearFist = new Vector2(1f, 10f);
+
+        // Front arm turn (degrees, + = lower) by tip angle (degrees, 0 = level ahead, + = down), straight lines between.
+        // Without it the arm trails behind the hip once the tip drops, and the shaft ends up 10-21px from the rear shoulder.
+        // With it the arm stays ~25 degrees under level in front of him and the shaft never runs more than 7px from that shoulder.
+        // First and last rows are the same pose, so a full spin has no seam.
+        private static readonly Vector2[] FrontArmTurnByTipAngle =
+        {
+            new Vector2(-135f, 0f),
+            new Vector2(-115f, 0f),
+            new Vector2(-90f, 30f),
+            new Vector2(-62f, 10f),
+            new Vector2(-30f, 0f),
+            new Vector2(0f, -12f),
+            new Vector2(30f, -47f),
+            new Vector2(60f, -80f),
+            new Vector2(90f, -112f),
+            new Vector2(120f, -102f),
+            new Vector2(150f, -70f),
+            new Vector2(180f, -35f),
+            new Vector2(205f, -8f),
+            new Vector2(225f, 0f),
+        };
+
+        protected override float MeleeCompositeArmRotationOffset
         {
             get
             {
-                float rotation = MathHelper.WrapAngle(_heldRotation);
-                if (rotation < -0.3f)
+                if (!SpearInHand)
                 {
-                    float raised = MathHelper.Clamp(-0.3f - rotation, 0f, 1f);
-                    return MathHelper.Lerp(7f, -3f, raised);
+                    return 0f;
                 }
 
-                float lowered = MathHelper.Clamp((rotation - 1.1f) / 0.4f, 0f, 1f);
-                return MathHelper.Lerp(7f, 3f, lowered);
+                // Spear rotation 0 is 45 degrees up. Wrapped into the table's -135..225.
+                float tipAngle = MathHelper.ToDegrees(MathHelper.WrapAngle(_heldRotation - MathHelper.PiOver4));
+                if (tipAngle < -135f)
+                {
+                    tipAngle += 360f;
+                }
+
+                int row = 1;
+                while (row < FrontArmTurnByTipAngle.Length - 1 && tipAngle > FrontArmTurnByTipAngle[row].X)
+                {
+                    row++;
+                }
+
+                Vector2 from = FrontArmTurnByTipAngle[row - 1];
+                Vector2 to = FrontArmTurnByTipAngle[row];
+                float between = (tipAngle - from.X) / (to.X - from.X);
+                return MathHelper.ToRadians(MathHelper.Lerp(from.Y, to.Y, between));
+            }
+        }
+
+        // The weapon's anchor is the middle of the painted front fist. Needs no draw-only Player, so a dedicated server's hits
+        // and casts start where clients see them.
+        protected override Vector2? ResolveCompositeHandAnchor(float armRotation, Player.CompositeArmStretchAmount stretch)
+        {
+            Vector2 fist = FrontShoulder + FrontFist.RotatedBy(armRotation * NPC.direction);
+            fist.X *= NPC.direction;
+            return NPC.Bottom + fist + CompositeBodyBob;
+        }
+
+        // The rear arm reaches for the point on the shaft exactly one arm's length from its shoulder, on the tip side.
+        // Staffs and knives are held in one hand.
+        protected override float? FreeBackArmFacingAngle
+        {
+            get
+            {
+                if (!SpearInHand || DrinkingEstus)
+                {
+                    return null;
+                }
+
+                float frontArm = _heldRotation - MathHelper.PiOver2 + MeleeCompositeArmRotationOffset;
+                Vector2 frontFist = FrontShoulder + FrontFist.RotatedBy(frontArm);
+                Vector2 shaft = (_heldRotation - MathHelper.PiOver4).ToRotationVector2();
+
+                Vector2 toShoulder = RearShoulder - frontFist;
+                float along = Vector2.Dot(toShoulder, shaft);
+                float acrossSquared = toShoulder.LengthSquared() - along * along;
+                float reach = (float)Math.Sqrt(Math.Max(0f, RearFist.LengthSquared() - acrossSquared));
+
+                Vector2 rearGrip = frontFist + shaft * (along + reach) - RearShoulder;
+                return rearGrip.ToRotation() - RearFist.ToRotation() + MathHelper.PiOver2;
             }
         }
 
@@ -242,12 +315,12 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float CarryRotation = -0.30f;
 
         // Where the front hand holds the shaft: 0 = at the head, 1 = at the butt. Hand to tip is 143px x grip.
-        private const float CarryGrip = 0.80f;   // the butt clears the floor in the carry
+        private const float CarryGrip = 0.84f;   // the butt clears the floor in the carry
         private const float CastGrip = 0.50f;    // choked up, so a cast leaves from 72px out
         private const float CoiledGrip = 0.50f;  // a thrust drawn back
         private const float SwingGrip = 0.88f;
         private const float ExtendedGrip = 0.90f;
-        private const float PlantedGrip = 0.77f; // upright with the butt on the ground
+        private const float PlantedGrip = 0.85f; // upright with the butt on the ground
         private const float SpearSpriteSize = 110f;
 
         private float _heldRotation = CarryRotation; // last tick's final weapon angle, on every peer

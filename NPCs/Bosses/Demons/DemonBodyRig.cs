@@ -28,6 +28,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             public int Height { get; set; }
             public string Image { get; set; }
             public bool[] Empty { get; set; }
+            public int[][] Bounds { get; set; }
             public float Opacity { get; set; } = 1f;
         }
 
@@ -113,7 +114,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         readonly int torso;
         readonly int head;
         readonly int weapon;
-        readonly int firstLink = -1; // Ancient only: Chain0, and the mace
+        readonly int[] chainParts; // Registered by name; extra links are appended without changing old pose indices.
         readonly int mace = -1;
         readonly Vector2 ground;
 
@@ -173,7 +174,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (indices.TryGetValue("FlailHead", out int maceIndex))
             {
                 mace = maceIndex;
-                firstLink = indices["Chain0"];
+                chainParts = new int[DemonChain.MaxLinks];
+                for (int index = 0; index < chainParts.Length; index++)
+                {
+                    chainParts[index] = indices["Chain" + index];
+                }
             }
 
             foreach (string name in new[] { "NearForearm", "NearHand", "FarForearm", "FarHand" })
@@ -404,6 +409,25 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
             }
 
+            RebuildPose();
+
+            Clip active = data.Clips[action];
+            if (mace >= 0 && active.DamageShape == "mace")
+            {
+                // Pay out twice the authored eye-to-head path during the visible pre-spin. The same evaluator supplies hits.
+                Socket eye = data.Sockets["chainEye"];
+                Part eyePart = data.Parts[eye.Part];
+                Vector2 offset = new Vector2(eye.Point[0] - eyePart.Pivot[0], eye.Point[1] - eyePart.Pivot[1]);
+                Vector2 origin = positions[eye.Part] + offset.RotatedBy(MathHelper.ToRadians(angles[eye.Part]));
+                float charge = MathHelper.Clamp(actionTick / Math.Max(1f, active.FirstLive), 0f, 1f);
+                float reach = MathHelper.SmoothStep(1f, 2f, charge);
+                positions[mace] = origin + (positions[mace] - origin) * reach;
+            }
+        }
+
+        // Shared by the sampled body and the procedural grab arms: parents always precede children.
+        void RebuildPose()
+        {
             for (int index = 0; index < local.Length; index++)
             {
                 Part part = data.Parts[index];
@@ -506,7 +530,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             for (int slot = 0; slot < DemonChain.MaxLinks; slot++)
             {
-                frames[firstLink + slot] = 1;
+                frames[chainParts[slot]] = 1;
             }
 
             Vector2 drift = eye - chain.Node(0);
@@ -533,7 +557,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             // Pictures are handed out from the mace's end, so a link keeps its picture while others leave or enter the hand.
             for (int index = 0; index < last; index++)
             {
-                int part = firstLink + DemonChain.MaxLinks - (last - index);
+                int part = chainParts[DemonChain.MaxLinks - (last - index)];
                 Vector2 along = canvas[index + 1] - canvas[Math.Max(0, index - 1)];
                 float linkAngle = (float)Math.Atan2(-along.X, along.Y);
                 positions[part] = canvas[index] + new Vector2(0f, -9f).RotatedBy(linkAngle);
@@ -629,7 +653,187 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             return WorldPoint(point, feet, facing, scale, rotation);
         }
 
-        internal void Draw(SpriteBatch spriteBatch, NPC npc, Vector2 feet, Vector2 screenPosition, Color tint, bool lit)
+        // Fixed-length two-bone solve in the same canvas used by the authored clips. The selected palm socket stays on the target.
+        internal void ReachArm(string side, Vector2 palm, float handDegrees, bool closed)
+        {
+            int upper = indices[side + "UpperArm"];
+            int lower = indices[side + "Forearm"];
+            int hand = indices[side + "Hand"];
+            Part handPart = data.Parts[hand];
+            string socketName = "nearGrip";
+            if (side == "Far")
+            {
+                socketName = "farGrip";
+                if (!closed)
+                {
+                    socketName = "castHand";
+                }
+            }
+
+            Socket socket = data.Sockets[socketName];
+            Vector2 grip = new Vector2(socket.Point[0] - handPart.Pivot[0], socket.Point[1] - handPart.Pivot[1]);
+            Vector2 wrist = palm - grip.RotatedBy(MathHelper.ToRadians(handDegrees));
+            SolveLimb(side + "UpperArm", side + "Forearm", side + "Hand", wrist, handDegrees, 1f);
+            local[upper].W = 0f;
+            local[lower].W = 0f;
+            local[hand].W = closed ? 1f : 0f;
+            if (side == "Far")
+            {
+                local[indices["FarCastForearm"]].W = 0f;
+                local[indices["FarCastHand"]].W = 0f;
+            }
+            else
+            {
+                local[indices["NearForearmFront"]].W = 0f;
+                local[indices["NearHandFront"]].W = local[hand].W;
+            }
+
+            RebuildPose();
+        }
+
+        // Arms and planted crouch legs share the same fixed-length solve. bend=-1 puts crouching knees in front of the left-facing art.
+        void SolveLimb(string upperName, string lowerName, string endName, Vector2 wrist, float endDegrees, float bend)
+        {
+            int upper = indices[upperName];
+            int lower = indices[lowerName];
+            int hand = indices[endName];
+            Part upperPart = data.Parts[upper];
+            Part lowerPart = data.Parts[lower];
+            Part handPart = data.Parts[hand];
+            Vector2 shoulder = positions[upper];
+            Vector2 upperVector = new Vector2(lowerPart.Attach[0] - upperPart.Pivot[0], lowerPart.Attach[1] - upperPart.Pivot[1]);
+            Vector2 lowerVector = new Vector2(handPart.Attach[0] - lowerPart.Pivot[0], handPart.Attach[1] - lowerPart.Pivot[1]);
+            float upperLength = upperVector.Length();
+            float lowerLength = lowerVector.Length();
+            Vector2 delta = wrist - shoulder;
+            float distance = MathHelper.Clamp(delta.Length(), Math.Abs(upperLength - lowerLength) + 0.5f, upperLength + lowerLength - 0.5f);
+            Vector2 axis = delta.SafeNormalize(-Vector2.UnitX);
+            wrist = shoulder + axis * distance;
+            float along = (upperLength * upperLength - lowerLength * lowerLength + distance * distance) / (2f * distance);
+            float height = (float)Math.Sqrt(Math.Max(0f, upperLength * upperLength - along * along));
+            Vector2 elbow = shoulder + axis * along + new Vector2(axis.Y, -axis.X) * height * bend;
+            float upperAngle = MathHelper.ToDegrees((elbow - shoulder).ToRotation() - upperVector.ToRotation());
+            float lowerAngle = MathHelper.ToDegrees((wrist - elbow).ToRotation() - lowerVector.ToRotation());
+            float parentAngle = angles[upperPart.Parent];
+            local[upper].X = upperAngle - parentAngle - upperPart.Rest;
+            local[lower].X = lowerAngle - upperAngle - lowerPart.Rest;
+            local[hand].X = endDegrees - lowerAngle - handPart.Rest;
+            RebuildPose();
+        }
+
+        // One continuous grab pose: sampled legs/body below, native arm IK above. Original frame art and depth order are retained.
+        internal void PoseGrab(DemonTier tier, float reach, float lift, float slam, float pull, bool holding, int mouthFrame)
+        {
+            bool spear = tier == DemonTier.Defiled;
+            bool nearHand = tier == DemonTier.Oolacile;
+            if (!spear)
+            {
+                Vector2 nearFoot = positions[indices["NearFoot"]];
+                Vector2 farFoot = positions[indices["FarFoot"]];
+                float nearAngle = angles[indices["NearFoot"]];
+                float farAngle = angles[indices["FarFoot"]];
+                local[torso].Z += 40f * reach * (1f - lift);
+                RebuildPose();
+                SolveLimb("NearThigh", "NearShin", "NearFoot", nearFoot, nearAngle, -1f);
+                SolveLimb("FarThigh", "FarShin", "FarFoot", farFoot, farAngle, -1f);
+            }
+
+            Vector2 drift = positions[torso] - new Vector2(data.Parts[torso].Pivot[0], data.Parts[torso].Pivot[1]);
+            if (spear)
+            {
+                float weaponDegrees = MathHelper.Lerp(-32f, -22f, reach);
+                weaponDegrees = MathHelper.Lerp(weaponDegrees, 90f, lift);
+                weaponDegrees = MathHelper.Lerp(weaponDegrees, -60f, slam);
+                weaponDegrees = MathHelper.Lerp(weaponDegrees, -20f, pull);
+                Vector2 palm = Vector2.Lerp(new Vector2(94f, 156f), new Vector2(76f, 148f), reach);
+                palm = Vector2.Lerp(palm, new Vector2(110f, 112f), lift);
+                palm = Vector2.Lerp(palm, new Vector2(124f, 60f), slam);
+                palm = Vector2.Lerp(palm, new Vector2(110f, 106f), pull);
+                float handDegrees = weaponDegrees - data.Parts[weapon].Rest;
+                ReachArm("Near", palm + drift, handDegrees, true);
+                local[weapon].X = 0f;
+                opacities[weapon] = 0f;
+                int front = indices["WeaponFront"];
+                opacities[front] = 1f;
+                local[front].W = 0f;
+            }
+            else if (nearHand)
+            {
+                Vector2 palm = Vector2.Lerp(new Vector2(142f, 170f), new Vector2(72f, 164f), reach);
+                palm = Vector2.Lerp(palm, new Vector2(56f, 112f), lift);
+                float handDegrees = MathHelper.Lerp(90f, 0f, lift);
+                ReachArm("Near", palm + drift, handDegrees, holding);
+                opacities[weapon] = 0f;
+                if (indices.TryGetValue("WeaponFront", out int frontWeapon))
+                {
+                    opacities[frontWeapon] = 0f;
+                }
+
+                opacities[indices["NearForearmFront"]] = 1f;
+                opacities[indices["NearHandFront"]] = 1f;
+            }
+            else
+            {
+                Vector2 palm = Vector2.Lerp(new Vector2(142f, 170f), new Vector2(80f, 164f), reach);
+                palm = Vector2.Lerp(palm, new Vector2(76f, 108f), lift);
+                palm = Vector2.Lerp(palm, new Vector2(108f, 158f), pull);
+                float handDegrees = 90f;
+                if (holding)
+                {
+                    handDegrees = MathHelper.Lerp(90f, 0f, lift);
+                }
+
+                ReachArm("Far", palm + drift, handDegrees, holding);
+            }
+
+            local[head].W = mouthFrame;
+            RebuildPose();
+        }
+
+        // Opaque frame bounds, exported from the PNG, keep the 256px registration canvas out of incoming collision.
+        internal Rectangle GetPartBounds(string name, Vector2 feet, int facing, float scale, float rotation)
+        {
+            int index = indices[name];
+            Part part = data.Parts[index];
+            if (part.Bounds == null || part.Empty[frames[index]])
+            {
+                return Rectangle.Empty;
+            }
+
+            int[] bounds = part.Bounds[frames[index]];
+            float minimumX = float.MaxValue;
+            float minimumY = float.MaxValue;
+            float maximumX = float.MinValue;
+            float maximumY = float.MinValue;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                float x = bounds[0];
+                float y = bounds[1];
+                if (corner % 2 == 1)
+                {
+                    x += bounds[2];
+                }
+
+                if (corner >= 2)
+                {
+                    y += bounds[3];
+                }
+
+                Vector2 offset = new Vector2(x - part.Pivot[0], y - part.Pivot[1]);
+                Vector2 point = positions[index] + offset.RotatedBy(MathHelper.ToRadians(angles[index]));
+                Vector2 world = WorldPoint(point, feet, facing, scale, rotation);
+                minimumX = Math.Min(minimumX, world.X);
+                minimumY = Math.Min(minimumY, world.Y);
+                maximumX = Math.Max(maximumX, world.X);
+                maximumY = Math.Max(maximumY, world.Y);
+            }
+
+            int left = (int)Math.Floor(minimumX);
+            int top = (int)Math.Floor(minimumY);
+            return new Rectangle(left, top, (int)Math.Ceiling(maximumX) - left, (int)Math.Ceiling(maximumY) - top);
+        }
+
+        internal void Draw(SpriteBatch spriteBatch, NPC npc, Vector2 feet, Vector2 screenPosition, Color tint, bool lit, string glowPart = null)
         {
             if (Main.dedServ)
             {
@@ -676,6 +880,20 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 // Fade intact debris through draw tint, preserving every painted pixel.
                 color *= opacities[index];
                 Rectangle source = new Rectangle(0, frame * part.Height, part.Width, part.Height);
+                bool glowing = part.Name == glowPart;
+                if (glowPart == "NearArm")
+                {
+                    // Front aliases replace the original surface; the earlier skip keeps each arm segment drawn once.
+                    glowing = part.Name is "NearUpperArm" or "NearForearm" or "NearHand" or "NearForearmFront" or "NearHandFront";
+                }
+
+                if (lit && glowing)
+                {
+                    // Reuse Artorias's red/white sprite-mask tell at this piece's real pivot, frame and depth.
+                    AttackTelegraphDraw.DrawUnblockableWeaponAura(spriteBatch, asset.Value, world - screenPosition, source,
+                        angle + npc.rotation, origin, npc.scale, effects);
+                }
+
                 spriteBatch.Draw(asset.Value, world - screenPosition, source, color, angle + npc.rotation, origin, npc.scale, effects, 0f);
             }
         }
@@ -686,7 +904,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
     // Presentation only. Every client simulates its own; damage always uses the clip's mace, which is where this one is while Held.
     internal sealed class DemonChain
     {
-        internal const int MaxLinks = 18;  // link pictures in the rig
+        internal const int MaxLinks = 36;  // link pictures in the rig
         const float LinkLength = 16f;
         const float MaceLength = 46f;      // the mace's own ring to its middle
         const float MaceRadius = 38f;      // its spikes bite ~8px into the floor

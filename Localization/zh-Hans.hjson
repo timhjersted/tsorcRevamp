@@ -12134,6 +12134,16 @@ Mods: {
 			FireTrails.DisplayName: 赤炎力场球
 			FlameRain.DisplayName: 炎雨
 			FrozenDragonsBreath.DisplayName: 急冻之龙息
+			// SeathCrystalBreath.DisplayName: Crystalline Breath
+			// SeathCrystalSaw.DisplayName: Crystal Saw
+			// SeathCrystalHail.DisplayName: Crystal Hail
+			// SeathCrystalSplinter.DisplayName: Crystal Splinter
+			// SeathCrossfireIcicle.DisplayName: Crossfire Icicle
+			// SeathMoonlightCrescent.DisplayName: Moonlight Crescent
+			// SeathPrismBeam.DisplayName: Prism Beam
+			// SeathCrystalNova.DisplayName: Crystal Nova
+			// SeathBlueNovaExplosion.DisplayName: Azure Crystal Detonation
+			// SeathCurseSigil.DisplayName: Curse Sigil
 			FrozenSaw.DisplayName: 冰球
 			FrozenSawII.DisplayName: 元素冰冻球
 			FrozenTear.DisplayName: 冰球
@@ -13147,6 +13157,20 @@ Mods: {
 			// ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 			// ArtemisRailBolt.DisplayName: Artemis Rail Bolt
 			// AbyssalSerpentMolt.DisplayName: Abyssal Serpent Molt
+			// DemonGrabDamage.DisplayName: Demon Grab Damage
+			// LichCeilingCrag.DisplayName: Lich Ceiling Crag
+			// LichFuneralSkull.DisplayName: Lich Funeral Skull
+			// LichIchorBolt.DisplayName: Lich Ichor Bolt
+			// LichLandingPulse.DisplayName: Lich Landing Pulse
+			// LichRockFragment.DisplayName: Lich Rock Fragment
+			// LichStaffStrike.DisplayName: Lich Staff Strike
+			// LichStoneCrest.DisplayName: Lich Stone Crest
+			// AncientCentipedeContact.DisplayName: Ancient Centipede Contact
+			// AncientCentipedeSpike.DisplayName: Ancient Centipede Spike
+			// CentipedeBlightBreath.DisplayName: Centipede Blight Breath
+			// LichIchorFragment.DisplayName: Lich Ichor Fragment
+			// LichIchorVesselTrail.DisplayName: Lich Ichor Vessel Trail
+			// LichShadowflame.DisplayName: Lich Shadowflame
 		}
 
 		NPCs: {
@@ -13270,6 +13294,9 @@ Mods: {
 
 			MarilithDeath.DisplayName: 火焰恶魔马瑞丽斯
 			MarilithIntro.DisplayName: ?????
+			EarthFiendLichOld.DisplayName: Earth king Lich OLD
+			// AncientCentipede.DisplayName: Ancient Centipede
+			// AncientCentipedeHurtbox.DisplayName: Ancient Centipede
 
 			EarthFiendLich: {
 				DisplayName: 大地恶魔巫妖王
@@ -15005,6 +15032,8 @@ Mods: {
 			}
 
 			HellkiteDrakeHitbox.DisplayName: 炼狱鸢龙
+			// LichIchorVessel.DisplayName: Lich Ichor Vessel
+			// DemonHeadHurtbox.DisplayName: Demon Head Hurtbox
 		}
 
 		Prefixes: {

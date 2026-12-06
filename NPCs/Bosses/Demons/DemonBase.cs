@@ -12,6 +12,7 @@ using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
+using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
 using tsorcRevamp.Content.Projectiles.VFX;
 using tsorcRevamp.Utilities;
 
@@ -23,7 +24,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
     // A tier supplies stats, its DemonTier (palette + on-hit debuff, Content/Projectiles/Enemy/DemonFamily), its signature
     // card(s) and loot; everything else lives here.
     //
-    // Neutral: FighterAI walk straight at the player (no kite band — the body itself is a threat that forces movement).
+    // Neutral: FighterAI walks straight at the player; only live weapon geometry and spells deal damage.
     // Every NeutralPause the server deals a card from an AttackBag:
     //   Demon Breath  walking mouth-ember tell (staggerable for 2/3, then a commit flash), with normal gravity throughout.
     //                 T1/T3 sweep across the player (T3 phase 2: a second, reversed sweep). T2 starts on the player and turns
@@ -34,7 +35,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
     //   Weapon moves  Pick the move first, run into its range (RunIn), then swing; see MeleeBand.
     //   Chain         T3 phase 2: the mace is wheeled round 2.5-3.5 times, faster and wider, before every throw. Between attacks it
     //                 hangs from the hand and drags along the floor behind it (DemonChain, presentation only).
-    //   Throws        T1 phase 2: Axe Cast → leap to the axe → rising cut. T2 phase 1: Spear Cast → run in and breathe → fetch it.
+    //   Throws        T1 phase 2: Axe Cast → near-hand grab rush → quick pickup/rethrow → leap to the axe → rising cut. T2 phase 1: Spear Cast → run in and breathe → fetch it.
     //   + the tier's signature card(s).
     // Outside the bag: Punisher (one heavy shot when the player is past 40 tiles or 90t out of sight), Lost-Sight Blink (2s without sight,
     // 1s warning, checked every neutral tick), and the one-time phase-2 Roar at 50% life (it refills the bag).
@@ -58,6 +59,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             FireFountain, // T2 signature
             DoomOrb,      // T3 signature
             DeathsGrasp,  // T3 phase-2 signature
+            SpearImpale,  // T2 phase-2 grab
             AxeAdvance,
             AxeRise,
             AxeCombo,
@@ -75,6 +77,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             HammerReentry,
             ChainCross,
             RunIn,        // sprint into range, then start pendingAttack
+            AxeGrab,      // T1 phase 2: chase and near-hand grab after its first axe throw
             AxeCast,      // T1 phase 2: throw the axe at the player's feet
             AxeReclaim,   // leap to it, tear it out of the ground, rising cut
             SpearRise,    // T2: thrust that arcs up into a jumping player
@@ -83,6 +86,58 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             FetchWeapon,  // walk back to a planted weapon and take it
             Dying,        // 1 life, untouchable and harmless until the death scene has played
         }
+
+        enum DemonGrabStage : byte
+        {
+            None,
+            Tell,
+            Lunge,
+            Hold,
+            Recovery,
+            Chase,
+        }
+
+        enum AxeThrowSequence : byte
+        {
+            None,
+            Grab,
+            Retrieve,
+            Rethrow,
+        }
+
+        // First throw -> unarmed chase/grab -> pickup -> one repeat throw, then the ordinary reclaim.
+        const int AxeGrabChaseMinimumTicks = 18;
+        const int AxeGrabChaseMaximumTicks = 120;
+        const int AxeGrabTellTicks = 30;
+        const int AxeGrabDashTicks = 18;
+        const int AxeGrabHoldTicks = 120;
+        const int AxeGrabDamageTick = 60;
+        const int AxeGrabDamage = 100;
+        const float AxeGrabRunSpeed = 7.2f;
+        AxeThrowSequence axeThrowSequence;
+        int axeRepeatTarget = -1;
+
+        const int GrabTellTicks = 54;
+        const int AncientGrabLungeTicks = 30;
+        const int SpearGrabLungeTicks = 26;
+        const int GrabRecoveryTicks = 60;
+        const int GrabCooldownTicks = 480;
+        const int AncientGrabDamage = 150; // Real Expert damage before defense, each of two bites.
+        const int DefiledGrabDamage = 125; // Initial skewer and pull-out; no additional slam hit.
+        DemonGrabStage grabStage;
+        int grabStageTick;
+        int grabVictim = -1;
+        int grabSequence;
+        int grabFacing = -1;
+        int grabCooldown;
+        int grabBlockedTicks;
+        bool grabReleased;
+        Vector2 grabLaunchVelocity;
+        Vector2 grabThrowVelocity;
+        Vector2 grabPreviousContact;
+        Rectangle grabContactSweep;
+        bool grabRequested; // Victim-client handshake, never an authority decision.
+        bool grabReleaseSeen;
 
         // Per-tier tables, indexed by (int)Tier = { Oolacile, Defiled, Ancient }. Ticks unless noted.
         // Walk time between attacks (+0..NeutralPauseRandom). Oolacile's legacy AI fired a volley every ~3s while walking,
@@ -161,11 +216,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         const float LeapMaxLead = 140f;
         const float LeapAscentSteering = 0.10f;
         const int LeapStrikeLeadTicks = 10; // a downswing starts this long before touchdown
-        const float MaceLeapMaxBackstep = 200f; // T3's chained leap lands its mace 330px out, so up close it springs back off the player
+        const float MaceLeapMaxBackstep = 400f; // T3's chained leap lands its mace 330px out, so up close it springs back off the player
 
         // Chain Cross goes on to its second cut only with the player this far in front (measured from where the first one ended).
         const float ChainCrossNear = 70f;
-        const float ChainCrossFar = 350f;
+        const float ChainCrossFar = 700f;
 
         // Thrown weapon.
         const float ThrowSpeed = 13f;
@@ -207,6 +262,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         Vector2 weaponPreviousFeet;
         bool weaponSweepReady;
         bool weaponLandingCuePlayed;
+        // Recovery links keep their full tells. A chain spends at most 2 moves, or 3 strictly below half life.
+        const int MeleeChainMinimumTailTicks = 18;
+        const float MeleeChainFootworkAllowance = 48f;
+        static readonly DemonAttack[] SpearFollowups = { DemonAttack.SpearSweep, DemonAttack.SpearThrust, DemonAttack.SpearLance };
+        static readonly DemonAttack[] HammerFollowups = { DemonAttack.RuinBreaker, DemonAttack.HammerReentry, DemonAttack.BasaltPursuit };
+        static readonly DemonAttack[] ChainFollowups = { DemonAttack.ObsidianChainrise, DemonAttack.LowCageLash, DemonAttack.ObsidianChainfall, DemonAttack.ChainCross };
+        int meleeChainMoves;
         int weaponGroundCooldown;
         int weaponJumpCooldown;
         int spearRiseCooldown;                 // server only
@@ -338,10 +400,71 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             or DemonAttack.AxeCast or DemonAttack.SpearCast or DemonAttack.SpearRise or DemonAttack.TripleStab
             || (State == DemonAttack.AxeReclaim && !weaponAway) || (State == DemonAttack.FetchWeapon && weaponPickup);
 
-        bool Running => State == DemonAttack.RunIn || (State == DemonAttack.FetchWeapon && !weaponPickup);
+        bool AncientSecondBreath => State == DemonAttack.Breath && Tier == DemonTier.Ancient && phaseTwo
+            && AttackTimer > BreathTellTicks[TierIndex] + BreathSweepTicks[TierIndex] && AttackTimer <= BreathEndTick;
+
+        bool Running => State == DemonAttack.RunIn || (State == DemonAttack.FetchWeapon && !weaponPickup)
+            || (AncientSecondBreath && Math.Abs(NPC.velocity.X) > 2f) || (GrabActive && grabStage is DemonGrabStage.Chase or DemonGrabStage.Lunge);
 
         // Read by the thrown weapon, which dissolves once its owner no longer counts it as thrown.
         internal bool WeaponAway => weaponAway;
+
+        internal bool IsDying => State == DemonAttack.Dying;
+        internal int HeadHurtboxIndex = -1;
+
+        internal Rectangle HeadHurtbox
+        {
+            get
+            {
+                ResolveBodyPose();
+                Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+                return bodyRig.GetPartBounds("Head", feet, NPC.spriteDirection, NPC.scale, NPC.rotation);
+            }
+        }
+
+        void EnsureHeadHurtbox()
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient || !NPC.active || IsDying)
+            {
+                return;
+            }
+
+            int type = ModContent.NPCType<DemonHeadHurtbox>();
+            if (HeadHurtboxIndex >= 0 && HeadHurtboxIndex < Main.maxNPCs)
+            {
+                NPC current = Main.npc[HeadHurtboxIndex];
+                if (current.active && current.type == type && (int)current.ai[0] == NPC.whoAmI && (int)current.ai[1] == NPC.type)
+                {
+                    return;
+                }
+            }
+
+            foreach (NPC candidate in Main.ActiveNPCs)
+            {
+                if (candidate.type == type && (int)candidate.ai[0] == NPC.whoAmI && (int)candidate.ai[1] == NPC.type)
+                {
+                    HeadHurtboxIndex = candidate.whoAmI;
+                    return;
+                }
+            }
+
+            Rectangle bounds = HeadHurtbox;
+            int index = NPC.NewNPC(NPC.GetSource_FromAI(), bounds.Center.X, bounds.Bottom, type, ai0: NPC.whoAmI, ai1: NPC.type);
+            if (index >= 0 && index < Main.maxNPCs)
+            {
+                HeadHurtboxIndex = index;
+                NPC proxy = Main.npc[index];
+                proxy.realLife = NPC.whoAmI;
+                proxy.position = bounds.TopLeft();
+                proxy.width = Math.Max(1, bounds.Width);
+                proxy.height = Math.Max(1, bounds.Height);
+                proxy.lifeMax = NPC.lifeMax;
+                proxy.life = NPC.life;
+                proxy.defense = NPC.defense;
+                proxy.netUpdate = true;
+            }
+        }
+
 
         string WeaponClip
         {
@@ -357,6 +480,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     DemonAttack.Leap when Tier == DemonTier.Defiled => "RitualLeap",
                     DemonAttack.Leap when phaseTwo => "ObsidianLeap",
                     DemonAttack.Leap => "BasaltLeap",
+                    DemonAttack.AxeCast when axeThrowSequence == AxeThrowSequence.Rethrow => "AxeRecast",
                     DemonAttack.AxeCast => "AxeThrow",
                     DemonAttack.AxeReclaim => "AxeReclaim",
                     DemonAttack.SpearThrust => "RitualThrust",
@@ -366,6 +490,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     DemonAttack.TripleStab when stabsDone > 0 => "RitualStabAgain",
                     DemonAttack.TripleStab => "RitualStab",
                     DemonAttack.SpearCast => "SpearThrow",
+                    DemonAttack.FetchWeapon when axeThrowSequence == AxeThrowSequence.Retrieve => "AxeQuickPickup",
                     DemonAttack.FetchWeapon => "SpearPickup",
                     DemonAttack.RuinBreaker => "RuinBreaker",
                     DemonAttack.BasaltPursuit => "BasaltPursuit",
@@ -414,12 +539,12 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (requested == "cancel")
             {
                 debugQueuedAttack = DemonAttack.None;
-                if (WeaponAttacking)
+                if (WeaponAttacking || GrabActive)
                 {
                     EndAttack();
                 }
 
-                return "Demon weapon action and queued request cleared.";
+                return "Demon action and queued request cleared.";
             }
 
             DemonAttack attack = requested switch
@@ -428,6 +553,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 "lance" => DemonAttack.SpearLance,
                 "reentry" => DemonAttack.HammerReentry,
                 "cross" => DemonAttack.ChainCross,
+                "grasp" => DemonAttack.DeathsGrasp,
+                "impale" => DemonAttack.SpearImpale,
                 _ => DemonAttack.None
             };
 
@@ -528,6 +655,23 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             writer.Write((byte)stabsDone);
             writer.Write((sbyte)sweepFacing);
             writer.Write(deathFallTick);
+            writer.Write((byte)meleeChainMoves);
+            writer.Write((byte)grabStage);
+            writer.Write(grabStageTick);
+            writer.Write((short)grabVictim);
+            writer.Write(grabSequence);
+            writer.Write((sbyte)grabFacing);
+            writer.Write(grabBlockedTicks);
+            writer.Write(grabReleased);
+            writer.WriteVector2(grabLaunchVelocity);
+            writer.WriteVector2(grabThrowVelocity);
+            writer.WriteVector2(grabPreviousContact);
+            writer.Write(grabContactSweep.X);
+            writer.Write(grabContactSweep.Y);
+            writer.Write(grabContactSweep.Width);
+            writer.Write(grabContactSweep.Height);
+            writer.Write((byte)axeThrowSequence);
+            writer.Write((short)axeRepeatTarget);
             SendSignatureState(writer);
         }
 
@@ -535,6 +679,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             DemonAttack previousState = State;
             int previousTimer = AttackTimer;
+            int previousGrabSequence = grabSequence;
+            int previousGrabVictim = grabVictim;
             State = (DemonAttack)reader.ReadByte();
             AttackTimer = reader.ReadInt32();
             AttackCooldown = reader.ReadInt32();
@@ -570,6 +716,42 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             stabsDone = reader.ReadByte();
             sweepFacing = reader.ReadSByte();
             deathFallTick = reader.ReadInt32();
+            meleeChainMoves = reader.ReadByte();
+            grabStage = (DemonGrabStage)reader.ReadByte();
+            grabStageTick = reader.ReadInt32();
+            grabVictim = reader.ReadInt16();
+            grabSequence = reader.ReadInt32();
+            grabFacing = reader.ReadSByte();
+            grabBlockedTicks = reader.ReadInt32();
+            grabReleased = reader.ReadBoolean();
+            grabLaunchVelocity = reader.ReadVector2();
+            grabThrowVelocity = reader.ReadVector2();
+            grabPreviousContact = reader.ReadVector2();
+            int grabX = reader.ReadInt32();
+            int grabY = reader.ReadInt32();
+            int grabWidth = reader.ReadInt32();
+            int grabHeight = reader.ReadInt32();
+            grabContactSweep = new Rectangle(grabX, grabY, grabWidth, grabHeight);
+            axeThrowSequence = (AxeThrowSequence)reader.ReadByte();
+            axeRepeatTarget = reader.ReadInt16();
+            if (grabSequence != previousGrabSequence)
+            {
+                grabRequested = false;
+                grabReleaseSeen = false;
+            }
+
+            if (previousGrabVictim >= 0 && previousGrabVictim < Main.maxPlayers
+                && (!GrabActive || grabVictim != previousGrabVictim))
+            {
+                tsorcRevampPlayer previousVictim = Main.player[previousGrabVictim].GetModPlayer<tsorcRevampPlayer>();
+                previousVictim.ImpaleFreezeTimer = 0;
+                previousVictim.ImpaleDrawRotation = 0f;
+            }
+
+            if (grabReleased && !grabReleaseSeen)
+            {
+                ReleaseGrab(true);
+            }
             weaponSweepReady = false;
             if (State != previousState || AttackTimer < previousTimer)
             {
@@ -610,6 +792,17 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 ClearWeaponMotion();
             }
 
+            if (GrabActive)
+            {
+                ReleaseGrab(false);
+                grabCooldown = GrabCooldownTicks;
+                grabStage = DemonGrabStage.None;
+                grabVictim = -1;
+            }
+
+            axeThrowSequence = AxeThrowSequence.None;
+            axeRepeatTarget = -1;
+            meleeChainMoves = 0;
             State = DemonAttack.None;
             AttackTimer = 0;
 
@@ -641,6 +834,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (!NPC.active)
             {
+                ReleaseGrab(false);
+                axeThrowSequence = AxeThrowSequence.None;
+                axeRepeatTarget = -1;
                 State = DemonAttack.None;
                 ClearWeaponMotion();
                 return;
@@ -655,6 +851,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             globalNPC.AttackCommitted = false;
             bodyFlash = 0f;
             bodyFlashTint = DemonElement.TintColor(Tier);
+            AttackDefenseTraits traits = AttackDefenseTraits.None;
+            if (GrabActive && grabStage != DemonGrabStage.Recovery)
+            {
+                traits = AttackDefenseTraits.BypassesActiveShield;
+            }
+
+            Poise.SetActiveAttackDefenseTraits(NPC, traits);
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
@@ -662,6 +865,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 weaponJumpCooldown = Math.Max(0, weaponJumpCooldown - 1);
                 axePursuitCooldown = Math.Max(0, axePursuitCooldown - 1);
                 spearRiseCooldown = Math.Max(0, spearRiseCooldown - 1);
+                grabCooldown = Math.Max(0, grabCooldown - 1);
             }
 
             if (hitReactLockout > 0)
@@ -682,7 +886,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (!targetValid)
             {
-                if (WeaponAttacking)
+                if (WeaponAttacking || GrabActive)
                 {
                     EndAttack();
                 }
@@ -800,6 +1004,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     break;
                 case DemonAttack.RunIn:
                     TickRunIn(target);
+                    break;
+                case DemonAttack.AxeGrab:
+                    TickDemonGrab(target);
                     break;
                 case DemonAttack.AxeReclaim:
                     TickAxeReclaim(target);
@@ -1034,20 +1241,20 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     far = 210f;
                     return true;
                 case DemonAttack.ObsidianChainfall:
-                    near = 380f;
-                    far = 490f;
+                    near = 650f;
+                    far = 740f;
                     return true;
                 case DemonAttack.ObsidianChainrise:
-                    near = 60f;
-                    far = 295f;
+                    near = 440f;
+                    far = 600f;
                     return true;
                 case DemonAttack.LowCageLash:
                     near = 60f;
-                    far = 470f;
+                    far = 740f;
                     return true;
                 case DemonAttack.ChainCross:
-                    near = 365f;
-                    far = 470f;
+                    near = 510f;
+                    far = 710f;
                     return true;
             }
 
@@ -1127,13 +1334,12 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         }
 
         // Server-only: is one of this demon's own spells still so live that a melee move on top would be unfair?
-        // T1: a Spirit Ring in its first half. T2: fountain shells still hanging. T3: a Death's Grasp on the floor, and for its weapon
-        // change (phaseChange) everything else as well. Children inherit source attribution, so bolts and eruptions count.
+        // T1: a Spirit Ring in its first half. T2: fountain shells still hanging. T3: Death's Grasp, plus ordinary fireballs at
+        // its weapon change. The independent Doom sentry and its bolts never lock the demon's attacks or phase transition.
         bool HasWeaponHazard(bool phaseChange)
         {
             int skullType = ModContent.ProjectileType<DemonSpiritSkull>();
             int fireballType = ModContent.ProjectileType<DemonFireball>();
-            int orbType = ModContent.ProjectileType<DemonDoomOrb>();
             int waveType = ModContent.ProjectileType<DemonGraspWave>();
 
             foreach (Projectile projectile in Main.ActiveProjectiles)
@@ -1149,7 +1355,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
                 else
                 {
-                    relevant = projectile.type == waveType || (phaseChange && (projectile.type == fireballType || projectile.type == orbType));
+                    bool ordinaryFireball = projectile.type == fireballType && projectile.ai[1] != DemonFireball.ModeBolt;
+                    relevant = projectile.type == waveType || (phaseChange && ordinaryFireball);
                 }
 
                 if (relevant && projectile.GetGlobalProjectile<tsorcGlobalProjectile>().TryGetSourceNPC(out NPC owner)
@@ -1265,13 +1472,127 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
         }
 
+        static bool IsMeleeChainMove(DemonAttack attack)
+        {
+            return attack is DemonAttack.Leap or DemonAttack.SpearThrust or DemonAttack.SpearSweep or DemonAttack.SpearLance
+                or DemonAttack.SpearRise or DemonAttack.TripleStab or DemonAttack.RuinBreaker or DemonAttack.HammerReentry
+                or DemonAttack.BasaltPursuit or DemonAttack.ObsidianChainfall or DemonAttack.ObsidianChainrise
+                or DemonAttack.LowCageLash or DemonAttack.ChainCross;
+        }
+
+        // Full tells and painted live windows are unchanged. Half of the harmless tail (minimum 18t) links into a new tell;
+        // the shortest follow-up adds 22t, leaving at least 40t after the last live frame for a separate roll. Last links recover fully.
+        bool TryMeleeFollowup(Player target, DemonBodyRig.Clip clip)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient || Tier == DemonTier.Oolacile || !IsMeleeChainMove(State))
+            {
+                return false;
+            }
+
+            int maximumMoves = 2;
+            if (NPC.life < NPC.lifeMax * 0.5f)
+            {
+                maximumMoves = 3;
+            }
+
+            int tailTicks = Math.Max(MeleeChainMinimumTailTicks, (clip.Length - clip.LastLive) / 2);
+            if (meleeChainMoves >= maximumMoves || weaponPoseTick < clip.LastLive + tailTicks
+                || weaponAway || !target.active || target.dead || !StandingOnFloor() || NPC.velocity.Y < 0f
+                || !SharesFloor(target, MeleeFloorStep) || !Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1)
+                || HasWeaponHazard(false) || Poise.StaggerTimer > 0)
+            {
+                return false;
+            }
+
+            // Let the one-time hammer break own the health transition; a recovery chain cannot delay it.
+            if (Tier == DemonTier.Ancient && !phaseTwo && NPC.life < NPC.lifeMax * 0.5f)
+            {
+                return false;
+            }
+
+            DemonAttack[] candidates = SpearFollowups;
+            if (Tier == DemonTier.Ancient)
+            {
+                candidates = HammerFollowups;
+                if (phaseTwo)
+                {
+                    candidates = ChainFollowups;
+                }
+            }
+
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            foreach (DemonAttack candidate in candidates)
+            {
+                if (candidate == State)
+                {
+                    continue;
+                }
+
+                bool inRange = false;
+                if (MeleeBand(candidate, out float near, out float far))
+                {
+                    inRange = gap >= Math.Max(0f, near - MeleeChainFootworkAllowance) && gap <= far;
+                }
+                else if (candidate == DemonAttack.BasaltPursuit)
+                {
+                    // A close hammer backstep may end inside the breaker's minimum reach. Use its existing tracked slam only
+                    // when the ordinary leap range, cooldown and full-height clearance all allow it.
+                    inRange = weaponJumpCooldown == 0 && gap >= 150f && gap <= 430f && CanLeap(candidate, target);
+                }
+
+                if (!inRange)
+                {
+                    continue;
+                }
+
+                meleeChainMoves++;
+                if (WeaponLeap)
+                {
+                    weaponJumpCooldown = WeaponJumpCooldownTicks;
+                }
+
+                StartAttack(candidate);
+                return true;
+            }
+
+            return false;
+        }
+
         // Server-only.
         void StartAttack(DemonAttack attack)
         {
             float runUp = NPC.velocity.X;
             bool wasRunning = Running;
+            if (IsMeleeChainMove(attack))
+            {
+                meleeChainMoves = Math.Max(1, meleeChainMoves);
+            }
+            else
+            {
+                meleeChainMoves = 0;
+            }
+
             State = attack;
             AttackTimer = 0;
+            if (GrabActive)
+            {
+                grabStage = DemonGrabStage.Tell;
+                if (attack == DemonAttack.AxeGrab)
+                {
+                    grabStage = DemonGrabStage.Chase;
+                }
+
+                grabStageTick = 0;
+                grabVictim = -1;
+                grabSequence++;
+                grabFacing = NPC.direction;
+                grabReleased = false;
+                grabReleaseSeen = false;
+                grabRequested = false;
+                grabBlockedTicks = 0;
+                grabCooldown = GrabCooldownTicks;
+                NPC.velocity.X = 0f;
+            }
             leapTakeoffTick = 0;
             leapRetargeted = false;
             weaponPickup = false;
@@ -1332,6 +1653,15 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected void EndAttack()
         {
+            axeThrowSequence = AxeThrowSequence.None;
+            axeRepeatTarget = -1;
+            if (GrabActive)
+            {
+                ReleaseGrab(false);
+                grabCooldown = GrabCooldownTicks;
+                grabStage = DemonGrabStage.None;
+                grabVictim = -1;
+            }
             if (WeaponAttacking)
             {
                 weaponGroundCooldown = WeaponGroundCooldownTicks[TierIndex];
@@ -1368,6 +1698,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         // No weapon projectile exists, so disabling the sweep also removes every possible extra weapon hit.
         void ClearWeaponMotion()
         {
+            meleeChainMoves = 0;
             weaponSweepReady = false;
             weaponLaunched = false;
             weaponLanded = false;
@@ -1612,6 +1943,17 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         // throw, 72-78 / 14-15. Every live window is under the player's 22t roll.
         void TickWeaponAttack(Player target)
         {
+            // Throw back at the captured player even if ordinary aggro changed during retrieval.
+            // A dead/disconnected victim falls back to the controller's valid current target.
+            if (axeThrowSequence == AxeThrowSequence.Rethrow && axeRepeatTarget >= 0 && axeRepeatTarget < Main.maxPlayers)
+            {
+                Player repeatTarget = Main.player[axeRepeatTarget];
+                if (repeatTarget.active && !repeatTarget.dead)
+                {
+                    target = repeatTarget;
+                }
+            }
+
             bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
             weaponPreviousTick = weaponPoseTick;
@@ -1845,15 +2187,39 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
             }
 
+            if (authority && TryMeleeFollowup(target, clip))
+            {
+                return;
+            }
+
             if (!authority || weaponPoseTick < clip.Length)
             {
                 return;
             }
 
             // What a throw leads into. Everything else goes back to neutral.
+            if (State == DemonAttack.FetchWeapon && axeThrowSequence == AxeThrowSequence.Retrieve && !weaponAway)
+            {
+                axeThrowSequence = AxeThrowSequence.Rethrow;
+                StartAttack(DemonAttack.AxeCast);
+                return;
+            }
+
             if (State == DemonAttack.AxeCast && weaponAway)
             {
-                StartAttack(DemonAttack.AxeReclaim);
+                if (phaseTwo && Tier == DemonTier.Oolacile && axeThrowSequence == AxeThrowSequence.None)
+                {
+                    axeThrowSequence = AxeThrowSequence.Grab;
+                    axeRepeatTarget = NPC.target;
+                    StartAttack(DemonAttack.AxeGrab);
+                }
+                else
+                {
+                    axeThrowSequence = AxeThrowSequence.None;
+                    axeRepeatTarget = -1;
+                    StartAttack(DemonAttack.AxeReclaim);
+                }
+
                 return;
             }
 
@@ -2534,8 +2900,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             Poise.AttackTelegraphing = true;
             DemonThrownWeapon weapon = FindThrownWeapon();
             bool lost = weapon == null && AttackTimer > 20;
+            int maximumTicks = FetchMaxTicks;
+            if (axeThrowSequence == AxeThrowSequence.Retrieve)
+            {
+                maximumTicks = 180;
+            }
 
-            if (lost || AttackTimer > FetchMaxTicks)
+            if (lost || AttackTimer > maximumTicks)
             {
                 NPC.velocity.X *= 0.85f;
                 EmitBurst(CastHand, 24, 4f);
@@ -2557,7 +2928,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             // FighterAI only knows how to walk at players, so this is its own short ground run: accelerate, step up, hop a wall.
             float delta = PickupStandX(weapon) - NPC.Center.X;
-            float wantedSpeed = Math.Sign(delta) * Math.Min(RunSpeeds[TierIndex], Math.Abs(delta) * 0.12f + 0.6f);
+            float runSpeed = RunSpeeds[TierIndex];
+            if (axeThrowSequence == AxeThrowSequence.Retrieve)
+            {
+                runSpeed = AxeGrabRunSpeed;
+            }
+
+            float wantedSpeed = Math.Sign(delta) * Math.Min(runSpeed, Math.Abs(delta) * 0.12f + 0.6f);
             NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, wantedSpeed, 0.15f);
             NPC.direction = Math.Sign(delta);
             if (NPC.direction == 0)
@@ -2582,7 +2959,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            if (Tier == DemonTier.Oolacile)
+            if (Tier == DemonTier.Oolacile && axeThrowSequence != AxeThrowSequence.Retrieve)
             {
                 BeginReclaimCut(weapon, delta);
                 return;
@@ -2858,16 +3235,18 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         public override bool ModifyCollisionData(Rectangle victimHitbox, ref int immunityCooldownSlot,
             ref MultipliableFloat damageMultiplier, ref Rectangle npcHitbox)
         {
-            if (!WeaponAttacking || npcHitbox.Intersects(victimHitbox) || Poise.StaggerTimer > 0)
+            // The body is harmless even during a swing. Only the painted, live weapon can restore a collision rectangle.
+            npcHitbox = Rectangle.Empty;
+            if (!WeaponAttacking || Poise.StaggerTimer > 0)
             {
-                return true;
+                return false;
             }
 
             DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
             if (!DemonBodyRig.IsLive(clip, weaponPoseTick)
                 || !Collision.CanHitLine(NPC.Center, 1, 1, victimHitbox.Center.ToVector2(), 1, 1))
             {
-                return true;
+                return false;
             }
 
             Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
@@ -2882,12 +3261,565 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (weaponRig.HitsWeapon(WeaponClip, weaponPoseTick, previousTick, feet, previousFeet,
                 weaponFacing, NPC.scale, NPC.rotation, victimHitbox))
             {
-                // One ordinary NPC hurt event covers body OR blade. Roll immunity and existing tier status run once.
+                // Keep the ordinary NPC hurt event for blade hits, so roll immunity and tier status still run once.
                 npcHitbox = victimHitbox;
-                return false;
             }
 
-            return true;
+            return false;
+        }
+
+        // Both signatures use an existing weapon/hand. A locked low leap crosses the target in <22t; recovery is always 60t.
+        protected bool CanStartDemonGrab(Player target, bool lineOfSight)
+        {
+            float gap = Math.Abs(target.Center.X - NPC.Center.X);
+            float minimum = 110f;
+            if (Tier == DemonTier.Defiled)
+            {
+                minimum = 220f;
+            }
+
+            return phaseTwo && grabCooldown == 0 && !weaponAway && lineOfSight && StandingOnFloor()
+                && gap >= minimum && gap <= 430f && SharesFloor(target, MeleeFloorStep) && !HasWeaponHazard(false);
+        }
+
+        void SetGrabStage(DemonGrabStage stage)
+        {
+            grabStage = stage;
+            grabStageTick = 0;
+            NPC.netUpdate = true;
+        }
+
+        internal string GrabGlowPart
+        {
+            get
+            {
+                if (!GrabActive || grabStage == DemonGrabStage.Recovery)
+                {
+                    return null;
+                }
+
+                if (State == DemonAttack.AxeGrab)
+                {
+                    return "NearArm";
+                }
+
+                return State == DemonAttack.SpearImpale ? "WeaponFront" : "FarHand";
+            }
+        }
+
+        internal bool GrabActive => State is DemonAttack.DeathsGrasp or DemonAttack.SpearImpale or DemonAttack.AxeGrab;
+        internal bool HasGrabVictim => GrabActive && grabStage == DemonGrabStage.Hold && grabVictim >= 0;
+        internal int GrabVictimIndex => grabVictim;
+
+        Vector2 GetGrabContact()
+        {
+            ResolveBodyPose();
+            Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
+            if (State == DemonAttack.SpearImpale)
+            {
+                Vector2 grip = bodyRig.GetSocket("nearGrip", feet, grabFacing, NPC.scale, NPC.rotation);
+                Vector2 tip = bodyRig.GetWeaponPoint("spear_sweep", true, feet, grabFacing, NPC.scale, NPC.rotation);
+                return Vector2.Lerp(grip, tip, 0.82f);
+            }
+
+            if (State == DemonAttack.AxeGrab)
+            {
+                return bodyRig.GetSocket("nearGrip", feet, grabFacing, NPC.scale, NPC.rotation);
+            }
+
+            string socket = "castHand";
+            if (grabStage == DemonGrabStage.Hold)
+            {
+                socket = "farGrip";
+            }
+
+            return bodyRig.GetSocket(socket, feet, grabFacing, NPC.scale, NPC.rotation);
+        }
+
+        internal void HandleDemonGrabRequest(int playerIndex, int sequence)
+        {
+            bool live = grabStage == DemonGrabStage.Lunge
+                || (grabStage == DemonGrabStage.Recovery && grabStageTick <= 8 && !grabReleased);
+            if (Main.netMode == NetmodeID.MultiplayerClient || !GrabActive || !live || sequence != grabSequence
+                || grabVictim >= 0 || playerIndex < 0 || playerIndex >= Main.maxPlayers)
+            {
+                return;
+            }
+
+            Player victim = Main.player[playerIndex];
+            Rectangle allowed = grabContactSweep;
+            allowed.Inflate(32, 24);
+            if (!victim.active || victim.dead || !allowed.Intersects(victim.Hitbox)
+                || !Collision.CanHitLine(GetGrabContact(), 1, 1, victim.Center, 1, 1)
+                || !Collision.CanHitLine(NPC.Center, 1, 1, victim.Center, 1, 1))
+            {
+                return;
+            }
+
+            tsorcRevampPlayer heldPlayer = victim.GetModPlayer<tsorcRevampPlayer>();
+            if (heldPlayer.ImpaleFreezeTimer > 0 || heldPlayer.isDodging)
+            {
+                return;
+            }
+
+            // The owning client checked the unsynced immune flag before requesting this. Singleplayer checks it here too.
+            if (Main.netMode == NetmodeID.SinglePlayer && victim.immune)
+            {
+                return;
+            }
+
+            grabVictim = playerIndex;
+            if (State == DemonAttack.AxeGrab)
+            {
+                axeRepeatTarget = playerIndex;
+            }
+
+            NPC.velocity.X = 0f;
+            grabBlockedTicks = 0;
+            SetGrabStage(DemonGrabStage.Hold);
+            if (State == DemonAttack.SpearImpale)
+            {
+                SpawnGrabDamage(victim, DefiledGrabDamage);
+            }
+        }
+
+        void SpawnGrabDamage(Player victim, int expertDamage)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            int projectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), victim.Center, Vector2.Zero,
+                ModContent.ProjectileType<DemonGrabDamage>(), EnemyDamage.Projectile(expertDamage), 0f, Main.myPlayer,
+                NPC.whoAmI, victim.whoAmI, expertDamage);
+            tsorcGlobalProjectile.SetDefenseTraits(projectile, AttackDefenseTraits.BypassesActiveShield);
+        }
+
+        void ReleaseGrab(bool thrown)
+        {
+            if (grabVictim >= 0 && grabVictim < Main.maxPlayers)
+            {
+                Player victim = Main.player[grabVictim];
+                tsorcRevampPlayer heldPlayer = victim.GetModPlayer<tsorcRevampPlayer>();
+                heldPlayer.ImpaleFreezeTimer = 0;
+                heldPlayer.ImpaleDrawRotation = 0f;
+                if (thrown && victim.active && !victim.dead)
+                {
+                    // Apply a bounded velocity; the normal player collider stops the throw against floors and walls.
+                    victim.velocity = grabThrowVelocity;
+                    if (State == DemonAttack.AxeGrab)
+                    {
+                        victim.velocity = Collision.TileCollision(victim.position, grabThrowVelocity, victim.width, victim.height);
+                    }
+
+                    victim.fallStart = (int)(victim.position.Y / 16f);
+                    victim.fallStart2 = victim.fallStart;
+                }
+            }
+
+            grabReleaseSeen = true;
+        }
+
+        // Grab timeline shared across the family. The server owns every stage and damage spawn; each victim owns roll detection.
+        protected void TickDemonGrab(Player target)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            bool spear = State == DemonAttack.SpearImpale;
+            bool axe = State == DemonAttack.AxeGrab;
+            int tellTicks = GrabTellTicks;
+            int lungeTicks = AncientGrabLungeTicks;
+            if (spear)
+            {
+                lungeTicks = SpearGrabLungeTicks;
+            }
+            else if (axe)
+            {
+                tellTicks = AxeGrabTellTicks;
+                lungeTicks = AxeGrabDashTicks;
+            }
+
+            grabStageTick++;
+            NPC.direction = grabFacing;
+            NPC.spriteDirection = grabFacing;
+
+            if (grabReleased && !grabReleaseSeen)
+            {
+                ReleaseGrab(true);
+            }
+
+            if (grabStage == DemonGrabStage.Chase)
+            {
+                Poise.AttackTelegraphing = true;
+                float delta = target.Center.X - NPC.Center.X;
+                if (authority && Math.Abs(delta) > TurnMargin)
+                {
+                    int previous = grabFacing;
+                    FaceTowards(target.Center.X);
+                    grabFacing = NPC.direction;
+                    if (previous != grabFacing)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+
+                float gap = Math.Abs(delta);
+                float wantedSpeed = grabFacing * AxeGrabRunSpeed;
+                if (gap < 110f)
+                {
+                    // Keep the visible palm in front of the player at launch, rather than grabbing from inside its torso.
+                    wantedSpeed = -grabFacing * 3f;
+                }
+
+                NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, wantedSpeed, 0.2f);
+                Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                if (NPC.collideX && StandingOnFloor() && authority)
+                {
+                    NPC.velocity.Y = -7f;
+                    NPC.netUpdate = true;
+                }
+
+                EmitGrabCharge(GetGrabContact(), 0.65f);
+                bool ready = grabStageTick >= AxeGrabChaseMinimumTicks && gap >= 110f && gap <= 220f
+                    && StandingOnFloor() && SharesFloor(target, MeleeFloorStep)
+                    && Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
+                if (authority && ready)
+                {
+                    SetGrabStage(DemonGrabStage.Tell);
+                }
+                else if (authority && (grabStageTick >= AxeGrabChaseMaximumTicks || !weaponAway))
+                {
+                    SetGrabStage(DemonGrabStage.Recovery);
+                }
+
+                return;
+            }
+
+            if (grabStage == DemonGrabStage.Tell)
+            {
+                NPC.velocity.X *= 0.8f;
+                Poise.AttackTelegraphing = grabStageTick <= tellTicks * 2 / 3;
+                Poise.AttackCommitted = !Poise.AttackTelegraphing;
+                if (authority && grabStageTick <= tellTicks * 2 / 3)
+                {
+                    int before = grabFacing;
+                    FaceTowards(target.Center.X);
+                    grabFacing = NPC.direction;
+                    if (before != grabFacing)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+
+                EmitGrabCharge(GetGrabContact(), grabStageTick / (float)tellTicks);
+                if (grabStageTick == 1)
+                {
+                    PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.8f, Pitch = -0.35f });
+                }
+
+                if (grabStageTick == tellTicks * 2 / 3)
+                {
+                    CommitCue(GetGrabContact());
+                }
+
+                if (authority && grabStageTick >= tellTicks)
+                {
+                    // Lock the floor lane once. The low hop clears ground, then the crouched hand crosses at player height.
+                    int duration = lungeTicks;
+                    float overshoot = spear ? 100f : 140f;
+                    if (axe)
+                    {
+                        overshoot = 120f;
+                    }
+                    float distance = (target.Center.X - NPC.Center.X) * grabFacing + overshoot;
+                    float speed = MathHelper.Clamp(distance / duration, 7f, 22f);
+                    grabLaunchVelocity = new Vector2(grabFacing * speed, 0f);
+                    if (!spear && !axe)
+                    {
+                        grabLaunchVelocity.Y = -2.5f;
+                    }
+
+                    NPC.velocity = grabLaunchVelocity;
+                    grabPreviousContact = GetGrabContact();
+                    grabContactSweep = new Rectangle((int)grabPreviousContact.X - 18, (int)grabPreviousContact.Y - 18, 36, 36);
+                    SetGrabStage(DemonGrabStage.Lunge);
+                    if (axe && !Main.dedServ)
+                    {
+                        DemonElement.SpawnBurst(DemonTier.Ancient, grabPreviousContact, 18, 3f);
+                    }
+                }
+
+                return;
+            }
+
+            if (grabStage == DemonGrabStage.Lunge)
+            {
+                Poise.AttackCommitted = true;
+                int duration = lungeTicks;
+                if (grabStageTick <= duration)
+                {
+                    NPC.velocity.X = grabLaunchVelocity.X;
+                    Vector2 permitted = Collision.TileCollision(NPC.position, NPC.velocity, NPC.width, NPC.height);
+                    if (Math.Abs(permitted.X - NPC.velocity.X) > 0.1f && authority)
+                    {
+                        NPC.velocity.X = 0f;
+                        SetGrabStage(DemonGrabStage.Recovery);
+                        return;
+                    }
+
+                    NPC.velocity.X = permitted.X;
+                    Vector2 contact = GetGrabContact();
+                    Vector2 expected = contact + new Vector2(NPC.velocity.X, NPC.velocity.Y);
+                    int left = (int)Math.Floor(Math.Min(grabPreviousContact.X, expected.X)) - 20;
+                    int top = (int)Math.Floor(Math.Min(grabPreviousContact.Y, expected.Y)) - 20;
+                    int right = (int)Math.Ceiling(Math.Max(grabPreviousContact.X, expected.X)) + 20;
+                    int bottom = (int)Math.Ceiling(Math.Max(grabPreviousContact.Y, expected.Y)) + 20;
+                    Rectangle sweep = new Rectangle(left, top, right - left, bottom - top);
+                    grabContactSweep = Rectangle.Union(grabContactSweep, sweep);
+                    grabPreviousContact = contact;
+                    EmitGrabCharge(contact, 1f);
+
+                    // A local non-immune overlap is the same handshake as Artorias's impale. Other clients cannot volunteer a victim.
+                    for (int index = 0; index < Main.maxPlayers; index++)
+                    {
+                        Player victim = Main.player[index];
+                        if (!victim.active || victim.dead || victim.immune || !sweep.Intersects(victim.Hitbox))
+                        {
+                            continue;
+                        }
+
+                        tsorcRevampPlayer heldPlayer = victim.GetModPlayer<tsorcRevampPlayer>();
+                        if (heldPlayer.isDodging || heldPlayer.ImpaleFreezeTimer > 0)
+                        {
+                            continue;
+                        }
+
+                        if (Main.netMode == NetmodeID.SinglePlayer)
+                        {
+                            HandleDemonGrabRequest(index, grabSequence);
+                            break;
+                        }
+
+                        if (Main.netMode == NetmodeID.MultiplayerClient && index == Main.myPlayer && !grabRequested)
+                        {
+                            grabRequested = true;
+                            ModPacket packet = Mod.GetPacket();
+                            packet.Write(tsorcPacketID.RequestPierceGrab);
+                            packet.Write((short)NPC.whoAmI);
+                            packet.Write(NPC.type);
+                            packet.Write(grabSequence);
+                            packet.Send();
+                        }
+                    }
+                }
+                else
+                {
+                    NPC.velocity.X *= 0.8f;
+                }
+
+                if (authority && grabStage == DemonGrabStage.Lunge && grabStageTick >= duration)
+                {
+                    SetGrabStage(DemonGrabStage.Recovery);
+                }
+
+                return;
+            }
+
+            if (grabStage == DemonGrabStage.Hold)
+            {
+                Poise.AttackCommitted = true;
+                NPC.velocity.X *= 0.5f;
+                if (grabVictim < 0 || grabVictim >= Main.maxPlayers || !Main.player[grabVictim].active || Main.player[grabVictim].dead)
+                {
+                    if (authority)
+                    {
+                        ReleaseGrab(false);
+                        SetGrabStage(DemonGrabStage.Recovery);
+                    }
+
+                    return;
+                }
+
+                Player victim = Main.player[grabVictim];
+                Vector2 anchor = GetGrabContact();
+                if (!spear)
+                {
+                    float raised = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(grabStageTick / 24f, 0f, 1f));
+                    Vector2 holdOffset = new Vector2(grabFacing * 16f, -18f);
+                    if (axe)
+                    {
+                        holdOffset = new Vector2(grabFacing * 14f, 12f);
+                    }
+
+                    anchor += holdOffset * raised;
+                }
+
+                Vector2 desired = Vector2.Clamp(anchor - victim.Center, new Vector2(-26f), new Vector2(26f));
+                Vector2 safe = Collision.TileCollision(victim.position, desired, victim.width, victim.height, true, true, (int)victim.gravDir);
+                tsorcRevampPlayer heldPlayer = victim.GetModPlayer<tsorcRevampPlayer>();
+                heldPlayer.ImpaleWorldPosition = victim.Center + safe;
+                heldPlayer.ImpaleDrawRotation = spear ? -grabFacing * 0.35f : -grabFacing * 0.9f;
+                if (axe)
+                {
+                    heldPlayer.ImpaleDrawRotation = -grabFacing * 0.2f;
+                    EmitGrabCharge(anchor, 0.65f);
+                }
+                heldPlayer.ImpaleFreezeTimer = 2;
+
+                if (authority)
+                {
+                    if ((safe - desired).LengthSquared() > 9f)
+                    {
+                        grabBlockedTicks++;
+                    }
+                    else
+                    {
+                        grabBlockedTicks = 0;
+                    }
+
+                    if (grabBlockedTicks > 18 || Vector2.DistanceSquared(victim.Center, anchor) > 240f * 240f)
+                    {
+                        ReleaseGrab(false);
+                        SetGrabStage(DemonGrabStage.Recovery);
+                        return;
+                    }
+
+                    if (!spear && !axe && (grabStageTick == 36 || grabStageTick == 120))
+                    {
+                        SpawnGrabDamage(victim, AncientGrabDamage);
+                    }
+
+                    if (axe && grabStageTick == AxeGrabDamageTick)
+                    {
+                        SpawnGrabDamage(victim, AxeGrabDamage);
+                    }
+
+                    if (spear && grabStageTick == 114)
+                    {
+                        SpawnGrabDamage(victim, DefiledGrabDamage);
+                    }
+                }
+
+                if (spear && grabStageTick == 72)
+                {
+                    SpawnDirtBurst(new Vector2(anchor.X, NPC.Bottom.Y), 1f);
+                    PlaySlamSound(anchor);
+                }
+
+                int release = spear ? 116 : 150;
+                if (axe)
+                {
+                    release = AxeGrabHoldTicks;
+                }
+                if (authority && grabStageTick >= release)
+                {
+                    grabThrowVelocity = new Vector2(grabFacing * 5f, 12f);
+                    if (axe)
+                    {
+                        grabThrowVelocity = new Vector2(grabFacing * 12f, -5f);
+                    }
+                    grabReleased = true;
+                    ReleaseGrab(true);
+                    SetGrabStage(DemonGrabStage.Recovery);
+                }
+
+                return;
+            }
+
+            NPC.velocity.X *= 0.8f;
+            int recovery = GrabRecoveryTicks;
+            if (axe)
+            {
+                recovery = grabReleased ? 18 : 42;
+            }
+
+            if (authority && grabStageTick >= recovery)
+            {
+                if (axe && weaponAway)
+                {
+                    ReleaseGrab(false);
+                    grabVictim = -1;
+                    grabStage = DemonGrabStage.None;
+                    axeThrowSequence = AxeThrowSequence.Retrieve;
+                    StartAttack(DemonAttack.FetchWeapon);
+                }
+                else
+                {
+                    EndAttack();
+                }
+            }
+        }
+
+        void EmitGrabCharge(Vector2 point, float progress)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int count = 1 + (int)(progress * 3f);
+            for (int index = 0; index < count; index++)
+            {
+                Vector2 offset = Main.rand.NextVector2CircularEdge(18f, 14f);
+                if (State == DemonAttack.AxeGrab && grabStage == DemonGrabStage.Lunge)
+                {
+                    offset -= NPC.velocity * ((index + Main.rand.NextFloat()) / count);
+                }
+
+                Dust ember = Dust.NewDustPerfect(point + offset, DustID.RedTorch, -offset * 0.12f + NPC.velocity * 0.2f,
+                    35, default, Main.rand.NextFloat(0.95f, 1.4f));
+                ember.noGravity = true;
+            }
+
+            Dust smoke = Dust.NewDustPerfect(point + Main.rand.NextVector2Circular(16f, 12f), DustID.Wraith,
+                Main.rand.NextVector2Circular(0.6f, 0.6f), 75, default, 1.2f);
+            smoke.noGravity = true;
+            smoke.noLight = true;
+            DemonTier sparkTier = Tier;
+            if (State == DemonAttack.AxeGrab)
+            {
+                sparkTier = DemonTier.Ancient;
+            }
+
+            DemonElement.SpawnSpark(sparkTier, point, Main.rand.NextVector2Circular(2f, 2f), 1f);
+            Lighting.AddLight(point, new Vector3(0.85f, 0.025f, 0.02f));
+        }
+
+        internal static void SpawnGrabBlood(Vector2 position, int facing)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // Huge spray by count: 64 fleshy droplets, 32 fast fine streaks, 14 billowing red-black wisps; scale never exceeds 1.8.
+            for (int index = 0; index < 64; index++)
+            {
+                Vector2 spray = new Vector2(facing, -0.25f).RotatedByRandom(0.65f) * Main.rand.NextFloat(3f, 9f);
+                Dust blood = Dust.NewDustPerfect(position + Main.rand.NextVector2Circular(10f, 14f), DustID.Blood, spray,
+                    10, new Color(170, 18, 30), Main.rand.NextFloat(0.85f, 1.5f));
+                blood.noGravity = false;
+            }
+
+            for (int index = 0; index < 32; index++)
+            {
+                Vector2 spray = new Vector2(facing, -0.15f).RotatedByRandom(0.4f) * Main.rand.NextFloat(8f, 14f);
+                Dust blood = Dust.NewDustPerfect(position, DustID.Blood, spray, 0, new Color(210, 30, 38), Main.rand.NextFloat(0.45f, 0.85f));
+                blood.noGravity = false;
+            }
+
+            for (int index = 0; index < 14; index++)
+            {
+                Dust mist = Dust.NewDustPerfect(position + Main.rand.NextVector2Circular(12f, 12f), DustID.Smoke,
+                    new Vector2(facing * Main.rand.NextFloat(0.5f, 2f), -Main.rand.NextFloat(0.3f, 1.5f)), 130,
+                    new Color(70, 8, 12), Main.rand.NextFloat(0.55f, 0.8f));
+                mist.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+                mist.noGravity = true;
+                mist.noLight = true;
+            }
+
+            SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/flesh-stab") with { Volume = 0.9f, Pitch = -0.25f }, position);
+            UsefulFunctions.ScreenShake(position, 5f, 10, 4f, 800f);
         }
 
         // The tick the last flame leaves the mouth.
@@ -2942,6 +3874,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
 
                 int sweep = BreathSweepTicks[TierIndex];
+                if (AncientSecondBreath)
+                {
+                    int secondTick = AttackTimer - BreathTellTicks[TierIndex] - sweep - 1;
+                    float progress = secondTick / (float)Math.Max(1, sweep - 1);
+                    return MathHelper.Lerp(BreathHighestAim, BreathLowestAim, progress);
+                }
+
                 int sweepTick = Math.Max(0, Math.Min(AttackTimer, BreathEndTick) - BreathTellTicks[TierIndex] - 1);
                 float offset = BreathDegreesPerTick[TierIndex] * (sweepTick % sweep - sweep * 0.5f);
                 if (sweepTick / sweep == 1)
@@ -2963,6 +3902,14 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             bool burning = AttackTimer > tellTicks && AttackTimer <= burnEnd && !BreathReaiming;
 
+            // Re-face once for Ancient's existing second wave, then commit its downward sweep. The first wave is unchanged.
+            if (AncientSecondBreath && AttackTimer == tellTicks + BreathSweepTicks[tier] + 1 && authority)
+            {
+                FaceTowards(target.Center.X);
+                sweepFacing = NPC.direction;
+                NPC.netUpdate = true;
+            }
+
             // All tiers keep normal terrain movement and gravity through the breath. A burning demon never walks backwards: with the
             // player behind it, it stands and burns the way it was facing.
             bool playerBehind = (target.Center.X - NPC.Center.X) * sweepFacing < 0f;
@@ -2972,7 +3919,19 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
             else
             {
-                tsorcRevampAIs.FighterAI(NPC, WalkSpeed, 0.1f, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
+                float breathSpeed = WalkSpeed;
+                float acceleration = 0.1f;
+                if (AncientSecondBreath)
+                {
+                    breathSpeed *= 2f;
+                    if (Math.Abs(target.Center.X - NPC.Center.X) > BreathMaxRange)
+                    {
+                        breathSpeed = RunSpeedsPhaseTwo[tier];
+                        acceleration = 0.2f;
+                    }
+                }
+
+                tsorcRevampAIs.FighterAI(NPC, breathSpeed, acceleration, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
             }
 
             // Tell: smoulder at the mouth, tracking the player. Breakable until the commit flash at 2/3. The aim locks on the last tick.
@@ -3080,7 +4039,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         projectileType = ModContent.ProjectileType<BlightBreath>();
                     }
 
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, projectileType, breathDamage, 0f, Main.myPlayer, (float)Tier);
+                    float breathMode = 0f;
+                    if (AncientSecondBreath)
+                    {
+                        breathMode = DemonBreath.LongSweepMode;
+                    }
+
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, projectileType, breathDamage, 0f, Main.myPlayer, (float)Tier, breathMode);
                 }
 
                 return;
@@ -3347,6 +4312,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override void PostAI()
         {
+            EnsureHeadHurtbox();
             // Vanilla's GoblinWarrior frame handler previously copied this; the native renderer owns framing now.
             NPC.spriteDirection = NPC.direction;
 
@@ -3790,14 +4756,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                     actionTick = AttackTimer;
                     break;
                 case DemonAttack.DeathsGrasp:
-                    action = "Grasp";
-                    actionTick = AttackTimer;
-                    if (AttackTimer > 40)
-                    {
-                        // The existing wave owns its simmer/eruption. Recover the body within the legacy 80t action.
-                        actionTick = 40f + (AttackTimer - 40) * 84f / 40f;
-                    }
-
+                case DemonAttack.SpearImpale:
+                case DemonAttack.AxeGrab:
+                    action = "idle";
+                    actionTick = 0f;
                     break;
             }
 
@@ -3828,6 +4790,64 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             resolvedAction = action;
             resolvedMovement = movement;
             bodyRig.Evaluate(action, actionTick, movement, movementTick, movingBlend, freeBody, headAim);
+            if (GrabActive)
+            {
+                bool spear = State == DemonAttack.SpearImpale;
+                bool axe = State == DemonAttack.AxeGrab;
+                bool holding = grabStage == DemonGrabStage.Hold;
+                float reach = 1f;
+                float lift = 0f;
+                float slam = 0f;
+                float pull = 0f;
+                int mouth = 0;
+                if (grabStage == DemonGrabStage.Tell)
+                {
+                    int tellTicks = axe ? AxeGrabTellTicks : GrabTellTicks;
+                    reach = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(grabStageTick / (float)tellTicks, 0f, 1f));
+                    if (axe)
+                    {
+                        reach = MathHelper.Lerp(0.35f, 1f, reach);
+                    }
+                }
+                else if (grabStage == DemonGrabStage.Chase)
+                {
+                    reach = 0.35f;
+                }
+                else if (holding)
+                {
+                    float raiseTicks = spear ? 30f : 24f;
+                    lift = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(grabStageTick / raiseTicks, 0f, 1f));
+                    if (spear)
+                    {
+                        slam = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((grabStageTick - 54f) / 18f, 0f, 1f));
+                        pull = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((grabStageTick - 90f) / 24f, 0f, 1f));
+                    }
+                    else if (!axe)
+                    {
+                        pull = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((grabStageTick - 130f) / 20f, 0f, 1f));
+                        if ((grabStageTick >= 30 && grabStageTick <= 42) || (grabStageTick >= 114 && grabStageTick <= 126))
+                        {
+                            mouth = 2;
+                        }
+                    }
+                }
+                else if (grabStage == DemonGrabStage.Recovery)
+                {
+                    float settle = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(grabStageTick / 24f, 0f, 1f));
+                    reach = 1f - settle;
+                    if (grabReleased)
+                    {
+                        pull = 1f - settle;
+                        if (axe)
+                        {
+                            lift = 1f - settle;
+                            pull = 0f;
+                        }
+                    }
+                }
+
+                bodyRig.PoseGrab(Tier, reach, lift, slam, pull, holding, mouth);
+            }
         }
 
         // Face a world X. Art faces left and vanilla flips the sprite when spriteDirection == 1, so spriteDirection = facing.
@@ -3991,7 +5011,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)
         {
-            // Contact (body and weapon). T1 On Fire 3s; T2 Curse +25; T3 Destined Death +1 + Abyss. Bleeding on all,
+            // Painted weapon hits only. T1 On Fire 3s; T2 Curse +25; T3 Destined Death +1 + Abyss. Bleeding on all,
             // Fracturing Armor on the later two.
             DemonElement.ApplyHitDebuff(target, Tier, 3 * 60, 25);
             target.AddBuff(BuffID.Bleeding, 150);
@@ -4076,6 +5096,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (State != DemonAttack.Dying && Main.netMode != NetmodeID.MultiplayerClient)
             {
+                ReleaseGrab(false);
+                axeThrowSequence = AxeThrowSequence.None;
+                axeRepeatTarget = -1;
+                grabStage = DemonGrabStage.None;
+                grabVictim = -1;
                 ClearWeaponMotion();
                 weaponFacing = NPC.direction;
                 State = DemonAttack.Dying;
@@ -4088,11 +5113,12 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 // into embers; a planted weapon stays where it stands.
                 int thrownType = ModContent.ProjectileType<DemonThrownWeapon>();
                 int fireballType = ModContent.ProjectileType<DemonFireball>();
+                int orbType = ModContent.ProjectileType<DemonDoomOrb>();
 
                 foreach (Projectile projectile in Main.ActiveProjectiles)
                 {
                     bool punisher = projectile.type == fireballType && projectile.ai[1] == DemonFireball.ModeHeavy;
-                    if (!projectile.hostile || projectile.type == thrownType || punisher)
+                    if ((!projectile.hostile && projectile.type != orbType) || projectile.type == thrownType || punisher)
                     {
                         continue;
                     }
@@ -4110,7 +5136,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override bool CanHitPlayer(Player target, ref int cooldownSlot)
         {
-            return State != DemonAttack.Dying;
+            if (!WeaponAttacking || Poise.StaggerTimer > 0)
+            {
+                return false;
+            }
+
+            DemonBodyRig.Clip clip = bodyRig.GetClip(WeaponClip);
+            return DemonBodyRig.IsLive(clip, weaponPoseTick);
         }
 
         // The death scene, on every machine: knocked back, weapon dropped (44t) → staggers at the player with one hand on its chest and the
@@ -4412,7 +5444,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             }
 
             Vector2 feet = NPC.Bottom + new Vector2(0f, NPC.gfxOffY);
-            bodyRig.Draw(spriteBatch, NPC, feet, screenPos, drawColor, true);
+            bodyRig.Draw(spriteBatch, NPC, feet, screenPos, drawColor, true, GrabGlowPart);
             return false;
         }
 

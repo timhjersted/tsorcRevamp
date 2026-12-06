@@ -18,7 +18,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 {
     // Defiled Demon — late pre-HM boss near the Fire Temple, tier 2 of the demon family (shared AI in DemonBase.cs).
     // Element: black flame; breath builds two Blight per tick of exposure (none while rolling), with pale-gold accents.
-    // Other hits build Curse (lob/fountain +15, punisher +20, contact +25). Phase 2 adds a second, re-aimed breath.
+    // Other hits build Curse (lob/fountain +15, punisher +20, weapon +25). Phase 2 adds a second, re-aimed breath.
     // Signature: Fire Fountain — eight shells thrown up off its shoulders that hang overhead, lock onto where the player is
     // standing 15t before they drop, and dive there one by one, while it walks again underneath them.
     [AutoloadBossHead]
@@ -74,10 +74,19 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
         {
             cards.Add(DemonAttack.FireFountain);
+            if (isPhaseTwo)
+            {
+                cards.Add(DemonAttack.SpearImpale);
+            }
         }
 
         protected override bool IsSignatureOpen(DemonAttack attack, float distance, bool lineOfSight)
         {
+            if (attack == DemonAttack.SpearImpale)
+            {
+                return CanStartDemonGrab(Main.player[NPC.target], lineOfSight);
+            }
+
             if (attack == DemonAttack.FireFountain)
             {
                 return distance <= FountainMaxRange && HasHeadroom(FountainHeadroomTiles);
@@ -88,6 +97,12 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected override void TickSignature(Player target)
         {
+            if (State == DemonAttack.SpearImpale)
+            {
+                TickDemonGrab(target);
+                return;
+            }
+
             if (State == DemonAttack.FireFountain)
             {
                 TickFireFountain(target);

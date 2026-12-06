@@ -12107,6 +12107,18 @@ Mods: {
 			FireTrails.DisplayName: Fire Trails
 			FlameRain.DisplayName: Flame Rain
 			FrozenDragonsBreath.DisplayName: Frozen Dragon's Breath
+			SeathCrystalBreath.DisplayName: Crystalline Breath
+			SeathCrystalSaw.DisplayName: Crystal Saw
+			SeathCrystalHail.DisplayName: Crystal Hail
+			SeathCrystalSplinter.DisplayName: Crystal Splinter
+			SeathCrossfireIcicle.DisplayName: Crossfire Icicle
+			SeathMoonlightCrescent.DisplayName: Moonlight Crescent
+			SeathPrismBeam.DisplayName: Prism Beam
+			SeathAzureGroundEruption.DisplayName: Azure Blaze Eruption
+			SeathRamDiveHitbox.DisplayName: Unblockable Dragon Charge
+			SeathCrystalNova.DisplayName: Crystal Nova
+			SeathBlueNovaExplosion.DisplayName: Azure Crystal Detonation
+			SeathCurseSigil.DisplayName: Curse Sigil
 			FrozenSaw.DisplayName: Frozen Orb
 			FrozenSawII.DisplayName: Elemental Frozen Orb
 			FrozenTear.DisplayName: Frozen Orb
@@ -13120,6 +13132,20 @@ Mods: {
 			ArtemisBowBraceHeld.DisplayName: Artemis Bow Brace Held
 			ArtemisRailBolt.DisplayName: Artemis Rail Bolt
 			AbyssalSerpentMolt.DisplayName: Abyssal Serpent Molt
+			DemonGrabDamage.DisplayName: Demon Grab Damage
+			LichCeilingCrag.DisplayName: Lich Ceiling Crag
+			LichFuneralSkull.DisplayName: Lich Funeral Skull
+			LichIchorBolt.DisplayName: Lich Ichor Bolt
+			LichLandingPulse.DisplayName: Lich Landing Pulse
+			LichRockFragment.DisplayName: Lich Rock Fragment
+			LichStaffStrike.DisplayName: Lich Staff Strike
+			LichStoneCrest.DisplayName: Lich Stone Crest
+			AncientCentipedeContact.DisplayName: Ancient Centipede Contact
+			AncientCentipedeSpike.DisplayName: Ancient Centipede Spike
+			CentipedeBlightBreath.DisplayName: Centipede Blight Breath
+			LichIchorFragment.DisplayName: Lich Ichor Fragment
+			LichIchorVesselTrail.DisplayName: Lich Ichor Vessel Trail
+			LichShadowflame.DisplayName: Lich Shadowflame
 		}
 
 		NPCs: {
@@ -13243,6 +13269,9 @@ Mods: {
 
 			MarilithDeath.DisplayName: Fire Fiend Marilith
 			MarilithIntro.DisplayName: ?????
+			EarthFiendLichOld.DisplayName: Earth king Lich OLD
+			AncientCentipede.DisplayName: Ancient Centipede
+			AncientCentipedeHurtbox.DisplayName: Ancient Centipede
 
 			EarthFiendLich: {
 				DisplayName: Earth Fiend Lich
@@ -14982,6 +15011,8 @@ Mods: {
 			}
 
 			HellkiteDrakeHitbox.DisplayName: Hellkite Drake
+			LichIchorVessel.DisplayName: Lich Ichor Vessel
+			DemonHeadHurtbox.DisplayName: Demon Head Hurtbox
 		}
 
 		Prefixes: {

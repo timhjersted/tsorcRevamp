@@ -349,8 +349,9 @@ namespace tsorcRevamp.NPCs.Invaders
         /// that is then enlarged once by its overlay transform.</summary>
         protected virtual int PuppetVisualWidth => NPC.width;
         protected virtual int PuppetVisualHeight => NPC.height;
-        private Vector2 PuppetVisualPosition =>
-            NPC.Bottom - new Vector2(PuppetVisualWidth, PuppetVisualHeight) + PuppetVisualOffset;
+        // Top-left of the rig, standing on NPC.Bottom and centred on it. Whole-px half width, as vanilla's MountedCenter uses.
+        protected Vector2 PuppetVisualPosition =>
+            NPC.Bottom - new Vector2(PuppetVisualWidth / 2, PuppetVisualHeight) + PuppetVisualOffset;
         private Vector2 PuppetVisualCenter =>
             NPC.Bottom - new Vector2(0f, PuppetVisualHeight * 0.5f) + PuppetVisualOffset;
         // Center of the actually-drawn _puppet hitbox, matching the hand-position helpers below.
@@ -10985,7 +10986,7 @@ namespace tsorcRevamp.NPCs.Invaders
         /// OffsetsPlayerHeadgear[body row] - (0, 2), which is 2px up on walk rows 7-9 and 14-16 and zero on every
         /// Use, jump and idle row. GetFront/BackHandPosition ignore it, so a held weapon sat 2px low on those frames.
         /// </summary>
-        private Vector2 CompositeBodyBob
+        protected Vector2 CompositeBodyBob
         {
             get
             {

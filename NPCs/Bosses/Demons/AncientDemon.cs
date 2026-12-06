@@ -22,9 +22,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
     // Element: bright red flame with black smoke; every hit adds a Destined Death stack (max 12) and refreshes Abyss 30s.
     // Signatures:
     //   Doom Orb       (bag x1) darkness gathers over the horns → a harmless orb drifts 10 tiles above the player and
-    //                  fires 4 straight bolts, each glinting 20t first, then implodes. Max one alive.
-    //   Death's Grasp  (phase 2, bag x1) fire pools at its feet → a low red-black wave crawls along the floor to where the
-    //                  player stood (jump it), simmers 30t, then erupts into a 12-tile column (leave the spot).
+    //                  fires three rounds of 4 straight bolts, glinting 20t per bolt, with 120t quiet flank relocations.
+    //                  It lives 10s longer while the demon keeps attacking; max one alive.
+    //   Death's Grasp  (phase 2, bag x1) red far palm → low committed leap → lift to the mouth → two150-damage bites → downward throw.
     [AutoloadBossHead]
     [LegacyName("AncientDemonOfTheAbyss")]
     class AncientDemon : DemonBase
@@ -35,15 +35,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         const float OrbMaxRange = 800f;
         const float OrbSpawnHeight = 48f; // px above the horns
 
-        // Death's Grasp: 40t tell → wave → 40t recovery. Locked crawl distance 48..640px; only on the player's own floor.
-        const int GraspTellTicks = 40;
-        const int GraspRecoveryTicks = 40;
-        const float GraspMinDistance = 48f;
-        const float GraspMaxRange = 640f;
-        const float GraspMaxFloorStep = 96f; // player's feet within 6 tiles of its own
+        // Death's Grasp now uses the shared far-hand leap/capture/150x2 bite timeline in DemonBase.
 
         int orbBoltDamage;
-        int graspDamage;
 
         protected override DemonTier Tier => DemonTier.Ancient;
 
@@ -118,7 +112,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             lobDamage = 72;
             punisherDamage = 85;
             orbBoltDamage = 75;
-            graspDamage = 80;
         }
 
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
@@ -141,10 +134,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (attack == DemonAttack.DeathsGrasp)
             {
                 Player target = Main.player[NPC.target];
-                bool targetGrounded = target.velocity.Y == 0f;
-                float floorStep = System.Math.Abs(target.Bottom.Y - NPC.Bottom.Y);
-                bool sameFloor = floorStep <= GraspMaxFloorStep;
-                return lineOfSight && distance <= GraspMaxRange && targetGrounded && sameFloor;
+                // The independent sentry still allows ordinary attacks, but cannot shoot a victim pinned in this grab.
+                return CanStartDemonGrab(target, lineOfSight) && !HasLiveOrb();
             }
 
             return false;
@@ -177,7 +168,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (State == DemonAttack.DeathsGrasp)
             {
-                TickDeathsGrasp(target);
+                TickDemonGrab(target);
                 return;
             }
 
@@ -236,71 +227,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             NPC.velocity.X *= 0.9f;
 
             if (AttackTimer >= OrbTellTicks + OrbRecoveryTicks)
-            {
-                EndAttack();
-            }
-        }
-
-        void TickDeathsGrasp(Player target)
-        {
-            // Tell: red fire and black smoke pool outward along the floor at its feet; growl at tick 1.
-            if (AttackTimer <= GraspTellTicks)
-            {
-                Poise.AttackCommitted = true;
-                NPC.velocity.X *= 0.8f;
-                FaceTowards(target.Center.X);
-
-                if (AttackTimer == 1)
-                {
-                    PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.7f, Pitch = -0.4f });
-                }
-
-                float progress = AttackTimer / (float)GraspTellTicks;
-                bodyFlash = progress * 0.45f;
-
-                if (!Main.dedServ)
-                {
-                    for (int i = 0; i < 2; i++)
-                    {
-                        float spreadX = Main.rand.NextFloat(-1f, 1f) * MathHelper.Lerp(20f, 70f, progress);
-                        Vector2 spot = NPC.Bottom + new Vector2(spreadX, -2f);
-                        Dust pool = Dust.NewDustPerfect(spot, DustID.RedTorch, new Vector2(spreadX * 0.03f, -Main.rand.NextFloat(0.3f, 1.5f)), 40, default, 1.6f);
-                        pool.noGravity = true;
-                    }
-
-                    if (Main.rand.NextBool(2))
-                    {
-                        DemonElement.SpawnAccent(Tier, NPC.BottomLeft - new Vector2(20f, 8f), NPC.width + 40, 8, new Vector2(0f, -1f), 1.4f);
-                    }
-                }
-
-                // Release: lock the crawl toward where the player stands now. Server-only spawn; the wave carries the lock.
-                if (AttackTimer == GraspTellTicks)
-                {
-                    PlaySound(SoundID.Item74 with { Volume = 0.7f, Pitch = -0.5f });
-
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        float deltaX = target.Center.X - NPC.Center.X;
-                        float direction = 1f;
-                        if (deltaX < 0f)
-                        {
-                            direction = -1f;
-                        }
-
-                        float crawlDistance = MathHelper.Clamp(System.Math.Abs(deltaX), GraspMinDistance, GraspMaxRange);
-                        // The hand projects onto the existing floor plane; a raised palm must not spawn a floating wave.
-                        Vector2 spawn = new Vector2(CastHand.X, NPC.Bottom.Y - 12f);
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, Vector2.Zero, ModContent.ProjectileType<DemonGraspWave>(), graspDamage, 0f, Main.myPlayer, direction, crawlDistance);
-                    }
-                }
-
-                return;
-            }
-
-            NPC.velocity.X *= 0.9f;
-
-            if (AttackTimer >= GraspTellTicks + GraspRecoveryTicks)
             {
                 EndAttack();
             }

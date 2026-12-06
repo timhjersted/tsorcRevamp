@@ -27,7 +27,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             NPC.aiStyle = 6;
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22500;
-            NPC.damage = 40;
+            NPC.damage = 0;
             NPC.defense = 500;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;
@@ -72,8 +72,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         public static Texture2D texture;
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
-            SeathTheScalelessHead.SeathInvulnerableEffect(NPC, spriteBatch, ref texture);
-            return true;
+            return SeathTheScalelessHead.DrawSeathSegment(NPC, spriteBatch, screenPos, DrawOffsetY);
         }
         public override void PostDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {

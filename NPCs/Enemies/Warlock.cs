@@ -952,7 +952,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 // Mirrors SyncPuppet + vanilla GetFrontHandPosition with a throwaway Player, so a dedicated server (which
                 // never builds the drawn puppet) gets the same tip as the clients. Same method as the Archdeacon.
                 _staffPose ??= new Player();
-                _staffPose.position = NPC.Bottom - new Vector2(PuppetVisualWidth, PuppetVisualHeight) + PuppetVisualOffset;
+                _staffPose.position = PuppetVisualPosition;
                 _staffPose.width = PuppetVisualWidth;
                 _staffPose.height = PuppetVisualHeight;
                 _staffPose.direction = NPC.direction;

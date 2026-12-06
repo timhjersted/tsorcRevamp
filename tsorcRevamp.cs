@@ -1969,6 +1969,8 @@ namespace tsorcRevamp
             #region Undead NPC list
             UndeadNPCs = new List<int>()
             {
+                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>(),
+                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox>(),
                 NPCID.Zombie,
                 NPCID.Skeleton,
                 NPCID.BaldZombie,
@@ -2088,6 +2090,8 @@ namespace tsorcRevamp
                 WormNPCs.AddRange(HellkiteDragonSegments);
                 WormNPCs.AddRange(GreatSerpentSegments);
                 WormNPCs.AddRange(LichKingSerpentSegments);
+                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>());
+                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox>());
                 WormNPCs.AddRange(SeathSegments);
             }
             #endregion
@@ -2775,6 +2779,19 @@ namespace tsorcRevamp
                         }
                         break;
                     }
+                case tsorcPacketID.ReportLichVesselHit:
+                    {
+                        int npcIndex = reader.ReadInt16();
+                        int encounter = reader.ReadInt32();
+                        int vesselIdentity = reader.ReadInt32();
+                        if (Main.netMode == NetmodeID.Server && npcIndex >= 0 && npcIndex < Main.maxNPCs
+                            && Main.npc[npcIndex].active
+                            && Main.npc[npcIndex].ModNPC is Content.Projectiles.Enemy.Lich.LichIchorVessel vessel)
+                        {
+                            vessel.ResolveContact(whoAmI, encounter, vesselIdentity);
+                        }
+                        break;
+                    }
                 case tsorcPacketID.ReportParryPoise:
                     {
                         int npcIndex = reader.ReadInt16();
@@ -2830,6 +2847,13 @@ namespace tsorcRevamp
                         {
                             pierceDasher.HandlePierceGrabRequest(whoAmI);
                         }
+                        else if (validNpc && Main.npc[npcIndex].ModNPC is NPCs.Bosses.Demons.DemonBase demon
+                            && reader.BaseStream.Length - reader.BaseStream.Position >= sizeof(int))
+                        {
+                            int sequence = reader.ReadInt32();
+                            demon.HandleDemonGrabRequest(whoAmI, sequence);
+                        }
+
                         break;
                     }
                 case tsorcPacketID.ReportDrakeGrabBite:
@@ -5481,7 +5505,7 @@ namespace tsorcRevamp
         public const byte ChestTemplate = 38;
         /// <summary>Per-Player Chest Loot, server → clients: a player placed this chest, so it stays shared.</summary>
         public const byte SyncPlayerPlacedChest = 39;
-        /// <summary>Victim client → server: a puppet's Piercing Dash reached this player outside i-frames. Player.immune is not
+        /// <summary>Victim client → server: a puppet pierce or demon grab reached this player outside i-frames. Player.immune is not
         /// networked, so only the victim's machine can say whether a roll passed through the dash.</summary>
         public const byte RequestPierceGrab = 40;
         /// <summary>Owner client → server: spawn my Soul Mimic with this snapshot of my stats (max HP, defense, Estus).
@@ -5527,6 +5551,8 @@ namespace tsorcRevamp
         public const byte ArtoriasSewerDrainSync = 58;
         /// <summary>Client asks the server to open a 2x2 EmberVessel pickup and spawn its Pale or Radiant Ember.</summary>
         public const byte OpenEmberVessel = 59;
+        /// <summary>Victim client reports an Ichor Vessel contact; the server validates and consumes it.</summary>
+        public const byte ReportLichVesselHit = 60;
     }
 
     //config moved to separate file

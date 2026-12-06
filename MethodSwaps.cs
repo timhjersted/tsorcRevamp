@@ -2768,6 +2768,15 @@ namespace tsorcRevamp
                 }
             }
 
+            // In SuperHardMode, Blue Starry Wall counts as snow-biome background even when snow or ice blocks are out of range.
+            bool nearBlueStarrySnowWall = tsorcRevampWorld.SuperHardMode
+                && HasNearbyBiomeTiles(self, _ => false, wallType => wallType == WallID.BlueStarryGlassWall);
+
+            if (nearBlueStarrySnowWall)
+            {
+                self.ZoneSnow = true;
+            }
+
             // Crimson and snow only count while the player is actually near their tiles. Vanilla sets these zones from
             // tile counts anywhere in a ~169x124 window around the player (Main.buffScanAreaWidth/Height), so the music,
             // background and red water reach ~80 tiles past the biome edge. Here we also require
@@ -2795,8 +2804,10 @@ namespace tsorcRevamp
                     }
                 }
 
-                // Snow, snow brick and every ice variant: vanilla's own snow-biome tile weights.
-                if (self.ZoneSnow && !HasNearbyBiomeTiles(self, tileType => TileID.Sets.SnowBiome[tileType] > 0))
+                // Snow, snow brick and every ice variant: vanilla's own snow-biome tile weights (plus SHM Blue Starry Wall).
+                if (self.ZoneSnow
+                    && !nearBlueStarrySnowWall
+                    && !HasNearbyBiomeTiles(self, tileType => TileID.Sets.SnowBiome[tileType] > 0))
                 {
                     self.ZoneSnow = false;
                 }

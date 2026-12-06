@@ -52,9 +52,10 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             CrystalCanopy,   // six stalactites above the player drop on an accelerating cadence
             BlackIce,        // floor glaze under the player: momentum carries for 8s (skate physics)
             HeartOfWinter,   // one-time 30% surprise: fake death → crawling pile → rebirth into stampede
-            HalberdCleave,   // close range: ice halberd forms in the fist, slow overhead cock, one fast chop into the floor
-            HalberdLunge,    // mid range: halberd couched like a lance, frost streak marks the path, then a dash that overshoots you
-            HalberdLeap,     // halberd raised, a jump (only with headroom for the whole arc) that chops down on landing
+            HalberdCleave,   // close range: fast overhead chop with telegraph advance and forward push-in
+            HalberdLunge,    // mid range: late-locked velocity-led spear dash that overshoots you
+            HalberdLeap,     // targeted leap with ascent tracking, apex retarget, and 2.2x fast-descent chop
+            HalberdFollowUp, // chained from any halberd attack when player stays in range: rising sweep -> overhead finisher
         }
 
         //Attack timings (ticks). Telegraph-type constants run through Tel() so chained moves halve them.
@@ -62,6 +63,10 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         const int SlamRecoveryTicks = 40;
         const float SlamMinJump = 14f;   //launch speeds (px/t up) the leap planner tries: Glacial Slam and Frozen Echo
         const float SlamMaxJump = 18f;
+        const int SlamSpikeStartTile = 2;
+        const int SlamSpikeMaxTile = 44;  //30% shorter than the old 64-tile band (64 * 0.7 = 44.8 -> 44)
+        const int SlamSpikeTileStep = 2;  //1 out of every 2 removed: 1-tile open gap between spikes
+        const float SlamSpikeSinkPixels = 16f; //base rests 1 tile into solid ground behind tiles
         const int BreathInhaleTicks = 40;
         const int BreathExhaleTicks = 70;
         const int BreathRecoveryTicks = 45;
@@ -89,7 +94,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         const int WardRecoveryTicks = 35;
         const int CreepTelegraphTicks = 35;
         const int CreepRecoveryTicks = 30;
-        const int CreepSegments = 40;     //8x the former five-segment carpet, same 44px spacing
+        const int CreepSegments = 28;     //30% shorter than the old 40-segment carpet, same 44px spacing
         const int CreepDominoDelay = 8;   //ticks between segment eruptions — the domino cadence
         const int CreepMaxRiseTiles = 7;  //a column may climb this far above the last segment's surface (onto a ledge)...
         const int CreepMaxDropTiles = 10; //...or step this far down
@@ -104,84 +109,126 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         const int HeartCrawlEndTick = 100; //the pile crawls toward the player until here
         const int HeartRebirthTick = 130;  //eruption telegraph 100→130, then the rebirth pulse
 
-        //Halberd Cleave timing sheet (ticks; never chained, so no Tel()).
-        //  Form 30 (weapon fades in, arm rises) + Tell 28 (creeps further back) = 58t heavy tell on screen
-        //  Strike 12: cubic ease-in from -125° to +40° (165° envelope; the floor stops it, hence under 180°)
-        //    live from strike tick 5 (blade already overhead and coming forward) through 4 embedded ticks = 11t
-        //  Impact 8: blade stuck in the floor. Recovery 40: sag and pull free, last 15t shatter away = 46t punish
-        const int HalberdFormTicks = 30;
-        const int HalberdTellTicks = 28;
-        const int HalberdStrikeTicks = 12;
-        const int HalberdLiveFromStrikeTick = 5;
-        const int HalberdEmbeddedLiveTicks = 4;
+        //Halberd Cleave timing sheet (ticks; Owl Father speed/targeting/push-in; chains into HalberdFollowUp if in range).
+        //  Form 16 (weapon fades in, arm rises) + Tell 18 (advances toward retreating player, cocks to -130°) = 34t tell
+        //  Strike 10: cubic ease-in from -130° to +45° (175° envelope), strong forward push-in (~70px during strike).
+        //    live from strike tick 3 through 3 embedded ticks = 10t (< 22t, cleanly rollable).
+        //  Impact 8: embedded beat; at tick 8 checks if player is still in range -> HalberdFollowUp (Rising Sweep).
+        //  Recovery 26 (if player escaped range): pull free, last 12t shatter = 31t punish.
+        const int HalberdFormTicks = 16;
+        const int HalberdTellTicks = 18;
+        const int HalberdDirectionLockOffset = 4; //locks facing this many ticks before each swing releases
+        const int HalberdStrikeTicks = 10;
+        const int HalberdLiveFromStrikeTick = 3;
+        const int HalberdEmbeddedLiveTicks = 3;
         const int HalberdImpactTicks = 8;
-        const int HalberdRecoveryTicks = 40;
-        const int HalberdFadeTicks = 15;
-        const float HalberdCockAim = -110f;      //arm aim (degrees below forward) the form phase rises to
-        const float HalberdTellAim = -125f;      //the tell creeps on back to here: the strike's start pose
-        const float HalberdImpactAim = 40f;      //where the head meets the floor ~130px ahead
+        const int HalberdRecoveryTicks = 26;
+        const int HalberdFadeTicks = 12;
+        const float HalberdCockAim = -115f;      //arm aim (degrees below forward) the form phase rises to
+        const float HalberdTellAim = -130f;      //the tell creeps on back to here: the strike's start pose
+        const float HalberdImpactAim = 45f;      //where the head meets the floor ahead
         const float HalberdRecoveryAim = 30f;    //lifts the head back out of the floor while recovering
-        const float HalberdWristLagCocked = 30f; //pole trails the arm by this much while cocked (head further back)...
+        const float HalberdWristLagCocked = 30f; //pole trails the arm by this much while cocked overhead...
         const float HalberdWristLagImpact = 10f; //...and snaps nearly in line with it by the impact
-        const float HalberdStrikeStepSpeed = 2.5f; //px/tick forward lean through the strike (~30px)
-        const float HalberdStartRange = 170f;    //max horizontal centre distance to pick it: tip lands ~130px ahead, +26px blade
-        const int HalberdCooldown = 120;
+        const float HalberdTelegraphAdvanceSpeed = 3.2f; //Owl Father telegraph pressure: closes on backing players
+        const float HalberdAdvanceStopDistance = 88f;    //stops advancing once squarely inside blade sweet spot
+        const float HalberdStrikePushSpeed = 8.5f;       //px/tick peak forward push-in through the chop (~70px)
+        const float HalberdStartRange = 230f;            //max horizontal centre distance to pick cleave
+        const int HalberdCooldown = 75;
 
-        //Halberd Lunge timing sheet (ticks; never chained).
-        //  Form 24 (halberd fades in, couched low) + Tell 34 (drawn back, frost streak along the locked path) = 58t
-        //  Dash 48: speed ∝ x(1-x)^2 (x = dash progress) — fast start, peak at 1/3 (1.78 x distance / 48), long decay.
-        //    Distance solved at tell start to carry the tip 100px past the target, clamped 120-441px, so it reaches a
-        //    player 30 tiles (480px) away; peak ≤ 16.4 px/t. Live the whole time it moves: a roll only has to pass
-        //    through the blade, which sweeps past a player in ~12t. Jump frame while dashing.
-        //  Follow-through 16 (tip dips) + Recovery 36 (last 15 shatter) = 52t punish
-        const int LungeFormTicks = 24;
-        const int LungeTellTicks = 34;
-        const int LungeDashTicks = 48;
-        const int LungeFollowTicks = 16;
-        const int LungeRecoveryTicks = 36;
-        const float LungeOvershoot = 100f;       //px the tip is carried past the target's position at tell start
+        //Halberd Follow-Up timing sheet (ticks; entered seamlessly from Cleave, Lunge, or Leap when player stays in range).
+        //  SlamPhase 0 — Rising Underhand Sweep: 24t pause/re-face/advance (blade dips to +55°), 11t upward sweep to -135°
+        //    (190° envelope; live ticks 2..11 = 9t; gap >= 30t from previous live end), 8t overhead hold -> range check.
+        //  SlamPhase 1 — Heavy Overhead Finisher: 26t re-face/advance/cock (-140°), 10t fast chop to +45° (185° envelope;
+        //    live ticks 2..10 + 3 embedded = 11t; gap 36t from Stage 0 live end), 8t impact hold -> recovery.
+        //  SlamPhase 2 — Recovery 28t (last 12t shatter) = clean punish window.
+        const float HalberdFollowUpRange = 260f;          //horizontal reach + push-in window to continue melee combo
+        const float HalberdFinisherCloseRange = 220f;     //above 50% HP, 3rd swing triggers if player stays this tight
+        const float HalberdFollowUpVerticalRange = 5 * 16f;
+        const int FollowUp1WindupTicks = 24;
+        const int FollowUp1StrikeTicks = 11;
+        const int FollowUp1LiveFromTick = 2;
+        const int FollowUp1HoldTicks = 8;
+        const float FollowUp1LowAim = 55f;
+        const float FollowUp1HighAim = -135f;
+        const float FollowUp1AdvanceSpeed = 3.4f;
+        const float FollowUp1PushSpeed = 9.0f;            //~82px forward push-in through the rising sweep
+        const float FollowUp1WristLagStart = -25f;        //pole trails below arm while scooping upward
+        const float FollowUp1WristLagEnd = -8f;
+        const int FollowUp2WindupTicks = 26;
+        const int FollowUp2StrikeTicks = 10;
+        const int FollowUp2LiveFromTick = 2;
+        const int FollowUp2ImpactTicks = 8;
+        const float FollowUp2CockAim = -140f;
+        const float FollowUp2AdvanceSpeed = 3.6f;
+        const float FollowUp2PushSpeed = 9.5f;            //~78px forward push-in through the heavy finisher
+        const int FollowUpRecoveryTicks = 28;
+
+        //Halberd Lunge timing sheet (ticks; Owl Father speed + late velocity-led lock; chains into HalberdFollowUp if in range).
+        //  Form 14 (halberd fades in, couched low) + Tell 20 (tracks & leads target until tick 28, frost streak marks path) = 34t
+        //  Dash 30: speed ∝ x(1-x)^2 — fast burst (peak ~16-28 px/t), overshoots velocity-led player by 130px.
+        //  Follow-through 8 (tip dips to +30°): checks if player still in range -> HalberdFollowUp; else Recovery 26.
+        const int LungeFormTicks = 14;
+        const int LungeTellTicks = 20;
+        const int LungeLockLeadTicks = 6;        //locks direction and distance 6t before dash launch (not 34t stale)
+        const float LungeTargetLeadTicks = 10f;  //Owl Father target velocity lead (clamped ±96px)
+        const int LungeDashTicks = 30;
+        const int LungeFollowTicks = 8;
+        const int LungeRecoveryTicks = 26;
+        const float LungeOvershoot = 130f;       //px the tip is carried past the velocity-led target position
         const float LungeTipReach = 139f;        //px from NPC.Center to the tip in the dash pose (hand 21 ahead + 118 of pole)
-        const float LungeMinDistance = 120f;
-        const float LungeMaxDistance = 441f;     //480px gap - 139px tip reach + 100px overshoot
-        const float LungeMinStartRange = 170f;   //closer than this the cleave is the answer
-        const float LungeMaxStartRange = 480f;   //30 tiles: tip + overshoot still covers it at max distance
+        const float LungeMinDistance = 150f;
+        const float LungeMaxDistance = 480f;
+        const float LungeMinStartRange = 190f;   //overlaps cleave slightly so there is no mid-range dead zone
+        const float LungeMaxStartRange = 540f;
         const float LungeTellArmAim = 100f;      //hand drawn back beside the hip
         const float LungeTellPoleAim = -2f;      //pole level, tip forward at about knee-to-waist height
         const float LungeDashArmAim = 45f;       //thrust: hand drives forward and down to belt height
         const float LungeDashPoleAim = 8f;       //tip dips onto a standing player's torso (~48px above the floor)
         const float LungeFollowArmAim = 40f;
-        const float LungeFollowPoleAim = 30f;    //tip sags toward the floor as the dash dies
-        const int LungeCooldown = 150;
+        const float LungeFollowPoleAim = 30f;    //tip sags toward the floor as the dash dies (matches follow-up start)
+        const int LungeCooldown = 90;
 
-        //Halberd Leap timing sheet (ticks; never chained). SlamPhase 0 → 1 (flight) → 2 (landed).
-        //  Phase 0: form 30 (halberd fades in, arm rises) + windup 18 (stands planted, arm cocked back over the head, frost
-        //    rising off the feet) = 48t tell
-        //  Phase 1: planned arc, 10-14 px/t launch (apex ~5-20 tiles); the whole arc must be clear or it isn't picked.
-        //    Held cocked to 60% of the flight, then a cubic chop that meets the floor on landing. Live the whole flight.
-        //  Phase 2: 4 more live ticks embedded, impact hold 10, recovery 40 (last 15 shatter) = 46t punish
-        const int LeapFormTicks = 30;
-        const int LeapWindupTicks = 18;
-        const float LeapMinJump = 10f;
-        const float LeapMaxJump = 14f;
-        const float LeapLandingStandoff = 110f;  //lands this far short so the head (~130px ahead at impact) hits the target
-        const float LeapChopStartFraction = 0.6f; //of the flight, when the chop starts
+        //Halberd Leap timing sheet (ticks; Owl Father ascent tracking, apex retarget, 2.2x fast descent; chains to FollowUp).
+        //  Phase 0: form 14 + windup 14 = 28t tell.
+        //  Phase 1: planned velocity-led arc (8.5-13.5 px/t launch, 2.2x descent gravity), ascent tracking (0.10),
+        //    full apex retarget onto player's live spot, then fast diving chop (live from apex through 4 embedded ticks).
+        //  Phase 2: 8t impact hold -> range check -> HalberdFollowUp if in range; else 26t recovery (last 12t shatter).
+        const int LeapFormTicks = 14;
+        const int LeapWindupTicks = 14;
+        const float LeapMinJump = 8.5f;
+        const float LeapMaxJump = 13.5f;
+        const float LeapMaxHorizontalSpeed = 15f;
+        const float LeapApexMaxHorizontalSpeed = 16.5f;
+        const float LeapLandingStandoff = 72f;   //lands close enough that the 130px halberd chop reliably threatens
+        const float LeapTargetLeadTicks = 10f;   //Owl Father launch/ascent lead (clamped ±96px)
+        const float LeapAscentTrackingStrength = 0.10f;
+        const float LeapDescentGravityMult = 2.2f; //Owl Father fast-descent slam multiplier past apex
+        const float LeapMaxFallSpeed = 18f;
+        const float LeapChopStartFraction = 0.58f; //matches apex fraction on a 2.2x gravity descent arc (~0.597)
         const int LeapEmbeddedLiveTicks = 4;
-        const int LeapImpactTicks = 10;
-        const int LeapRecoveryTicks = 40;
-        const float LeapMinStartRange = 160f;
+        const int LeapImpactTicks = 8;
+        const int LeapRecoveryTicks = 26;
+        const float LeapMinStartRange = 180f;
         const float LeapMaxStartRange = 640f;    //40 tiles
-        const int LeapCooldown = 150;
+        const int LeapCooldown = 95;
 
         int LeapPhase0End => LeapFormTicks + LeapWindupTicks;
         int LeapLandedEnd => LeapImpactTicks + LeapRecoveryTicks;
 
         int LungeDashStart => LungeFormTicks + LungeTellTicks;
+        int LungeLockTick => LungeDashStart - LungeLockLeadTicks;
         int LungeFollowStart => LungeDashStart + LungeDashTicks;
         int LungeEndTick => LungeFollowStart + LungeFollowTicks + LungeRecoveryTicks;
 
         int HalberdStrikeStart => HalberdFormTicks + HalberdTellTicks;
         int HalberdImpactTick => HalberdStrikeStart + HalberdStrikeTicks;
         int HalberdEndTick => HalberdImpactTick + HalberdImpactTicks + HalberdRecoveryTicks;
+
+        int FollowUp1StrikeEnd => FollowUp1WindupTicks + FollowUp1StrikeTicks;
+        int FollowUp1EndTick => FollowUp1StrikeEnd + FollowUp1HoldTicks;
+        int FollowUp2ImpactTick => FollowUp2WindupTicks + FollowUp2StrikeTicks;
+        int FollowUp2EndTick => FollowUp2ImpactTick + FollowUp2ImpactTicks;
 
         ///<summary>Sprite sits this many pixels lower than the hitbox so the feet plant on the
         ///ground instead of hovering above it (+Y is down; Main.NPCAddHeight adds DrawOffsetY to
@@ -219,6 +266,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         public const int FrostBuildupPerHit = 25;
 
         AttackState State = AttackState.None;
+        internal byte ActiveAttackStateId => (byte)State;
 
         /// <summary>DebugMode above-head readout (see IDebugAttackLabel).</summary>
         public string DebugAttackLabel => NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0
@@ -238,10 +286,12 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         float lungeDistance;     //server-solved halberd lunge length (px); clients reproduce the dash without a target
         int FootstepTimer;
         int FootstepCount;
-        byte SlamPhase;          //0: windup; 1: committed flight; 2: landed recovery
+        byte SlamPhase;          //0: windup; 1: committed flight; 2: landed recovery (or follow-up stage 0/1/2)
         float SlamVelocityX;     //server-solved arc; clients reproduce it without choosing a target
         int SlamFlightTicks;
         bool SlamImpactPlayed;  //client-local presentation latch, reset by synced attack phases
+        bool leapApexRetargeted; //synced: Halberd Leap crossed apex into fast-descent slam
+        int leapAscentTicks;     //server-only ascent counter used to estimate remaining boosted-gravity descent time
         bool creepWasCeiling;    //server-side: the floor carpet may chain into the Undertow pull; the ceiling one doesn't
         bool SHM;                //SuperHardMode encounter: escalated stats + projectile damage
         bool statsInitialized;   //one-shot world-state stat application on the first AI tick
@@ -432,6 +482,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             writer.Write(SlamVelocityX);
             writer.Write(SlamFlightTicks);
             writer.Write(lungeDistance);
+            writer.Write(leapApexRetargeted);
             TerrainNavigation.Send(writer);
         }
 
@@ -454,6 +505,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             SlamVelocityX = reader.ReadSingle();
             SlamFlightTicks = reader.ReadInt32();
             lungeDistance = reader.ReadSingle();
+            leapApexRetargeted = reader.ReadBoolean();
             TerrainNavigation.Receive(reader, NPC);
         }
 
@@ -725,13 +777,14 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             bool lungeInReach = horizontalGap >= LungeMinStartRange && horizontalGap <= LungeMaxStartRange && sameLevel;
             //The leap needs headroom: only offered when an arc clear of tiles to a landing beside the player exists right now.
             bool leapInRange = horizontalGap >= LeapMinStartRange && horizontalGap <= LeapMaxStartRange;
-            bool leapPossible = leapInRange && TryPlanLeap(player, LeapLandingStandoff, LeapMinJump, LeapMaxJump, out _, out _);
+            bool leapPossible = leapInRange && TryPlanLeap(player, LeapLandingStandoff, LeapMinJump, LeapMaxJump, out _, out _,
+                descentGravityMult: LeapDescentGravityMult, maxHorizontalSpeed: LeapMaxHorizontalSpeed, leadTicks: LeapTargetLeadTicks);
 
             Span<(AttackState state, float weight)> pool = stackalloc (AttackState, float)[]
             {
-                (AttackState.HalberdCleave,   halberdInReach ? 5f : 0f),   //only when the chop can land; ~40% of close-range picks
-                (AttackState.HalberdLunge,    lungeInReach ? 1.1f : 0f),   //only when the dash can reach
-                (AttackState.HalberdLeap,     leapPossible ? 1f : 0f),     //only with a clear arc
+                (AttackState.HalberdCleave,   halberdInReach ? 9f : 0f),   //primary close-range threat (~50% of close picks)
+                (AttackState.HalberdLunge,    lungeInReach ? 4.5f : 0f),   //frequent mid-range melee gap-closer
+                (AttackState.HalberdLeap,     leapPossible ? 4f : 0f),     //frequent targeted leaping slam with clear headroom
                 (AttackState.GlacialSlam,     distTiles < 30f ? 1f : 0.4f),
                 (AttackState.FrostBreath,     distTiles < 25f ? 1f : 0.2f),
                 (AttackState.HailstoneVolley, distTiles > 15f ? 0.9f : 0f), //leaps in on cast, so it needs the room — mid/long range only
@@ -782,6 +835,9 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             TerrainNavigation.CancelForCombat(NPC);
             SlamPhase = 0;
             SlamImpactPlayed = false;
+            leapApexRetargeted = false;
+            leapAscentTicks = 0;
+            lockedDir = NPC.direction;
             State = state;
             AttackTimer = 0;
             NPC.netUpdate = true;
@@ -861,11 +917,16 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 return;
             }
 
-            //Face the player, except mid-stampede and mid-lunge (direction locked at the charge / tell start)
+            //Face the player, except while locked into a stampede charge, late lunge, mid-leap, or committed halberd swing
             bool stampedeLocked = State == AttackState.GlacialStampede && AttackTimer > Tel(StampedeTelegraphTicks);
-            bool lungeLocked = State == AttackState.HalberdLunge && AttackTimer > LungeFormTicks;
+            bool lungeLocked = State == AttackState.HalberdLunge && AttackTimer >= LungeLockTick;
+            bool cleaveLocked = State == AttackState.HalberdCleave && AttackTimer >= HalberdStrikeStart - HalberdDirectionLockOffset;
+            bool leapLocked = State == AttackState.HalberdLeap && SlamPhase == 1;
+            bool followUpStage0Locked = State == AttackState.HalberdFollowUp && SlamPhase == 0 && AttackTimer >= FollowUp1WindupTicks - HalberdDirectionLockOffset;
+            bool followUpStage1Locked = State == AttackState.HalberdFollowUp && SlamPhase == 1 && AttackTimer >= FollowUp2WindupTicks - HalberdDirectionLockOffset;
+            bool facingLocked = stampedeLocked || lungeLocked || cleaveLocked || leapLocked || followUpStage0Locked || followUpStage1Locked;
 
-            if (stampedeLocked || lungeLocked)
+            if (facingLocked)
             {
                 NPC.direction = lockedDir;
             }
@@ -955,7 +1016,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     break;
 
                 case AttackState.HalberdCleave:
-                    RunHalberdCleave(globalNPC);
+                    RunHalberdCleave(globalNPC, player);
                     break;
 
                 case AttackState.HalberdLunge:
@@ -966,12 +1027,16 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     RunHalberdLeap(globalNPC, player);
                     break;
 
+                case AttackState.HalberdFollowUp:
+                    RunHalberdFollowUp(globalNPC, player);
+                    break;
+
             }
         }
 
         // Fixed-sheet whole-body attack: 45t tell (22t chained), validated high leap to within
         // six tiles of the committed target, impact on ground contact, then 40t recovery.
-        // Spike bands reach 64 tiles each side (4x); each spike releases 64px/30 frost.
+        // Spike bands reach 44 tiles each side (every 2nd tile, 1-tile gap), sunk 1 tile behind solid tiles; each spike releases 64px frost.
         void RunGlacialSlam(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             globalNPC.AttackCommitted = SlamPhase < 2;
@@ -1017,12 +1082,26 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     NPC.netUpdate = true;
                     for (int dir = -1; dir <= 1; dir += 2)
                     {
-                        for (int tile = 2; tile <= 64; tile++)
+                        for (int tile = SlamSpikeStartTile; tile <= SlamSpikeMaxTile; tile += SlamSpikeTileStep)
                         {
-                            int delay = tile <= 24 ? (tile - 2) * 3
-                                      : tile <= 44 ? 66 + (tile - 24) * 4
-                                      : 146 + (tile - 44) * 5;
-                            SpawnSpike(NPC.Center.X + dir * tile * 16f, delay, tile <= 44 ? 1f : 1.15f, SpikeDamage, 64f);
+                            int delay;
+                            float heightScale = 1f;
+
+                            if (tile <= 18)
+                            {
+                                delay = (tile - 2) * 3;
+                            }
+                            else if (tile <= 32)
+                            {
+                                delay = 48 + (tile - 18) * 4;
+                            }
+                            else
+                            {
+                                delay = 104 + (tile - 32) * 5;
+                                heightScale = 1.15f;
+                            }
+
+                            SpawnSpike(NPC.Center.X + dir * tile * 16f, delay, heightScale, SpikeDamage, 64f, sinkPixels: SlamSpikeSinkPixels);
                         }
                     }
                 }
@@ -1044,62 +1123,142 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         }
 
         ///<summary>Solves a jump arc to land near the player. standoffX: px short of the player on this NPC's side to aim
-        ///for (0 = on top of them, Glacial Slam; Frozen Echo stands off). Server-side.</summary>
-        bool TryPlanLeap(Player player, float standoffX, float minJump, float maxJump, out Vector2 launch, out int flightTicks)
+        ///for (0 = on top of them, Glacial Slam; Frozen Echo stands off). Optional Owl Father parameters let Halberd Leap
+        ///lead target velocity, launch faster horizontally, and factor 2.2x fast-descent gravity into the arc check. Server-side.</summary>
+        bool TryPlanLeap(Player player, float standoffX, float minJump, float maxJump, out Vector2 launch, out int flightTicks,
+            float descentGravityMult = 1f, float maxHorizontalSpeed = 12f, float leadTicks = 0f)
         {
             launch = Vector2.Zero;
             flightTicks = 0;
             float gravity = NPC.gravity > 0f ? NPC.gravity : 0.3f;
+            float leadOffset = MathHelper.Clamp(player.velocity.X * leadTicks, -96f, 96f);
+            float predictedPlayerX = player.Center.X + leadOffset;
             float ownSide = 1f;
 
-            if (NPC.Center.X < player.Center.X)
+            if (NPC.Center.X < predictedPlayerX)
             {
                 ownSide = -1f;
             }
 
-            float aimX = player.Center.X + ownSide * standoffX;
+            float aimX = predictedPlayerX + ownSide * standoffX;
+            float jumpStep = 2f;
+
+            if (descentGravityMult > 1f)
+            {
+                jumpStep = 1.5f;
+            }
+
             // Nearest the aim point first. Check support, full-body clearance and the entire actual arc,
             // including Terraria's gravity-before-movement order and terminal fall speed.
             for (int offset = 0; offset <= 12; offset++)
             {
-                int tiles = (offset + 1) / 2 * (offset % 2 == 0 ? -1 : 1);
+                int sideSign = 1;
+
+                if (offset % 2 == 0)
+                {
+                    sideSign = -1;
+                }
+
+                int tiles = (offset + 1) / 2 * sideSign;
                 float x = aimX + tiles * 16f;
                 float groundY = FindGroundY(new Vector2(x, player.Bottom.Y - 48f), 24);
-                if (groundY < 0f || !UsefulFunctions.IsFootprintSupported((int)(x / 16f), (int)(groundY / 16f), 2)) continue;
+
+                if (groundY < 0f || !UsefulFunctions.IsFootprintSupported((int)(x / 16f), (int)(groundY / 16f), 2))
+                {
+                    continue;
+                }
+
                 Vector2 landing = new Vector2(x - NPC.width * 0.5f, groundY - NPC.height);
-                if (Collision.SolidCollision(landing, NPC.width, NPC.height)) continue;
-                for (float jump = minJump; jump <= maxJump; jump += 2f)
+
+                if (Collision.SolidCollision(landing, NPC.width, NPC.height))
+                {
+                    continue;
+                }
+
+                for (float jump = minJump; jump <= maxJump; jump += jumpStep)
                 {
                     float y = NPC.position.Y;
-                    float vy = -jump;
+                    float velocityY = -jump;
                     int ticks = 0;
-                    for (int t = 1; t <= 240; t++)
+
+                    for (int stepTick = 1; stepTick <= 240; stepTick++)
                     {
-                        vy = Math.Min(vy + gravity, NPC.maxFallSpeed);
-                        y += vy;
-                        if (vy > 0f && y >= landing.Y) { ticks = t; break; }
+                        float stepGravity = gravity;
+                        float fallCap = NPC.maxFallSpeed;
+
+                        if (velocityY >= 0f && descentGravityMult > 1f)
+                        {
+                            stepGravity = gravity * descentGravityMult;
+                            fallCap = Math.Max(fallCap, LeapMaxFallSpeed);
+                        }
+
+                        velocityY = Math.Min(velocityY + stepGravity, fallCap);
+                        y += velocityY;
+
+                        if (velocityY > 0f && y >= landing.Y)
+                        {
+                            ticks = stepTick;
+                            break;
+                        }
                     }
-                    if (ticks == 0) continue;
-                    float vx = (landing.X - NPC.position.X) / ticks;
-                    if (Math.Abs(vx) > 12f) continue;
+
+                    if (ticks == 0)
+                    {
+                        continue;
+                    }
+
+                    float velocityX = (landing.X - NPC.position.X) / ticks;
+
+                    if (Math.Abs(velocityX) > maxHorizontalSpeed)
+                    {
+                        continue;
+                    }
+
                     Vector2 position = NPC.position;
-                    vy = -jump;
+                    velocityY = -jump;
                     bool clear = true;
-                    for (int t = 1; t < ticks; t++)
+
+                    for (int stepTick = 1; stepTick < ticks; stepTick++)
                     {
-                        vy = Math.Min(vy + gravity, NPC.maxFallSpeed);
-                        Vector2 step = new Vector2(vx, vy);
+                        float stepGravity = gravity;
+                        float fallCap = NPC.maxFallSpeed;
+
+                        if (velocityY >= 0f && descentGravityMult > 1f)
+                        {
+                            stepGravity = gravity * descentGravityMult;
+                            fallCap = Math.Max(fallCap, LeapMaxFallSpeed);
+                        }
+
+                        velocityY = Math.Min(velocityY + stepGravity, fallCap);
+                        Vector2 step = new Vector2(velocityX, velocityY);
                         Vector2 allowed = Collision.TileCollision(position, step, NPC.width, NPC.height);
-                        if (Vector2.DistanceSquared(allowed, step) > 0.01f) { clear = false; break; }
+
+                        if (Vector2.DistanceSquared(allowed, step) > 0.01f)
+                        {
+                            clear = false;
+                            break;
+                        }
+
                         position += step;
-                        if (Collision.SolidCollision(position, NPC.width, NPC.height)) { clear = false; break; }
+
+                        if (Collision.SolidCollision(position, NPC.width, NPC.height))
+                        {
+                            clear = false;
+                            break;
+                        }
                     }
-                    if (!clear) continue;
-                    launch = new Vector2(vx, -jump);
+
+                    if (!clear)
+                    {
+                        continue;
+                    }
+
+                    launch = new Vector2(velocityX, -jump);
                     flightTicks = ticks;
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -1342,23 +1501,87 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             }
         }
 
-        // Close-range melee. An ice halberd freezes into the fist while the arm rises (weapon out before the tell), the arm
-        // creeps back over the head, then one cubic-accelerating overhead chop slams the head into the floor ahead.
-        // Tell 58t, live 8t (one well-timed roll), 46t of punish as it pulls free and the halberd shatters.
-        void RunHalberdCleave(tsorcRevampGlobalNPC globalNPC)
+        // Owl Father telegraph advance: pressures a backing-away player during a halberd windup without
+        // chasing through them after they roll behind. Stops once within HalberdAdvanceStopDistance.
+        void ApplyHalberdTelegraphAdvance(Player target, float advanceSpeed)
+        {
+            float signedDistance = target.Center.X - NPC.Center.X;
+            int targetSide = Math.Sign(signedDistance);
+
+            if (targetSide == 0 || targetSide != NPC.direction || Math.Abs(signedDistance) <= HalberdAdvanceStopDistance)
+            {
+                NPC.velocity.X *= 0.8f;
+                return;
+            }
+
+            float desiredVelocity = NPC.direction * advanceSpeed;
+            NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, desiredVelocity, 0.25f);
+            Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+        }
+
+        // Server-side range gate for halberd follow-up combos: only chain when the player is still inside
+        // blade reach + forward push-in on the same vertical band (no swinging at empty air).
+        bool CanContinueHalberdFollowUp(Player target, float maxHorizontalRange)
+        {
+            if (target == null || !target.active || target.dead)
+            {
+                return false;
+            }
+
+            float horizontalGap = Math.Abs(target.Center.X - NPC.Center.X);
+            float verticalGap = Math.Abs(target.Bottom.Y - NPC.Bottom.Y);
+            return horizontalGap <= maxHorizontalRange && verticalGap <= HalberdFollowUpVerticalRange;
+        }
+
+        // Client-only icy slash wake along the outer half of the halberd during fast swings (body + glint).
+        void SpawnHalberdSwingDust(Vector2 grip, Vector2 tip, float pushSpeed)
+        {
+            Vector2 pole = tip - grip;
+
+            for (int i = 0; i < 3; i++)
+            {
+                float fraction = MathHelper.Lerp(0.55f, 1f, (i + Main.rand.NextFloat()) / 3f);
+                Vector2 point = grip + pole * fraction;
+                int dustType = DustID.Frost;
+
+                if (i == 0)
+                {
+                    dustType = DustID.IceTorch;
+                }
+
+                Vector2 wakeVelocity = new Vector2(-NPC.direction * Math.Max(1.2f, pushSpeed * 0.25f), Main.rand.NextFloat(-1.2f, 1.2f));
+                Dust body = Dust.NewDustPerfect(point, dustType, wakeVelocity, 40, default, Main.rand.NextFloat(0.95f, 1.35f));
+                body.noGravity = true;
+            }
+
+            Dust glint = Dust.NewDustPerfect(tip, DustID.IceRod, Main.rand.NextVector2Circular(1.8f, 1.8f), 15, default, Main.rand.NextFloat(0.6f, 0.9f));
+            glint.noGravity = true;
+        }
+
+        // Close-range melee. Fast Owl-Father-paced overhead chop: forms while advancing toward retreating players,
+        // locks facing 4t before release, drives forward aggressively through the 10t chop, then chains directly into
+        // HalberdFollowUp (Rising Underhand Sweep) if the player is still in range.
+        void RunHalberdCleave(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             int strikeTick = AttackTimer - HalberdStrikeStart;
             bool striking = strikeTick >= 0 && strikeTick < HalberdStrikeTicks;
             globalNPC.AttackCommitted = AttackTimer <= HalberdImpactTick; //hyper armor through tell and strike, none after
 
+            // Lock facing 4t before release so late windup tracks, while rolling through the strike still beats it.
+            if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == HalberdStrikeStart - HalberdDirectionLockOffset - 1)
+            {
+                lockedDir = NPC.direction;
+                NPC.netUpdate = true;
+            }
+
             float armAimDegrees = HalberdCockAim;
-            float armRate = 0.12f;
+            float armRate = 0.2f;
             halberdWristLag = HalberdWristLagCocked;
 
             if (AttackTimer > HalberdFormTicks)
             {
                 armAimDegrees = HalberdTellAim;
-                armRate = 0.1f;
+                armRate = 0.16f;
             }
 
             if (striking)
@@ -1381,32 +1604,51 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             if (AttackTimer >= HalberdImpactTick + HalberdImpactTicks)
             {
                 armAimDegrees = HalberdRecoveryAim;
-                armRate = 0.05f;
+                armRate = 0.08f;
             }
 
             armRequested = true;
             armAimTarget = MathHelper.ToRadians(armAimDegrees);
             armAimRate = armRate;
 
-            //Lean into the chop; plant everywhere else.
-            NPC.velocity.X *= 0.8f;
-
-            if (striking)
+            //Movement: advance during windup, strong push-in during strike, decelerate smoothly on impact.
+            if (AttackTimer >= 4 && AttackTimer < HalberdStrikeStart - HalberdDirectionLockOffset)
             {
-                NPC.velocity.X = NPC.direction * HalberdStrikeStepSpeed;
+                ApplyHalberdTelegraphAdvance(player, HalberdTelegraphAdvanceSpeed);
+            }
+            else if (striking)
+            {
+                float progress = (strikeTick + 0.5f) / HalberdStrikeTicks;
+                float pushSpeed = HalberdStrikePushSpeed * (1f - 0.35f * progress);
+                NPC.velocity.X = lockedDir * pushSpeed;
+                Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+            }
+            else
+            {
+                NPC.velocity.X *= 0.8f;
             }
 
             if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == HalberdStrikeStart)
             {
-                int hitboxLifetime = HalberdStrikeTicks + HalberdImpactTicks + 2;
+                int hitboxLifetime = HalberdStrikeTicks + HalberdEmbeddedLiveTicks + 1;
                 int hitbox = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                    ModContent.ProjectileType<IceGigasHalberdHitbox>(), HalberdDamage, 6f, Main.myPlayer, NPC.whoAmI);
+                    ModContent.ProjectileType<IceGigasHalberdHitbox>(), HalberdDamage, 6f, Main.myPlayer, NPC.whoAmI, (float)AttackState.HalberdCleave);
                 Main.projectile[hitbox].timeLeft = hitboxLifetime;
             }
 
             if (!Main.dedServ)
             {
-                HalberdCleaveEffects();
+                HalberdCleaveEffects(striking);
+            }
+
+            //Follow-up gate: at the end of the embedded impact beat, chain into Rising Underhand Sweep if still in range.
+            if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == HalberdImpactTick + HalberdImpactTicks)
+            {
+                if (CanContinueHalberdFollowUp(player, HalberdFollowUpRange))
+                {
+                    StartAttack(AttackState.HalberdFollowUp);
+                    return;
+                }
             }
 
             if (AttackTimer >= HalberdEndTick)
@@ -1416,8 +1658,8 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         }
 
         // Presentation for Halberd Cleave, keyed off AttackTimer: frost converging onto the pole as it forms, the swing
-        // whoosh, the floor impact (burst + shake), and the shatter as it fades. Client-only.
-        void HalberdCleaveEffects()
+        // whoosh + slash dust, the floor impact (3-layer burst + shake), and the shatter as it fades. Client-only.
+        void HalberdCleaveEffects(bool striking)
         {
             GetHalberdBlade(out Vector2 grip, out Vector2 tip);
 
@@ -1425,67 +1667,101 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
             if (AttackTimer == HalberdStrikeStart)
             {
-                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.9f, Pitch = -0.6f }, grip);
+                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.9f, Pitch = -0.5f }, grip);
+            }
+
+            if (striking)
+            {
+                SpawnHalberdSwingDust(grip, tip, HalberdStrikePushSpeed);
             }
 
             if (AttackTimer == HalberdImpactTick)
             {
-                HalberdImpactEffects(tip, 6f);
+                HalberdImpactEffects(tip, 6.5f);
             }
         }
 
-        // The halberd head hitting the floor, client-only: ice crack sound, screen shake of the given strength, and 40
-        // ice shards kicked up off the tip (half of them falling back).
+        // The halberd head hitting the floor, client-only: ice crack sound, screen shake, and a 3-layer burst
+        // (midground ice/torch body, fast bright IceRod sparks, and slow billowing frost mist).
         void HalberdImpactEffects(Vector2 tip, float shakeStrength)
         {
-            SoundEngine.PlaySound(SoundID.DeerclopsIceAttack with { Volume = 0.8f }, tip);
+            SoundEngine.PlaySound(SoundID.DeerclopsIceAttack with { Volume = 0.85f }, tip);
             UsefulFunctions.ScreenShake(tip, shakeStrength, 14, 6f, 600f);
 
-            for (int i = 0; i < 40; i++)
+            for (int i = 0; i < 28; i++)
             {
-                Vector2 burstVelocity = new Vector2(Main.rand.NextFloat(-5f, 5f), Main.rand.NextFloat(-7f, -1f));
-                Dust shard = Dust.NewDustPerfect(tip, DustID.Ice, burstVelocity, 0, default, 1.4f);
-                shard.noGravity = i % 2 == 0;
+                int bodyDustType = DustID.Ice;
+
+                if (i % 3 == 0)
+                {
+                    bodyDustType = DustID.IceTorch;
+                }
+
+                Vector2 bodyVelocity = new Vector2(Main.rand.NextFloat(-5.5f, 5.5f), Main.rand.NextFloat(-7.5f, -1.2f));
+                Dust body = Dust.NewDustPerfect(tip, bodyDustType, bodyVelocity, 40, default, Main.rand.NextFloat(0.95f, 1.45f));
+                body.noGravity = i % 2 == 0;
+            }
+
+            for (int i = 0; i < 14; i++)
+            {
+                Vector2 sparkVelocity = new Vector2(Main.rand.NextFloat(-8.5f, 8.5f), Main.rand.NextFloat(-9.5f, -2.5f));
+                Dust spark = Dust.NewDustPerfect(tip, DustID.IceRod, sparkVelocity, 15, default, Main.rand.NextFloat(0.55f, 0.9f));
+                spark.noGravity = true;
+            }
+
+            for (int i = 0; i < 10; i++)
+            {
+                Vector2 mistVelocity = new Vector2(Main.rand.NextFloat(-2.5f, 2.5f), Main.rand.NextFloat(-2.2f, -0.4f));
+                Dust mist = Dust.NewDustPerfect(tip, DustID.Cloud, mistVelocity, 145, new Color(180, 225, 255), Main.rand.NextFloat(0.65f, 0.85f));
+                mist.noGravity = true;
+                mist.fadeIn = Main.rand.NextFloat(1.35f, 1.65f);
             }
         }
 
-        // Mid-range gap-closer. The halberd forms couched low like a lance, the arm draws back while a frost streak on the
-        // floor marks exactly how far the dash will carry, then one dash (fast start, long slide) drives the tip 100px past
-        // where you stood. Roll through it, or leave the marked line; the slide-out and recovery are the punish.
+        // Mid-range gap-closer. Fast Owl-Father-paced spear dash: tracks and velocity-leads the target until 6t before
+        // launch, bursts across the floor in 30t overshooting by 130px, then chains straight into HalberdFollowUp
+        // (Rising Underhand Sweep) if the player is still in melee range.
         void RunHalberdLunge(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             int dashTick = AttackTimer - LungeDashStart;
             bool dashing = dashTick >= 0 && dashTick < LungeDashTicks;
             globalNPC.AttackCommitted = AttackTimer < LungeFollowStart; //hyper armor through tell and dash, none after
 
-            //Server locks the direction and solves the length once, at tell start; both sync, so every machine runs
-            //the same dash and draws the same streak.
-            if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == LungeFormTicks)
+            //Server tracks and solves the velocity-led dash distance continuously from tell start through LungeLockTick
+            //(6t before dash), syncing at tell start (for the streak) and on the final lock.
+            if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer >= LungeFormTicks && AttackTimer <= LungeLockTick)
             {
                 lockedDir = NPC.direction;
-                float gapToTarget = Math.Abs(player.Center.X - NPC.Center.X);
+                float leadOffset = MathHelper.Clamp(player.velocity.X * LungeTargetLeadTicks, -96f, 96f);
+                float predictedTargetX = player.Center.X + leadOffset;
+                float signedGap = (predictedTargetX - NPC.Center.X) * lockedDir;
+                float gapToTarget = Math.Max(0f, signedGap);
                 float wantedDistance = gapToTarget - LungeTipReach + LungeOvershoot;
                 lungeDistance = MathHelper.Clamp(wantedDistance, LungeMinDistance, LungeMaxDistance);
-                NPC.netUpdate = true;
+
+                if (AttackTimer == LungeFormTicks || AttackTimer == LungeLockTick || AttackTimer % 6 == 0)
+                {
+                    NPC.netUpdate = true;
+                }
             }
 
             //Pose: arm aim and pole aim (degrees below forward) per beat. The pole is held at its own aim while the arm
             //moves, so the wrist lag is whatever separates them this tick.
             float armAimDegrees = LungeTellArmAim;
-            float armRate = 0.12f;
+            float armRate = 0.2f;
             float poleAimDegrees = LungeTellPoleAim;
 
             if (dashing)
             {
                 armAimDegrees = LungeDashArmAim;
-                armRate = 0.35f;
+                armRate = 0.45f;
                 poleAimDegrees = LungeDashPoleAim;
             }
 
             if (AttackTimer >= LungeFollowStart)
             {
                 armAimDegrees = LungeFollowArmAim;
-                armRate = 0.1f;
+                armRate = 0.16f;
                 poleAimDegrees = LungeFollowPoleAim;
             }
 
@@ -1495,22 +1771,22 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
             float currentArmDegrees = MathHelper.ToDegrees(armAim);
             float wantedLag = currentArmDegrees - poleAimDegrees;
-            halberdWristLag = MathHelper.Lerp(halberdWristLag, wantedLag, 0.3f);
+            halberdWristLag = MathHelper.Lerp(halberdWristLag, wantedLag, 0.35f);
 
             if (AttackTimer == 1)
             {
                 halberdWristLag = wantedLag; //no swing-in from the previous attack's wrist
             }
 
-            //Movement: planted, then the dash profile v = distance x 12/T x x(1-x)^2 (its sum over the dash is the
-            //distance), then the slide dies out.
+            //Movement: planted during tell, then fast x(1-x)^2 spear burst, then smooth deceleration.
             NPC.velocity.X *= 0.8f;
+            float dashSpeed = 0f;
 
             if (dashing)
             {
                 float progress = (dashTick + 0.5f) / LungeDashTicks;
                 float remaining = 1f - progress;
-                float dashSpeed = lungeDistance * 12f / LungeDashTicks * progress * remaining * remaining;
+                dashSpeed = lungeDistance * 12f / LungeDashTicks * progress * remaining * remaining;
                 NPC.velocity.X = lockedDir * dashSpeed;
                 //Climb one-block rises instead of stopping dead against them.
                 Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
@@ -1518,9 +1794,9 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
             if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == LungeDashStart)
             {
-                int hitboxLifetime = LungeDashTicks + 2;
+                int hitboxLifetime = LungeDashTicks + 1;
                 int hitbox = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                    ModContent.ProjectileType<IceGigasHalberdHitbox>(), LungeDamage, 7f, Main.myPlayer, NPC.whoAmI);
+                    ModContent.ProjectileType<IceGigasHalberdHitbox>(), LungeDamage, 7f, Main.myPlayer, NPC.whoAmI, (float)AttackState.HalberdLunge);
                 Main.projectile[hitbox].timeLeft = hitboxLifetime;
             }
 
@@ -1529,12 +1805,18 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 HalberdFormAndShatterEffects(LungeFormTicks, LungeEndTick);
 
                 //Path telegraph: from tell start, frost puffs along the floor from the tip's start to where the tip will
-                //stop (dash distance ahead), denser through the last 15 ticks.
-                bool marking = AttackTimer > LungeFormTicks && AttackTimer < LungeDashStart;
+                //stop (dash distance ahead), denser through the final locked ticks.
+                bool marking = AttackTimer >= LungeFormTicks && AttackTimer < LungeDashStart;
 
                 if (marking)
                 {
-                    int puffs = AttackTimer > LungeDashStart - 15 ? 3 : 1;
+                    int puffs = 2;
+
+                    if (AttackTimer >= LungeLockTick)
+                    {
+                        puffs = 4;
+                    }
+
                     float pathStartX = NPC.Center.X + lockedDir * LungeTipReach * 0.5f;
                     float pathEndX = NPC.Center.X + lockedDir * (LungeTipReach + lungeDistance);
 
@@ -1542,26 +1824,48 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     {
                         float pathX = MathHelper.Lerp(pathStartX, pathEndX, Main.rand.NextFloat());
                         Vector2 floorPoint = new Vector2(pathX, NPC.Bottom.Y - 4f);
-                        Dust streak = Dust.NewDustPerfect(floorPoint, DustID.Frost, new Vector2(0f, -0.6f), 100, default, 1.1f);
+                        int dustType = i == 0 ? DustID.IceTorch : DustID.Frost;
+                        Dust streak = Dust.NewDustPerfect(floorPoint, dustType, new Vector2(0f, -0.8f), 50, default, 1.15f);
                         streak.noGravity = true;
                     }
                 }
 
                 if (AttackTimer == LungeDashStart)
                 {
-                    SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.9f, Pitch = -0.3f }, NPC.Center);
-                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.8f, Pitch = -0.2f }, NPC.Bottom);
-                    UsefulFunctions.ScreenShake(NPC.Bottom, 3f, 10, 6f, 500f);
+                    SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.95f, Pitch = -0.25f }, NPC.Center);
+                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.85f, Pitch = -0.15f }, NPC.Bottom);
+                    UsefulFunctions.ScreenShake(NPC.Bottom, 3.5f, 10, 6f, 500f);
                 }
 
-                //Wake: kicked-up frost behind the feet and a trail off the tip while the dash is fast.
+                //Wake: 3 interpolated body motes + bright tip glint along the velocity step, plus kicked-up foot snow.
                 if (dashing)
                 {
                     GetHalberdBlade(out _, out Vector2 tip);
-                    Dust tipTrail = Dust.NewDustPerfect(tip, DustID.Frost, new Vector2(-lockedDir * 2f, 0f), 80, default, 1.3f);
-                    tipTrail.noGravity = true;
-                    int kick = Dust.NewDust(new Vector2(NPC.position.X, NPC.Bottom.Y - 8f), NPC.width, 8, DustID.Snow, -lockedDir * 3f, -1.5f, 100, default, 1.2f);
+
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float stepFraction = (i + Main.rand.NextFloat()) / 3f;
+                        Vector2 wakePos = tip - new Vector2(lockedDir * dashSpeed * stepFraction, Main.rand.NextFloat(-6f, 6f));
+                        int dustType = i == 0 ? DustID.IceTorch : DustID.Frost;
+                        Dust tipTrail = Dust.NewDustPerfect(wakePos, dustType, new Vector2(-lockedDir * 2.5f, Main.rand.NextFloat(-0.6f, 0.6f)), 45, default, Main.rand.NextFloat(0.95f, 1.35f));
+                        tipTrail.noGravity = true;
+                    }
+
+                    Dust tipGlint = Dust.NewDustPerfect(tip, DustID.IceRod, new Vector2(-lockedDir * 1.5f, 0f), 15, default, Main.rand.NextFloat(0.7f, 0.95f));
+                    tipGlint.noGravity = true;
+
+                    int kick = Dust.NewDust(new Vector2(NPC.position.X, NPC.Bottom.Y - 8f), NPC.width, 8, DustID.Snow, -lockedDir * 3.5f, -1.8f, 60, default, 1.2f);
                     Main.dust[kick].noGravity = false;
+                }
+            }
+
+            //Follow-up gate: right after the brief dash slide-out, pivot and sweep if the player is still in range.
+            if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == LungeFollowStart + LungeFollowTicks)
+            {
+                if (CanContinueHalberdFollowUp(player, HalberdFollowUpRange))
+                {
+                    StartAttack(AttackState.HalberdFollowUp);
+                    return;
                 }
             }
 
@@ -1571,16 +1875,15 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             }
         }
 
-        // Halberd leap slam. Phase 0: standing planted, the halberd forms and the arm cocks back overhead. Then the server plans an arc
-        // to land LeapLandingStandoff short of the player (whole arc checked clear, so it needs real headroom) and
-        // launches. Phase 1: in the air, held cocked, chopping down over the last 40% of the flight so the head meets the
-        // floor as it lands. Phase 2: embedded, then the pull-free recovery. Live from launch to 4 ticks after landing.
+        // Halberd leap slam with Owl Father targeting and speed. Phase 0: 28t crisp windup. Phase 1: velocity-led launch,
+        // ascent tracking (0.10), full apex retarget onto the player's live spot, and 2.2x fast-descent gravity with a
+        // diving chop. Phase 2: landing impact beat -> chains into HalberdFollowUp (Rising Sweep) if player is still in range.
         void RunHalberdLeap(tsorcRevampGlobalNPC globalNPC, Player player)
         {
             globalNPC.AttackCommitted = SlamPhase < 2 || AttackTimer <= LeapImpactTicks;
 
             float armAimDegrees = HalberdCockAim;
-            float armRate = 0.12f;
+            float armRate = 0.2f;
             halberdWristLag = HalberdWristLagCocked;
 
             if (SlamPhase == 0)
@@ -1590,7 +1893,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 if (AttackTimer > LeapFormTicks)
                 {
                     armAimDegrees = HalberdTellAim;
-                    armRate = 0.1f;
+                    armRate = 0.16f;
                 }
 
                 if (!Main.dedServ)
@@ -1599,55 +1902,131 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
                     if (AttackTimer > LeapFormTicks)
                     {
-                        Vector2 feet = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.Bottom.Y - 6f);
-                        Dust frost = Dust.NewDustPerfect(feet, DustID.Frost, new Vector2(0f, -1.5f), 100, default, 1.2f);
-                        frost.noGravity = true;
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector2 feet = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.Bottom.Y - 6f);
+                            Dust frost = Dust.NewDustPerfect(feet, i == 0 ? DustID.IceTorch : DustID.Frost, new Vector2(0f, -1.8f), 50, default, 1.2f);
+                            frost.noGravity = true;
+                        }
                     }
                 }
 
                 if (AttackTimer >= LeapPhase0End && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    if (!TryPlanLeap(player, LeapLandingStandoff, LeapMinJump, LeapMaxJump, out Vector2 launch, out int flightTicks))
+                    if (!TryPlanLeap(player, LeapLandingStandoff, LeapMinJump, LeapMaxJump, out Vector2 launch, out int flightTicks,
+                        descentGravityMult: LeapDescentGravityMult, maxHorizontalSpeed: LeapMaxHorizontalSpeed, leadTicks: LeapTargetLeadTicks))
                     {
-                        EndAttack(60); //the player moved somewhere without a clear arc: drop it
+                        EndAttack(50); //the player moved somewhere without a clear arc: drop it
                         return;
                     }
 
                     SlamVelocityX = launch.X;
                     SlamFlightTicks = flightTicks;
                     NPC.velocity = launch;
+                    lockedDir = launch.X >= 0f ? 1 : -1;
+                    leapApexRetargeted = false;
+                    leapAscentTicks = 0;
                     SlamPhase = 1;
                     AttackTimer = 0;
                     NPC.netUpdate = true;
 
                     int hitbox = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                        ModContent.ProjectileType<IceGigasHalberdHitbox>(), LeapDamage, 8f, Main.myPlayer, NPC.whoAmI);
-                    Main.projectile[hitbox].timeLeft = flightTicks + 100; //dies on its own once the halberd is put away
+                        ModContent.ProjectileType<IceGigasHalberdHitbox>(), LeapDamage, 8f, Main.myPlayer, NPC.whoAmI, (float)AttackState.HalberdLeap);
+                    Main.projectile[hitbox].timeLeft = flightTicks + 90;
                 }
             }
             else if (SlamPhase == 1)
             {
+                float baseGravity = NPC.gravity > 0f ? NPC.gravity : 0.3f;
+                bool rising = NPC.velocity.Y < 0f && !leapApexRetargeted;
+
+                //Owl Father ascent tracking: gently bends horizontal launch speed toward the velocity-led target while rising.
+                if (rising)
+                {
+                    leapAscentTicks++;
+
+                    if (Main.netMode != NetmodeID.MultiplayerClient)
+                    {
+                        float descentScale = 1f / (float)Math.Sqrt(LeapDescentGravityMult);
+                        float remainingRiseTicks = (-NPC.velocity.Y) / baseGravity;
+                        float remainingAirTicks = Math.Max(10f, remainingRiseTicks * (1f + descentScale) + leapAscentTicks * descentScale);
+                        float leadOffset = MathHelper.Clamp(player.velocity.X * LeapTargetLeadTicks, -96f, 96f);
+                        float predictedTargetX = player.Center.X + leadOffset;
+                        float signedGap = predictedTargetX - NPC.Center.X;
+                        int trackDirection = signedGap < 0f ? -1 : 1;
+                        float travelDistance = Math.Max(0f, Math.Abs(signedGap) - LeapLandingStandoff);
+                        float desiredSpeed = MathHelper.Clamp(travelDistance / remainingAirTicks, 0f, LeapMaxHorizontalSpeed);
+                        SlamVelocityX = MathHelper.Lerp(SlamVelocityX, trackDirection * desiredSpeed, LeapAscentTrackingStrength);
+
+                        if (Math.Abs(signedGap) > 24f)
+                        {
+                            lockedDir = trackDirection;
+                        }
+
+                        if (AttackTimer % 4 == 0)
+                        {
+                            NPC.netUpdate = true;
+                        }
+                    }
+                }
+
+                //Owl Father apex retarget: the instant the arc tips downward, re-aim straight onto the player's live spot
+                //using the shortened 2.2x-gravity descent duration so casually walking away no longer beats the jump.
+                bool crossedApex = AttackTimer > 2 && NPC.velocity.Y >= 0f && !leapApexRetargeted;
+
+                if (crossedApex && Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    leapApexRetargeted = true;
+                    float remainingDescentTicks = Math.Max(6f, leapAscentTicks / (float)Math.Sqrt(LeapDescentGravityMult));
+                    float signedGap = player.Center.X - NPC.Center.X;
+                    int trackDirection = signedGap < 0f ? -1 : 1;
+                    float travelDistance = Math.Max(0f, Math.Abs(signedGap) - LeapLandingStandoff);
+                    float desiredSpeed = MathHelper.Clamp(travelDistance / remainingDescentTicks, 0f, LeapApexMaxHorizontalSpeed);
+                    SlamVelocityX = trackDirection * desiredSpeed;
+
+                    if (Math.Abs(signedGap) > 24f)
+                    {
+                        lockedDir = trackDirection;
+                    }
+
+                    NPC.netUpdate = true;
+                }
+
+                bool descending = leapApexRetargeted || (AttackTimer > 2 && NPC.velocity.Y >= 0f);
+
+                if (descending)
+                {
+                    //Owl Father 2.2x descent gravity: slams down fast instead of floating.
+                    NPC.velocity.Y = Math.Min(NPC.velocity.Y + baseGravity * (LeapDescentGravityMult - 1f), LeapMaxFallSpeed);
+                }
+
                 NPC.velocity.X = SlamVelocityX;
                 armAimDegrees = HalberdTellAim;
-                armRate = 0.15f;
+                armRate = 0.2f;
 
-                //Chop: cubic from cocked to the impact pose over the back part of the flight (rate 1: exact per tick).
+                //Chop: cubic from cocked to the impact pose over the fast descent (rate 1: exact per tick).
                 float flightFraction = AttackTimer / (float)Math.Max(SlamFlightTicks, 1);
                 float chopProgress = (flightFraction - LeapChopStartFraction) / (1f - LeapChopStartFraction);
 
-                if (chopProgress > 0f)
+                if (chopProgress > 0f || leapApexRetargeted)
                 {
-                    float clampedProgress = Math.Min(chopProgress, 1f);
+                    float clampedProgress = MathHelper.Clamp(chopProgress, 0.08f, 1f);
                     float eased = clampedProgress * clampedProgress * clampedProgress;
                     armAimDegrees = MathHelper.Lerp(HalberdTellAim, HalberdImpactAim, eased);
                     armRate = 1f;
                     halberdWristLag = MathHelper.Lerp(HalberdWristLagCocked, HalberdWristLagImpact, eased);
+
+                    if (!Main.dedServ)
+                    {
+                        GetHalberdBlade(out Vector2 grip, out Vector2 tip);
+                        SpawnHalberdSwingDust(grip, tip, Math.Abs(SlamVelocityX));
+                    }
                 }
 
                 if (AttackTimer == 1 && !Main.dedServ)
                 {
-                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.8f, Pitch = -0.2f }, NPC.Bottom);
-                    SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.8f, Pitch = -0.7f }, NPC.Center);
+                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.85f, Pitch = -0.15f }, NPC.Bottom);
+                    SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.85f, Pitch = -0.6f }, NPC.Center);
                 }
 
                 bool landed = AttackTimer > 3 && NPC.velocity.Y == 0f && NPC.oldVelocity.Y > 0f && NPC.collideY;
@@ -1657,13 +2036,13 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 {
                     SlamPhase = 2;
                     AttackTimer = 0;
-                    NPC.velocity.X = 0f;
+                    NPC.velocity.X = SlamVelocityX * 0.45f; //carry forward momentum into the impact
                     NPC.netUpdate = true;
                 }
             }
             else
             {
-                NPC.velocity.X *= 0.7f;
+                NPC.velocity.X *= 0.78f;
                 armAimDegrees = HalberdImpactAim;
                 armRate = 1f;
                 halberdWristLag = HalberdWristLagImpact;
@@ -1671,7 +2050,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 if (AttackTimer > LeapImpactTicks)
                 {
                     armAimDegrees = HalberdRecoveryAim;
-                    armRate = 0.05f;
+                    armRate = 0.08f;
                 }
 
                 //Latched locally so latency can't skip the impact (phase 2 may arrive a tick late on clients).
@@ -1682,6 +2061,16 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     HalberdImpactEffects(tip, 9f);
                 }
 
+                //Follow-up gate: after landing impact, pivot and rise-sweep if the player is still in range.
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == LeapImpactTicks)
+                {
+                    if (CanContinueHalberdFollowUp(player, HalberdFollowUpRange))
+                    {
+                        StartAttack(AttackState.HalberdFollowUp);
+                        return;
+                    }
+                }
+
                 if (!Main.dedServ)
                 {
                     HalberdFormAndShatterEffects(-1, LeapLandedEnd);
@@ -1690,6 +2079,246 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 if (AttackTimer >= LeapLandedEnd)
                 {
                     EndAttack(LeapCooldown);
+                }
+            }
+
+            armRequested = true;
+            armAimTarget = MathHelper.ToRadians(armAimDegrees);
+            armAimRate = armRate;
+        }
+
+        // Chained melee follow-up entered seamlessly from HalberdCleave, HalberdLunge, or HalberdLeap whenever the player
+        // stays in range. SlamPhase 0: Rising Underhand Sweep (+55° -> -135°, 190° envelope) with strong push-in.
+        // SlamPhase 1: Heavy Overhead Finisher Chop (-140° -> +45°, 185° envelope) if player STILL stays in range.
+        // SlamPhase 2: Punishable recovery + halberd shatter.
+        void RunHalberdFollowUp(tsorcRevampGlobalNPC globalNPC, Player player)
+        {
+            globalNPC.AttackCommitted = SlamPhase < 2;
+
+            float armAimDegrees = HalberdRecoveryAim;
+            float armRate = 0.1f;
+
+            if (SlamPhase == 0)
+            {
+                int strikeTick = AttackTimer - FollowUp1WindupTicks;
+                bool striking = strikeTick >= 0 && strikeTick < FollowUp1StrikeTicks;
+
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == FollowUp1WindupTicks - HalberdDirectionLockOffset - 1)
+                {
+                    lockedDir = NPC.direction;
+                    NPC.netUpdate = true;
+                }
+
+                if (AttackTimer < FollowUp1WindupTicks)
+                {
+                    //Hold low and scoop wrist below arm while pivoting & advancing toward the player.
+                    armAimDegrees = FollowUp1LowAim;
+                    armRate = 0.18f;
+                    halberdWristLag = MathHelper.Lerp(halberdWristLag, FollowUp1WristLagStart, 0.22f);
+
+                    if (AttackTimer < FollowUp1WindupTicks - HalberdDirectionLockOffset)
+                    {
+                        ApplyHalberdTelegraphAdvance(player, FollowUp1AdvanceSpeed);
+                    }
+                    else
+                    {
+                        NPC.velocity.X *= 0.8f;
+                    }
+                }
+                else if (striking)
+                {
+                    float progress = (strikeTick + 1f) / FollowUp1StrikeTicks;
+                    float eased = progress * progress * (3f - 2f * progress);
+                    //Accelerate rapidly through the first half and finish cleanly overhead.
+                    float weighted = MathHelper.Lerp(progress * progress * progress, eased, 0.55f);
+                    armAimDegrees = MathHelper.Lerp(FollowUp1LowAim, FollowUp1HighAim, weighted);
+                    armRate = 1f;
+                    halberdWristLag = MathHelper.Lerp(FollowUp1WristLagStart, FollowUp1WristLagEnd, weighted);
+
+                    float pushSpeed = FollowUp1PushSpeed * (1f - 0.35f * progress);
+                    NPC.velocity.X = lockedDir * pushSpeed;
+                    Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                }
+                else
+                {
+                    armAimDegrees = FollowUp1HighAim;
+                    armRate = 0.25f;
+                    halberdWristLag = FollowUp1WristLagEnd;
+                    NPC.velocity.X *= 0.78f;
+                }
+
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == FollowUp1WindupTicks)
+                {
+                    int hitbox = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<IceGigasHalberdHitbox>(), HalberdDamage, 6.5f, Main.myPlayer, NPC.whoAmI, (float)AttackState.HalberdFollowUp);
+                    Main.projectile[hitbox].timeLeft = FollowUp1StrikeTicks + 1;
+                }
+
+                if (!Main.dedServ)
+                {
+                    GetHalberdBlade(out Vector2 grip, out Vector2 tip);
+
+                    if (AttackTimer == FollowUp1WindupTicks - 10)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.55f, Pitch = 0.1f }, grip);
+                    }
+
+                    if (AttackTimer < FollowUp1WindupTicks)
+                    {
+                        Dust tellGlint = Dust.NewDustPerfect(tip, DustID.IceRod, new Vector2(0f, -1.2f), 25, default, 0.85f);
+                        tellGlint.noGravity = true;
+                        Dust tellFrost = Dust.NewDustPerfect(tip + Main.rand.NextVector2Circular(12f, 12f), DustID.Frost, new Vector2(0f, -0.8f), 50, default, 1.05f);
+                        tellFrost.noGravity = true;
+                    }
+
+                    if (AttackTimer == FollowUp1WindupTicks)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.95f, Pitch = -0.2f }, grip);
+                    }
+
+                    if (striking)
+                    {
+                        SpawnHalberdSwingDust(grip, tip, FollowUp1PushSpeed);
+                    }
+                }
+
+                //End of Rising Underhand Sweep: if player STILL stayed in range, chain into Heavy Overhead Finisher!
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer >= FollowUp1EndTick)
+                {
+                    float finisherRange = HalberdFinisherCloseRange;
+
+                    if (Cracked)
+                    {
+                        finisherRange = HalberdFollowUpRange;
+                    }
+
+                    if (CanContinueHalberdFollowUp(player, finisherRange))
+                    {
+                        SlamPhase = 1;
+                    }
+                    else
+                    {
+                        SlamPhase = 2;
+                    }
+
+                    AttackTimer = 0;
+                    NPC.netUpdate = true;
+                }
+            }
+            else if (SlamPhase == 1)
+            {
+                int strikeTick = AttackTimer - FollowUp2WindupTicks;
+                bool striking = strikeTick >= 0 && strikeTick < FollowUp2StrikeTicks;
+
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == FollowUp2WindupTicks - HalberdDirectionLockOffset - 1)
+                {
+                    lockedDir = NPC.direction;
+                    NPC.netUpdate = true;
+                }
+
+                if (AttackTimer < FollowUp2WindupTicks)
+                {
+                    //Already overhead at -135°: creep back slightly to -140° and advance onto a backing player.
+                    armAimDegrees = FollowUp2CockAim;
+                    armRate = 0.14f;
+                    halberdWristLag = MathHelper.Lerp(halberdWristLag, HalberdWristLagCocked, 0.22f);
+
+                    if (AttackTimer < FollowUp2WindupTicks - HalberdDirectionLockOffset)
+                    {
+                        ApplyHalberdTelegraphAdvance(player, FollowUp2AdvanceSpeed);
+                    }
+                    else
+                    {
+                        NPC.velocity.X *= 0.8f;
+                    }
+                }
+                else if (striking)
+                {
+                    float progress = (strikeTick + 1f) / FollowUp2StrikeTicks;
+                    float eased = progress * progress * progress;
+                    armAimDegrees = MathHelper.Lerp(FollowUp2CockAim, HalberdImpactAim, eased);
+                    armRate = 1f;
+                    halberdWristLag = MathHelper.Lerp(HalberdWristLagCocked, HalberdWristLagImpact, eased);
+
+                    float pushSpeed = FollowUp2PushSpeed * (1f - 0.35f * progress);
+                    NPC.velocity.X = lockedDir * pushSpeed;
+                    Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                }
+                else
+                {
+                    armAimDegrees = HalberdImpactAim;
+                    armRate = 1f;
+                    halberdWristLag = HalberdWristLagImpact;
+                    NPC.velocity.X *= 0.78f;
+                }
+
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer == FollowUp2WindupTicks)
+                {
+                    int hitboxLifetime = FollowUp2StrikeTicks + HalberdEmbeddedLiveTicks + 1;
+                    int hitbox = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<IceGigasHalberdHitbox>(), LeapDamage, 8f, Main.myPlayer, NPC.whoAmI, (float)AttackState.HalberdFollowUp);
+                    Main.projectile[hitbox].timeLeft = hitboxLifetime;
+                }
+
+                if (!Main.dedServ)
+                {
+                    GetHalberdBlade(out Vector2 grip, out Vector2 tip);
+
+                    if (AttackTimer == FollowUp2WindupTicks - 12)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.65f, Pitch = 0.25f }, grip);
+                    }
+
+                    if (AttackTimer < FollowUp2WindupTicks)
+                    {
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector2 chargeOffset = Main.rand.NextVector2CircularEdge(26f, 26f);
+                            Dust charge = Dust.NewDustPerfect(tip + chargeOffset, i == 0 ? DustID.IceTorch : DustID.Frost, -chargeOffset / 10f, 45, default, 1.15f);
+                            charge.noGravity = true;
+                        }
+
+                        Dust glint = Dust.NewDustPerfect(tip, DustID.IceRod, Vector2.Zero, 15, default, 0.9f);
+                        glint.noGravity = true;
+                    }
+
+                    if (AttackTimer == FollowUp2WindupTicks)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item71 with { Volume = 1f, Pitch = -0.6f }, grip);
+                    }
+
+                    if (striking)
+                    {
+                        SpawnHalberdSwingDust(grip, tip, FollowUp2PushSpeed);
+                    }
+
+                    if (AttackTimer == FollowUp2ImpactTick)
+                    {
+                        HalberdImpactEffects(tip, 8.5f);
+                    }
+                }
+
+                if (Main.netMode != NetmodeID.MultiplayerClient && AttackTimer >= FollowUp2EndTick)
+                {
+                    SlamPhase = 2;
+                    AttackTimer = 0;
+                    NPC.netUpdate = true;
+                }
+            }
+            else
+            {
+                NPC.velocity.X *= 0.78f;
+                armAimDegrees = HalberdRecoveryAim;
+                armRate = 0.08f;
+
+                if (!Main.dedServ)
+                {
+                    HalberdFormAndShatterEffects(-1, FollowUpRecoveryTicks);
+                }
+
+                if (AttackTimer >= FollowUpRecoveryTicks)
+                {
+                    EndAttack(HalberdCooldown);
                 }
             }
 
@@ -1711,16 +2340,19 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.7f, Pitch = -0.4f }, grip);
             }
 
-            //Motes start 30px off the pole and drift onto it over ~12 ticks. -0.4 along the pole reaches the butt end.
+            //Motes start 30px off the pole and drift onto it over ~10 ticks, plus a bright IceRod glint on the blade.
             if (AttackTimer <= formTicks)
             {
                 for (int i = 0; i < 2; i++)
                 {
                     Vector2 onPole = grip + pole * Main.rand.NextFloat(-0.4f, 1f);
                     Vector2 offset = Main.rand.NextVector2CircularEdge(30f, 30f);
-                    Dust mote = Dust.NewDustPerfect(onPole + offset, DustID.Frost, -offset / 12f, 100, default, 1.2f);
+                    Dust mote = Dust.NewDustPerfect(onPole + offset, i == 0 ? DustID.IceTorch : DustID.Frost, -offset / 10f, 50, default, 1.2f);
                     mote.noGravity = true;
                 }
+
+                Dust glint = Dust.NewDustPerfect(tip, DustID.IceRod, Main.rand.NextVector2Circular(1f, 1f), 20, default, 0.8f);
+                glint.noGravity = true;
             }
 
             int fadeStart = endTick - HalberdFadeTicks;
@@ -1740,7 +2372,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             }
         }
 
-        ///<summary>The halberd is in the fist (forming, swinging, stuck or shattering) in either halberd attack.</summary>
+        ///<summary>The halberd is in the fist (forming, swinging, stuck or shattering) in any halberd attack.</summary>
         internal bool HalberdOut
         {
             get
@@ -1748,12 +2380,12 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 bool cleaving = State == AttackState.HalberdCleave && AttackTimer <= HalberdEndTick;
                 bool lunging = State == AttackState.HalberdLunge && AttackTimer <= LungeEndTick;
                 bool leaping = State == AttackState.HalberdLeap && !(SlamPhase == 2 && AttackTimer > LeapLandedEnd);
-                return cleaving || lunging || leaping;
+                bool followingUp = State == AttackState.HalberdFollowUp && !(SlamPhase == 2 && AttackTimer > FollowUpRecoveryTicks);
+                return cleaving || lunging || leaping || followingUp;
             }
         }
 
-        ///<summary>The blade deals damage. Cleave: the strike from overhead on, plus the first embedded ticks. Lunge: the
-        ///whole dash. Leap: the whole flight, plus the first embedded ticks.</summary>
+        ///<summary>The blade deals damage during active strike windows across all four halberd states.</summary>
         internal bool HalberdBladeLive
         {
             get
@@ -1764,9 +2396,16 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 bool lungeLive = State == AttackState.HalberdLunge
                     && AttackTimer >= LungeDashStart
                     && AttackTimer < LungeFollowStart;
-                bool leapAirborne = State == AttackState.HalberdLeap && SlamPhase == 1;
+                bool leapDescending = State == AttackState.HalberdLeap && SlamPhase == 1
+                    && (leapApexRetargeted || (AttackTimer > 2 && NPC.velocity.Y >= 0f));
                 bool leapEmbedded = State == AttackState.HalberdLeap && SlamPhase == 2 && AttackTimer <= LeapEmbeddedLiveTicks;
-                return cleaveLive || lungeLive || leapAirborne || leapEmbedded;
+                bool followUp1Live = State == AttackState.HalberdFollowUp && SlamPhase == 0
+                    && AttackTimer >= FollowUp1WindupTicks + FollowUp1LiveFromTick
+                    && AttackTimer < FollowUp1StrikeEnd;
+                bool followUp2Live = State == AttackState.HalberdFollowUp && SlamPhase == 1
+                    && AttackTimer >= FollowUp2WindupTicks + FollowUp2LiveFromTick
+                    && AttackTimer < FollowUp2ImpactTick + HalberdEmbeddedLiveTicks;
+                return cleaveLive || lungeLive || leapDescending || leapEmbedded || followUp1Live || followUp2Live;
             }
         }
 
@@ -2833,8 +3472,9 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
         ///<summary>Ground spike at the given X (ground-snapped near the giant's foot level), with an
         ///eruption delay — the building block of the slam waves, Rimefang and the stampede trail.</summary>
-        ///<summary>Server-side. breathCloud: the spike also puffs a short ring of frost breath when it bursts (Rimefang).</summary>
-        void SpawnSpike(float x, int delayTicks, float heightScale, int damage, float frostRange = 32f, bool breathCloud = false)
+        ///<summary>Server-side. breathCloud: the spike also puffs a short ring of frost breath when it bursts (Rimefang).
+        ///sinkPixels: pushes the spike base down into solid floor tiles (Glacial Slam uses 16px = 1 tile).</summary>
+        void SpawnSpike(float x, int delayTicks, float heightScale, int damage, float frostRange = 32f, bool breathCloud = false, float sinkPixels = 0f)
         {
             float groundY = FindGroundY(new Vector2(x, NPC.Bottom.Y - 48f), 10);
             if (groundY < 0f)
@@ -2842,7 +3482,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 return;
             }
             float height = 54f * heightScale;
-            int spike = Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(x, groundY - height / 2f), Vector2.Zero,
+            int spike = Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(x, groundY + sinkPixels - height / 2f), Vector2.Zero,
                 ModContent.ProjectileType<GigasIceSpike>(), damage, 3f, Main.myPlayer, delayTicks, heightScale, frostRange);
 
             //Only read by the spike's server-side OnKill, so it needs no sync.
@@ -3119,8 +3759,8 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     halberdRotation = poleWorldAngle - (MathHelper.Pi - HalberdTipAngle);
                 }
 
-                //Fade in over the form phase, out over the last HalberdFadeTicks. The leap restarts AttackTimer each
-                //SlamPhase: it forms in phase 0, is solid in flight, and fades at the end of phase 2.
+                //Fade in over the form phase, out over the last HalberdFadeTicks. Follow-ups and post-launch leap
+                //phases already have the halberd formed (formTicks = 0 -> full opacity immediately, no 1-frame flicker).
                 int formTicks = HalberdFormTicks;
                 int endTick = HalberdEndTick;
 
@@ -3137,7 +3777,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
                     if (SlamPhase > 0)
                     {
-                        formTicks = 1;
+                        formTicks = 0;
                     }
 
                     if (SlamPhase == 2)
@@ -3146,7 +3786,24 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                     }
                 }
 
-                float formOpacity = MathHelper.Clamp(AttackTimer / (float)formTicks, 0f, 1f);
+                if (State == AttackState.HalberdFollowUp)
+                {
+                    formTicks = 0;
+                    endTick = int.MaxValue;
+
+                    if (SlamPhase == 2)
+                    {
+                        endTick = FollowUpRecoveryTicks;
+                    }
+                }
+
+                float formOpacity = 1f;
+
+                if (formTicks > 0)
+                {
+                    formOpacity = MathHelper.Clamp(AttackTimer / (float)formTicks, 0f, 1f);
+                }
+
                 float fadeOpacity = MathHelper.Clamp((endTick - (float)AttackTimer) / HalberdFadeTicks, 0f, 1f);
                 float halberdOpacity = Math.Min(formOpacity, fadeOpacity);
                 Color halberdColor = bodyColor * halberdOpacity;

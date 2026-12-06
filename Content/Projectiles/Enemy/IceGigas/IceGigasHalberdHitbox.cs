@@ -4,9 +4,10 @@ using Terraria.ModLoader;
 
 namespace tsorcRevamp.Content.Projectiles.Enemy.IceGigas
 {
-    // Invisible blade hitbox for the Ice Gigas's Halberd Cleave. It owns no shape of its own: every tick it asks the
+    // Invisible blade hitbox for the Ice Gigas's halberd attacks. It owns no shape of its own: every tick it asks the
     // Gigas for the halberd's grip→tip line (the same line PreDraw draws the sprite along) and collides with that line.
-    // ai[0]: the Gigas's whoAmI. Spawned by the server at the strike's start; dies when the swing leaves the cleave.
+    // ai[0]: the Gigas's whoAmI. ai[1]: optional AttackState byte that spawned it (if > 0, kills itself when the Gigas
+    // leaves that state so chained follow-up swings never overlap an older hitbox).
     // Collision runs on the hit player's machine, where the Gigas's arm pose is derived from the same synced
     // State/AttackTimer, so the hit matches what that player sees.
     class IceGigasHalberdHitbox : ModProjectile
@@ -40,6 +41,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.IceGigas
             NPCs.Bosses.Gigas.IceGigas gigas = owner.ModNPC as NPCs.Bosses.Gigas.IceGigas;
 
             if (!owner.active || gigas == null || !gigas.HalberdOut)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            if (Projectile.ai[1] > 0f && gigas.ActiveAttackStateId != (byte)Projectile.ai[1])
             {
                 Projectile.Kill();
                 return;

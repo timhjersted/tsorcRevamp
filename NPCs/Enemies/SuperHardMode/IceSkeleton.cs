@@ -217,6 +217,8 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         Vector2 _leapVelocity;
         int _leapPredictedFlight;
         int _leapStrikeStart = -1;
+        // Optional per-instance movement speed multiplier (synced; e.g. Seath's 50% HP summon spawns one at 1.5x).
+        public float MoveSpeedMultiplier = 1f;
 
         // ── Server-only selection state (never synced; clients follow the chosen action) ───────────────────────
         AttackBag<Move> _bag;
@@ -331,8 +333,8 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         protected override bool UseCompositeArmForAdditionalPhase => Phase == AttackPhase.Custom;
         protected override bool SuppressSlashVFXForCurrentPhase => Phase == AttackPhase.Custom;
 
-        protected override float TopSpeed => 2.9f;
-        protected override float Acceleration => 0.11f;
+        protected override float TopSpeed => 2.9f * MoveSpeedMultiplier;
+        protected override float Acceleration => 0.11f * MoveSpeedMultiplier;
         protected override float PuppetJumpPower => 9f;
         protected override float PuppetJumpBoost => 5f;
 
@@ -2319,6 +2321,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             writer.WriteVector2(_leapVelocity);
             writer.Write(_leapPredictedFlight);
             writer.Write(_leapStrikeStart);
+            writer.Write(MoveSpeedMultiplier);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -2340,6 +2343,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             _leapVelocity = reader.ReadVector2();
             _leapPredictedFlight = reader.ReadInt32();
             _leapStrikeStart = reader.ReadInt32();
+            MoveSpeedMultiplier = reader.ReadSingle();
         }
     }
 }
