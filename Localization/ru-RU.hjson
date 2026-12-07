@@ -12101,6 +12101,8 @@ Mods: {
 			// SeathCrossfireIcicle.DisplayName: Crossfire Icicle
 			// SeathMoonlightCrescent.DisplayName: Moonlight Crescent
 			// SeathPrismBeam.DisplayName: Prism Beam
+			// SeathAzureGroundEruption.DisplayName: Azure Blaze Eruption
+			// SeathRamDiveHitbox.DisplayName: Unblockable Dragon Charge
 			// SeathCrystalNova.DisplayName: Crystal Nova
 			// SeathBlueNovaExplosion.DisplayName: Azure Crystal Detonation
 			// SeathCurseSigil.DisplayName: Curse Sigil
@@ -13130,7 +13132,15 @@ Mods: {
 			// CentipedeBlightBreath.DisplayName: Centipede Blight Breath
 			// LichIchorFragment.DisplayName: Lich Ichor Fragment
 			// LichIchorVesselTrail.DisplayName: Lich Ichor Vessel Trail
+			// LichFireWave.DisplayName: Lich Fire Wave
+			// LichFireWaveColumn.DisplayName: Lich Fire Wave Column
 			// LichShadowflame.DisplayName: Lich Shadowflame
+			// LichCataclysmMeteor.DisplayName: Lich Cataclysm Meteor
+			// DemonSpearWave.DisplayName: Demon Spear Wave
+			// DemonFlamePillar.DisplayName: Demon Flame Pillar
+			// DemonBlightCloud.DisplayName: Demon Blight Cloud
+			// DemonBlightBurst.DisplayName: Demon Blight Burst
+			// LichStoneSpike.DisplayName: Lich Stone Spike
 		}
 
 		NPCs: {

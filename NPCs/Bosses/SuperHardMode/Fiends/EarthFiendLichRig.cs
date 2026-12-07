@@ -46,6 +46,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             internal Vector2 Offset;
         }
 
+        internal sealed class Snapshot
+        {
+            internal Vector2 Feet;
+            internal int Facing;
+            internal Vector2[] Positions;
+            internal float[] Angles;
+            internal int[] Frames;
+            internal bool AimingStaff;
+            internal Color Tint;
+            internal int Age;
+            internal int MaxAge;
+        }
+
         static Definition definition;
         static readonly Dictionary<string, Raster> rasters = new();
         static readonly Dictionary<int, Color[]> sourcePixels = new();
@@ -349,45 +362,75 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             return struck;
         }
 
-        internal void Draw(SpriteBatch batch, Vector2 feet, int facing, Color color)
+        internal Snapshot CaptureSnapshot(Vector2 feet, int facing, Color tint, int maxAge = 12)
+        {
+            return new Snapshot
+            {
+                Feet = feet,
+                Facing = facing,
+                Positions = (Vector2[])positions.Clone(),
+                Angles = (float[])angles.Clone(),
+                Frames = (int[])frames.Clone(),
+                AimingStaff = aimingStaff,
+                Tint = tint,
+                Age = 0,
+                MaxAge = maxAge
+            };
+        }
+
+        internal void DrawAfterimage(SpriteBatch batch, Snapshot snapshot, Color color)
+        {
+            DrawPose(batch, snapshot.Feet, snapshot.Facing, color, snapshot.Positions, snapshot.Angles, snapshot.Frames, snapshot.AimingStaff, 0f, 0f, true);
+        }
+
+        internal void Draw(SpriteBatch batch, Vector2 feet, int facing, Color color, float hitFlash = 0f, float phaseGlow = 0f)
+        {
+            DrawPose(batch, feet, facing, color, positions, angles, frames, aimingStaff, hitFlash, phaseGlow, false);
+        }
+
+        void DrawPose(SpriteBatch batch, Vector2 feet, int facing, Color color, Vector2[] posePositions,
+            float[] poseAngles, int[] poseFrames, bool poseAimingStaff, float hitFlash, float phaseGlow, bool ghost)
         {
             if (Main.dedServ)
             {
                 return;
             }
+
             int handIndex = indices["FarGripHand"];
-            Vector2 hand = positions[handIndex];
+            Vector2 hand = posePositions[handIndex];
             hand.X = MathF.Floor(hand.X / 2f + 0.5f) * 2f;
             hand.Y = MathF.Floor(hand.Y / 2f + 0.5f) * 2f;
 
             // Aimed casts cross the robe; draw the held staff and its palm over cloth, below the near forearm.
             int[] activeOrder = order;
-            if (aimingStaff)
+            if (poseAimingStaff)
             {
                 activeOrder = castOrder;
             }
+
             foreach (int index in activeOrder)
             {
                 Part part = data.Parts[index];
-                int angle = ((int)MathF.Floor(angles[index] + 0.5f) % 360 + 360) % 360;
-                Vector2 anchor = positions[index];
+                int angle = ((int)MathF.Floor(poseAngles[index] + 0.5f) % 360 + 360) % 360;
+                Vector2 anchor = posePositions[index];
                 anchor.X = MathF.Floor(anchor.X / 2f + 0.5f) * 2f;
                 anchor.Y = MathF.Floor(anchor.Y / 2f + 0.5f) * 2f;
                 Vector2 relative = Vector2.Zero;
 
                 if (part.Name == "Staff")
                 {
-                    angle = ((int)MathF.Floor(angles[handIndex] + 0.5f) % 360 + 360) % 360;
+                    angle = ((int)MathF.Floor(poseAngles[handIndex] + 0.5f) % 360 + 360) % 360;
                     anchor = hand;
                     relative = new Vector2(-16f, 0f).RotatedBy(MathHelper.ToRadians(angle));
                 }
 
-                string key = index + ":" + frames[index] + ":" + angle;
+                string key = index + ":" + poseFrames[index] + ":" + angle;
                 if (!rasters.TryGetValue(key, out Raster raster))
                 {
-                    raster = Rasterize(index, frames[index], angle, relative);
+                    raster = Rasterize(index, poseFrames[index], angle, relative);
                     rasters.Add(key, raster);
                 }
+
                 Vector2 placed = anchor - new Vector2(data.Ground[0], data.Ground[1]) + raster.Offset;
                 SpriteEffects effects = SpriteEffects.None;
                 if (facing > 0)
@@ -395,10 +438,31 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     placed.X = -placed.X - raster.Texture.Width * 2f;
                     effects = SpriteEffects.FlipHorizontally;
                 }
+
                 Vector2 world = feet + placed;
                 world.X = MathF.Floor(world.X / 2f + 0.5f) * 2f;
                 world.Y = MathF.Floor(world.Y / 2f + 0.5f) * 2f;
-                batch.Draw(raster.Texture, world - Main.screenPosition, null, color, 0f, Vector2.Zero, 2f, effects, 0f);
+
+                Color partTint = color;
+                if (!ghost)
+                {
+                    if (phaseGlow > 0.01f)
+                    {
+                        float glowWeight = phaseGlow * 0.14f;
+                        if (part.Name == "Staff" || part.Name == "Head" || part.Name == "CrownRibbon")
+                        {
+                            glowWeight = phaseGlow * 0.48f;
+                        }
+                        partTint = Color.Lerp(partTint, new Color(255, 165, 65), glowWeight);
+                    }
+
+                    if (hitFlash > 0.01f)
+                    {
+                        partTint = Color.Lerp(partTint, new Color(255, 244, 218), hitFlash * 0.72f);
+                    }
+                }
+
+                batch.Draw(raster.Texture, world - Main.screenPosition, null, partTint, 0f, Vector2.Zero, 2f, effects, 0f);
             }
         }
 

@@ -526,9 +526,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
         public const float ModeFountain = 2f;
         public const float ModeBolt = 3f; // Doom Orb bolt (T3): no gravity, straight line
         public const float ModeSplash = 4f; // ember from a burst punisher
+        public const float ModeHomingLob = 5f; // Defiled Cinder Lob: ballistic arc that lightly homes on/leads ai[2] player
         public const float BoltSpeed = 12f;
         public const float FountainDiveSpeed = 14f; // average px/t over the dive
         private const int FountainLockTicks = 15;   // aim is fixed this long before the dive, with a glint to say so
+        private const int HomingLobMaxTicks = 65;   // stops steering after ~1.1s so a dodged shell curves past cleanly
+        private const float HomingLobStopDistance = 56f;
+        private const float HomingLobTurnRate = 0.036f;
         public const float Gravity = 0.2f;
         private const int HeavyHitboxSize = 32; // the drawn ball is 38x58; tiles still see the small box (TileCollideStyle)
         private const int SplashCount = 6;
@@ -671,6 +675,46 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             if (IsHeavy && Projectile.width != HeavyHitboxSize)
             {
                 Projectile.Resize(HeavyHitboxSize, HeavyHitboxSize);
+            }
+
+            // Defiled Cinder Lob: lightly bends its ballistic arc toward the target's current/led position.
+            if (Projectile.ai[1] == ModeHomingLob)
+            {
+                Projectile.localAI[1]++;
+                int age = (int)Projectile.localAI[1];
+                int targetIndex = (int)Projectile.ai[2];
+                bool targetValid = targetIndex >= 0 && targetIndex < Main.maxPlayers
+                    && Main.player[targetIndex].active && !Main.player[targetIndex].dead;
+
+                if (targetValid && age <= HomingLobMaxTicks)
+                {
+                    Player target = Main.player[targetIndex];
+                    Vector2 toTarget = target.Center - Projectile.Center;
+                    float distance = toTarget.Length();
+                    if (distance > HomingLobStopDistance)
+                    {
+                        float speed = Math.Max(6f, Projectile.velocity.Length());
+                        float leadTicks = MathHelper.Clamp(distance / speed * 0.4f, 0f, 16f);
+                        Vector2 aimPoint = target.Center + target.velocity * leadTicks;
+                        Vector2 toAim = aimPoint - Projectile.Center;
+                        float remaining = MathHelper.Clamp(toAim.Length() / speed, 10f, 38f);
+                        Vector2 desiredVelocity = new Vector2(
+                            toAim.X / remaining,
+                            toAim.Y / remaining - Gravity * remaining * 0.5f);
+                        float maxSpeed = Math.Max(13f, speed);
+                        if (desiredVelocity.Length() > maxSpeed)
+                        {
+                            desiredVelocity = desiredVelocity.SafeNormalize(Vector2.UnitX) * maxSpeed;
+                        }
+
+                        Projectile.velocity = Vector2.Lerp(Projectile.velocity, desiredVelocity, HomingLobTurnRate);
+                    }
+
+                    if (Main.netMode == NetmodeID.Server && age % 15 == 0)
+                    {
+                        Projectile.netUpdate = true;
+                    }
+                }
             }
 
             // Gravity before the engine's position += velocity, matching the demon's discrete launch solve. Bolts fly straight.
@@ -1115,7 +1159,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
     // kills it) or calls it home; it dissolves by itself if the owner dies or no longer counts it as thrown.
     public class DemonThrownWeapon : ModProjectile
     {
-        private const float ArcHeight = 70f;  // px the flight bows above a straight line
+        private const float ArcHeight = 70f;  // px the axe flight bows above a straight line
+        private const float SpearArcHeight = 42f; // flatter trajectory for the faster hurled spear
         private const int AxeTurns = 2;       // whole forward turns in the air
         private const int DissolveTicks = 20;
 
@@ -1124,12 +1169,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
         private float startDegrees;
         private float plantDegrees;
         private float floorY;
+        private bool recalled;
+        private Vector2 recallStart;
+        private Vector2 recallPreviousCenter;
+        private int recallAge;
+        private int recallTicks;
 
         private DemonTier Tier => (DemonTier)(int)Projectile.ai[1];
 
         private float Age => Projectile.localAI[0];
 
-        public bool Planted => Age >= Projectile.ai[2];
+        public bool Planted => Age >= Projectile.ai[2] && !recalled;
+
+        public bool Recalled => recalled;
+
+        public int RecallTicks => recallTicks;
+
+        public bool RecallArrived => recalled && recallAge >= recallTicks;
 
         /// <summary>Ticks it has been standing in the ground (negative while it flies).</summary>
         public int PlantedTicks => (int)(Age - Projectile.ai[2]);
@@ -1176,9 +1232,38 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             plantCenter = plant;
             plantDegrees = toDegrees;
             floorY = plantFloorY;
+            recalled = false;
+            recallStart = Vector2.Zero;
+            recallPreviousCenter = start;
+            recallAge = 0;
+            recallTicks = 0;
             Projectile.spriteDirection = facing;
             Projectile.Center = start;
             Projectile.netUpdate = true;
+        }
+
+        /// <summary>Server-only: yank a planted Defiled spear horizontally back toward its owner across up to 100 tiles.</summary>
+        internal void BeginRecall(Vector2 ownerCenter)
+        {
+            if (recalled)
+            {
+                return;
+            }
+
+            recalled = true;
+            recallStart = Projectile.Center;
+            recallPreviousCenter = Projectile.Center;
+            recallAge = 0;
+            float distance = Vector2.Distance(recallStart, ownerCenter);
+            recallTicks = Math.Clamp((int)(distance / 26f), 14, 62);
+            Projectile.hostile = true;
+            Projectile.netUpdate = true;
+
+            if (!Main.dedServ)
+            {
+                DemonBase.SpawnDirtBurst(new Vector2(GetTip().X, floorY), 0.7f);
+                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.85f, Pitch = -0.35f }, Projectile.Center);
+            }
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -1190,6 +1275,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             writer.Write(plantDegrees);
             writer.Write(floorY);
             writer.Write((sbyte)Projectile.spriteDirection);
+            writer.Write(recalled);
+            writer.WriteVector2(recallStart);
+            writer.Write(recallAge);
+            writer.Write(recallTicks);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -1201,6 +1290,18 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             plantDegrees = reader.ReadSingle();
             floorY = reader.ReadSingle();
             Projectile.spriteDirection = reader.ReadSByte();
+            recalled = reader.ReadBoolean();
+            recallStart = reader.ReadVector2();
+            recallAge = reader.ReadInt32();
+            recallTicks = reader.ReadInt32();
+            if (recalled)
+            {
+                Projectile.hostile = true;
+                if (recallPreviousCenter == Vector2.Zero)
+                {
+                    recallPreviousCenter = Projectile.Center;
+                }
+            }
         }
 
         public override void AI()
@@ -1224,12 +1325,57 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
                 Projectile.timeLeft = Math.Min(Projectile.timeLeft, DissolveTicks);
             }
 
+            if (recalled && ownerValid)
+            {
+                NPC owner = Main.npc[ownerIndex];
+                recallAge++;
+                float recallProgress = MathHelper.Clamp(recallAge / (float)Math.Max(1, recallTicks), 0f, 1f);
+                // Responsive pull-out curve: rips out immediately on tick 1 and accelerates into the demon's grip.
+                float eased = MathHelper.Lerp(recallProgress, recallProgress * recallProgress, 0.4f);
+                Vector2 targetHand = owner.Center;
+                recallPreviousCenter = Projectile.Center;
+                Vector2 nextCenter = Vector2.Lerp(recallStart, targetHand, eased);
+                Vector2 travelStep = nextCenter - recallPreviousCenter;
+                Projectile.Center = nextCenter;
+                Projectile.velocity = Vector2.Zero;
+
+                Vector2 aimVector = travelStep;
+                if (aimVector.LengthSquared() <= 0.25f)
+                {
+                    aimVector = targetHand - recallStart;
+                }
+
+                if (aimVector.LengthSquared() > 0.25f)
+                {
+                    int travelFacing = aimVector.X >= 0f ? 1 : -1;
+                    Projectile.spriteDirection = travelFacing;
+                    float forwardX = Math.Abs(aimVector.X);
+                    float localAngle = (float)Math.Atan2(-aimVector.Y, Math.Max(1f, forwardX));
+                    Projectile.rotation = localAngle;
+                }
+
+                Projectile.hostile = true;
+                Lighting.AddLight(Projectile.Center, DemonElement.LightColor(Tier));
+                if (!Main.dedServ)
+                {
+                    DemonElement.SpawnTrail(Tier, GetTip(), travelStep, 12f, 5, 1f);
+                }
+
+                return;
+            }
+
             Projectile.localAI[0]++;
             float flightTicks = Projectile.ai[2];
             float progress = MathHelper.Clamp(Age / flightTicks, 0f, 1f);
             Vector2 previousCenter = Projectile.Center;
+            float arcHeight = ArcHeight;
+            if (Tier == DemonTier.Defiled)
+            {
+                arcHeight = SpearArcHeight;
+            }
+
             Vector2 center = Vector2.Lerp(startCenter, plantCenter, progress);
-            center.Y -= 4f * ArcHeight * progress * (1f - progress);
+            center.Y -= 4f * arcHeight * progress * (1f - progress);
             Projectile.Center = center;
             Projectile.velocity = Vector2.Zero;
 
@@ -1316,6 +1462,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
         }
 
         // The axe hurts across its head and the shaft behind it; the spear along its whole forward half.
+        // During high-speed recall pull-out, also sweep recallPreviousCenter -> Projectile.Center so it never tunnels past players.
         public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
         {
             float collisionPoint = 0f;
@@ -1328,6 +1475,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             {
                 from = Projectile.Center - blade * SpearHalfLength;
                 to = Projectile.Center + blade * SpearHalfLength;
+                width = recalled ? 28f : 20f;
+
+                if (recalled && recallPreviousCenter != Vector2.Zero)
+                {
+                    Vector2 sweepStart = recallPreviousCenter - blade * (SpearHalfLength * 0.5f);
+                    Vector2 sweepEnd = Projectile.Center + blade * SpearHalfLength;
+                    if (Collision.CheckAABBvLineCollision(targetHitbox.TopLeft(), targetHitbox.Size(), sweepStart, sweepEnd, width, ref collisionPoint))
+                    {
+                        return true;
+                    }
+                }
             }
             else
             {
@@ -1382,8 +1540,20 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             }
 
             float fade = MathHelper.Clamp(Projectile.timeLeft / (float)DissolveTicks, 0f, 1f);
-            Color lit = Lighting.GetColor(Projectile.Center.ToTileCoordinates());
-            Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, null, lit * fade, rotation, origin, Projectile.scale, effects, 0f);
+            bool liveTint = Projectile.hostile || recalled;
+            Color lit = Lighting.GetColor(Projectile.Center.ToTileCoordinates()) * fade;
+            if (liveTint)
+            {
+                lit = Color.Lerp(lit, Color.White * fade, 0.38f);
+            }
+
+            Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, null, lit, rotation, origin, Projectile.scale, effects, 0f);
+            if (liveTint)
+            {
+                Color liveHighlight = new Color(255, 255, 255, 0) * (0.28f * fade);
+                Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, null, liveHighlight, rotation, origin, Projectile.scale, effects, 0f);
+            }
+
             return false;
         }
 
@@ -1753,6 +1923,450 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
         {
             DemonElement.ApplyHitDebuff(target, DemonTier.Ancient, 0, 0);
+        }
+    }
+
+    // Defiled Demon's SpearCross overhead cleave ground burst: brief 10-tick black-and-gold Blight explosion on impact
+    // that inflicts exactly 20 stacks of Blight buildup (avoided by roll i-frames).
+    public class DemonBlightBurst : ModProjectile
+    {
+        public const int BlightStacks = 20;
+        private const int LifetimeTicks = 10;
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 124;
+            Projectile.height = 76;
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = LifetimeTicks;
+            Projectile.DamageType = DamageClass.Magic;
+        }
+
+        public override void AI()
+        {
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)LifetimeTicks, 0f, 1f);
+            Lighting.AddLight(Projectile.Center, DemonElement.BreathLightColor(DemonTier.Defiled) * (0.4f + fade));
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            if (Projectile.localAI[0] == 0f)
+            {
+                Projectile.localAI[0] = 1f;
+                SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.8f, Pitch = -0.35f }, Projectile.Center);
+
+                // Three-layer Blight eruption: dense black Wraith body, fast pale-gold sparks, billowing dark haze.
+                for (int i = 0; i < 36; i++)
+                {
+                    Vector2 velocity = new Vector2(Main.rand.NextFloat(-6.5f, 6.5f), -Main.rand.NextFloat(1.5f, 7f));
+                    Vector2 spot = Projectile.Bottom + new Vector2(Main.rand.NextFloat(-48f, 48f), -Main.rand.NextFloat(2f, 16f));
+                    Dust flame = Dust.NewDustPerfect(spot, DustID.Wraith, velocity, 45, default, Main.rand.NextFloat(1.1f, 1.6f));
+                    flame.noGravity = true;
+                    flame.noLight = true;
+                }
+
+                for (int i = 0; i < 20; i++)
+                {
+                    Vector2 velocity = new Vector2(Main.rand.NextFloat(-8f, 8f), -Main.rand.NextFloat(3.5f, 9.5f));
+                    Vector2 spot = Projectile.Bottom + new Vector2(Main.rand.NextFloat(-36f, 36f), -Main.rand.NextFloat(2f, 14f));
+                    Dust spark = Dust.NewDustPerfect(spot, DustID.YellowTorch, velocity, 10, Color.White, Main.rand.NextFloat(0.6f, 0.95f));
+                    spark.noGravity = true;
+                }
+
+                for (int i = 0; i < 12; i++)
+                {
+                    Vector2 velocity = new Vector2(Main.rand.NextFloat(-2.6f, 2.6f), -Main.rand.NextFloat(0.4f, 1.8f));
+                    Vector2 spot = Projectile.Bottom + new Vector2(Main.rand.NextFloat(-46f, 46f), -Main.rand.NextFloat(4f, 20f));
+                    Dust haze = Dust.NewDustPerfect(spot, DustID.Smoke, velocity, 150, DemonElement.HazeColor(DemonTier.Defiled), Main.rand.NextFloat(0.55f, 0.8f));
+                    haze.fadeIn = Main.rand.NextFloat(1.35f, 1.65f);
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 spot = Projectile.Bottom + new Vector2(Main.rand.NextFloat(-48f, 48f), -Main.rand.NextFloat(4f, 40f));
+                    Dust linger = Dust.NewDustPerfect(spot, DustID.Wraith, new Vector2(0f, -Main.rand.NextFloat(1.2f, 2.8f)), 60, default, Main.rand.NextFloat(0.95f, 1.35f) * fade);
+                    linger.noGravity = true;
+                    linger.noLight = true;
+                }
+
+                DemonElement.SpawnBreathAccent(DemonTier.Defiled, Projectile.position, Projectile.width, Projectile.height, new Vector2(0f, -1.6f), 1.1f * fade);
+            }
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            BlightBuildup.Apply(target, BlightStacks);
+        }
+    }
+
+    // Lingering 60-tick Blight flame cloud left along the floor during Defiled Demon's Scraping Spear Charge (SpearDrag).
+    // Mirrors BlightBreath's black Wraith + pale-gold YellowTorch dust and inflicts 1 Blight buildup per tick on overlap.
+    public class DemonBlightCloud : ModProjectile
+    {
+        public const int LifetimeTicks = 60;
+        public const int BuildupPerTick = 1;
+        private const int FadeTicks = 14;
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(BlightBreath));
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 44;
+            Projectile.height = 44;
+            Projectile.hostile = false; // pure Blight buildup hazard cloud; the spear itself handles direct hit damage
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = LifetimeTicks;
+        }
+
+        public override void AI()
+        {
+            float age = LifetimeTicks - Projectile.timeLeft;
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)FadeTicks, 0f, 1f);
+            float growth = MathHelper.Clamp(age / 12f, 0.5f, 1f);
+
+            Lighting.AddLight(Projectile.Center, DemonElement.BreathLightColor(DemonTier.Defiled) * fade * 0.75f);
+
+            // Server-authoritative 1 Blight buildup per tick while standing in the cloud (none while dodge-rolling).
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                ulong currentTick = Main.GameUpdateCount;
+                for (int i = 0; i < Main.maxPlayers; i++)
+                {
+                    Player player = Main.player[i];
+                    if (!player.active || player.dead || !Projectile.Hitbox.Intersects(player.Hitbox))
+                    {
+                        continue;
+                    }
+
+                    if (player.GetModPlayer<tsorcRevampPlayer>().isDodging)
+                    {
+                        continue;
+                    }
+
+                    BlightPlayer blightPlayer = player.GetModPlayer<BlightPlayer>();
+                    if (currentTick < blightPlayer.NextBlightBreathBuildupTick)
+                    {
+                        continue;
+                    }
+
+                    blightPlayer.NextBlightBreathBuildupTick = currentTick + 1;
+                    blightPlayer.ApplyBuildupAuthoritative(BuildupPerTick, syncImmediately: false);
+                }
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // Same black Wraith + pale-gold YellowTorch breath dust layers as DemonBreath / BlightBreath.
+            int bodyCount = fade < 1f ? 1 : 2;
+            for (int i = 0; i < bodyCount; i++)
+            {
+                Vector2 spot = Projectile.Center + Main.rand.NextVector2Circular(16f, 14f);
+                float bodyScale = Main.rand.NextFloat(1.05f, 1.55f) * growth * fade;
+                if (i == 1)
+                {
+                    bodyScale *= 0.7f;
+                }
+
+                Dust flame = Dust.NewDustPerfect(spot, DustID.Wraith, new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), -Main.rand.NextFloat(0.8f, 2.2f)), 60, default, bodyScale);
+                flame.noGravity = true;
+                flame.noLight = true;
+            }
+
+            Vector2 fineSpot = Projectile.Center + Main.rand.NextVector2Circular(16f, 12f);
+            Dust fine = Dust.NewDustPerfect(fineSpot, DustID.Wraith, new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), -Main.rand.NextFloat(1.4f, 3.2f)), 110, default, Main.rand.NextFloat(0.55f, 0.9f) * fade);
+            fine.noGravity = true;
+            fine.noLight = true;
+
+            DemonElement.SpawnBreathAccent(DemonTier.Defiled, Projectile.position, Projectile.width, Projectile.height, new Vector2(Main.rand.NextFloat(-0.5f, 0.5f), -Main.rand.NextFloat(1f, 2.6f)), Main.rand.NextFloat(0.95f, 1.35f) * fade);
+
+            if (Main.rand.NextBool(3))
+            {
+                DemonElement.SpawnHaze(DemonTier.Defiled, Projectile.Center + Main.rand.NextVector2Circular(14f, 10f), new Vector2(0f, -0.5f));
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            Texture2D texture = TextureAssets.Projectile[Type].Value;
+            float age = LifetimeTicks - Projectile.timeLeft;
+            float growth = MathHelper.Clamp((age + 1f) / 6f, 0f, 1f);
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)FadeTicks, 0f, 1f);
+            float spinDirection = (Projectile.identity & 1) == 0 ? -1f : 1f;
+            float rotation = Projectile.identity * 2.399963f + age * 0.08f * spinDirection;
+            float drawScale = 0.85f * growth * MathHelper.Lerp(0.9f, 1.15f, age / LifetimeTicks);
+            Color drawColor = Color.White * (0.55f * fade);
+            Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, null, drawColor, rotation, texture.Size() * 0.5f, drawScale, SpriteEffects.None, 0f);
+            return false;
+        }
+    }
+
+    // Defiled Demon's piercing black-flame wave: ai[0] = 0 for SpearBarrage finisher's aimed lance wave;
+    // ai[0] = 1 for VaultPlunge landing's low floor-hugging cursed shockwave (ai[1] = -1/+1 direction).
+    public class DemonSpearWave : ModProjectile
+    {
+        public const float ModeLanceWave = 0f;
+        public const float ModeGroundWave = 1f;
+        private const int LanceLifetimeTicks = 28;
+        private const int GroundLifetimeTicks = 30;
+        private const int FadeTicks = 10;
+        private const float GroundWaveSpeed = 9f;
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 32;
+            Projectile.height = 32;
+            Projectile.hostile = true;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = true;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = LanceLifetimeTicks;
+            Projectile.DamageType = DamageClass.Magic;
+        }
+
+        public override void OnSpawn(IEntitySource source)
+        {
+            if (Projectile.ai[0] == ModeGroundWave)
+            {
+                Projectile.timeLeft = GroundLifetimeTicks;
+                Projectile.tileCollide = false; // hugs terrain via TryFindGroundY, stops cleanly at walls or gaps
+            }
+        }
+
+        public override void AI()
+        {
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)FadeTicks, 0f, 1f);
+
+            if (Projectile.ai[0] == ModeGroundWave)
+            {
+                float direction = Projectile.ai[1] < 0f ? -1f : 1f;
+                float nextX = Projectile.Center.X + direction * GroundWaveSpeed;
+                bool hasFloor = Weapons.PuppetGroundDustWave.TryFindGroundY(nextX, Projectile.Bottom.Y - 12f, out float groundY);
+                bool hitWall = Collision.SolidCollision(new Vector2(nextX - 8f, Projectile.Bottom.Y - 24f), 16, 18);
+
+                if (!hasFloor || hitWall || Math.Abs(groundY - Projectile.Bottom.Y) > 48f)
+                {
+                    Projectile.Kill();
+                    return;
+                }
+
+                Projectile.velocity = Vector2.Zero;
+                Projectile.position.X += direction * GroundWaveSpeed;
+                Projectile.position.Y = groundY - Projectile.height;
+
+                Lighting.AddLight(Projectile.Center, DemonElement.LightColor(DemonTier.Defiled) * fade);
+                if (!Main.dedServ)
+                {
+                    Vector2 step = new Vector2(direction * GroundWaveSpeed, 0f);
+                    DemonElement.SpawnTrail(DemonTier.Defiled, Projectile.Bottom - new Vector2(0f, 12f), step, 10f, 4, fade);
+                }
+
+                return;
+            }
+
+            Lighting.AddLight(Projectile.Center, DemonElement.LightColor(DemonTier.Defiled) * fade);
+            if (!Main.dedServ)
+            {
+                DemonElement.SpawnTrail(DemonTier.Defiled, Projectile.Center, Projectile.velocity, 10f, 4, fade);
+            }
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            DemonElement.ApplyHitDebuff(target, DemonTier.Defiled, 0, 15);
+        }
+
+        public override void OnKill(int timeLeft)
+        {
+            DemonElement.SpawnBurst(DemonTier.Defiled, Projectile.Center, 24, 4.5f);
+            if (!Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item34 with { Volume = 0.45f, Pitch = -0.3f, MaxInstances = 4 }, Projectile.Center);
+            }
+        }
+    }
+
+    // Phase-2 SpearConsecrate staggered black-flame floor eruption. ai[0] = tell duration in ticks (46..102).
+    // Boils thick black smoke and curse-pink flames on the floor, erupts into a dense 64x260px column for 22 ticks (Curse +20), then fades.
+    public class DemonFlamePillar : ModProjectile
+    {
+        private const int PillarWidth = 64;
+        private const int TellHeight = 24;
+        private const int EruptHeight = 260;
+        private const int EruptTicks = 22;
+        private const int FadeTicks = 14;
+        private const int CurseAmount = 20;
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetDefaults()
+        {
+            Projectile.width = PillarWidth;
+            Projectile.height = TellHeight;
+            Projectile.hostile = false;
+            Projectile.friendly = false;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = 240;
+            Projectile.DamageType = DamageClass.Magic;
+        }
+
+        public override void AI()
+        {
+            Projectile.localAI[0]++;
+            int age = (int)Projectile.localAI[0];
+            int eruptStart = Math.Max(20, (int)Projectile.ai[0]);
+            int eruptEnd = eruptStart + EruptTicks;
+            int totalLifetime = eruptEnd + FadeTicks;
+
+            if (age > totalLifetime)
+            {
+                Projectile.Kill();
+                return;
+            }
+
+            Projectile.timeLeft = Math.Max(2, totalLifetime - age + 2);
+
+            if (age == eruptStart + 1)
+            {
+                Vector2 floorAnchor = Projectile.Bottom;
+                Projectile.height = EruptHeight;
+                Projectile.Bottom = floorAnchor;
+
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.72f, Pitch = -0.35f, MaxInstances = 6 }, floorAnchor);
+                    UsefulFunctions.ScreenShake(floorAnchor, 3.8f, 12, 5f, 900f);
+                    DemonElement.SpawnBurst(DemonTier.Defiled, floorAnchor - new Vector2(0f, 22f), 42, 6.5f);
+                }
+            }
+
+            bool erupting = age > eruptStart && age <= eruptEnd;
+            Projectile.hostile = erupting;
+
+            if (age == eruptStart - 10 && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.4f, Pitch = 0.4f, MaxInstances = 4 }, Projectile.Bottom);
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            Vector2 floorCenter = Projectile.Bottom;
+            float halfWidth = PillarWidth * 0.5f - 2f;
+
+            if (age <= eruptStart)
+            {
+                // Thick 3-layer boiling ground fissure (black Wraith core + cursed pink accents + billowing haze + rising sparks).
+                float progress = MathHelper.Clamp(age / (float)eruptStart, 0f, 1f);
+                int bodyCount = 4 + (int)(progress * 4.5f);
+                for (int i = 0; i < bodyCount; i++)
+                {
+                    Vector2 spot = floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(1f, 12f));
+                    Vector2 velocity = new Vector2(Main.rand.NextFloat(-0.7f, 0.7f), -MathHelper.Lerp(1.6f, 5.8f, progress));
+                    Dust boil = Dust.NewDustPerfect(spot, DustID.Wraith, velocity, 45, default, MathHelper.Lerp(1.0f, 1.65f, progress));
+                    boil.noGravity = true;
+                    boil.noLight = true;
+                }
+
+                int accentCount = 3 + (int)(progress * 2.5f);
+                for (int i = 0; i < accentCount; i++)
+                {
+                    DemonElement.SpawnAccent(
+                        DemonTier.Defiled,
+                        floorCenter - new Vector2(halfWidth, 10f),
+                        PillarWidth - 4,
+                        10,
+                        new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), -MathHelper.Lerp(2f, 5.2f, progress)),
+                        MathHelper.Lerp(0.95f, 1.45f, progress));
+                }
+
+                DemonElement.SpawnHaze(DemonTier.Defiled, floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(2f, 12f)), new Vector2(0f, -1.2f));
+                if (progress > 0.5f)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        DemonElement.SpawnSpark(DemonTier.Defiled, floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -4f), new Vector2(Main.rand.NextFloat(-0.8f, 0.8f), -Main.rand.NextFloat(4.5f, 8.5f)), 1.05f);
+                    }
+                }
+
+                Lighting.AddLight(floorCenter - new Vector2(0f, 20f), DemonElement.LightColor(DemonTier.Defiled) * (0.35f + 0.75f * progress));
+                return;
+            }
+
+            if (erupting)
+            {
+                // Thick roaring 3-layer column of cursed black flame + vibrant pink accents + bright rising sparks + smoke haze.
+                for (int i = 0; i < 12; i++)
+                {
+                    Vector2 spot = floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(4f, EruptHeight * 0.92f));
+                    Dust flame = Dust.NewDustPerfect(spot, DustID.Wraith, new Vector2(Main.rand.NextFloat(-0.9f, 0.9f), -Main.rand.NextFloat(6.5f, 11.5f)), 35, default, Main.rand.NextFloat(1.2f, 1.75f));
+                    flame.noGravity = true;
+                    flame.noLight = true;
+                }
+
+                for (int i = 0; i < 6; i++)
+                {
+                    DemonElement.SpawnAccent(DemonTier.Defiled, Projectile.position, Projectile.width, Projectile.height, new Vector2(Main.rand.NextFloat(-0.9f, 0.9f), -Main.rand.NextFloat(5f, 8.5f)), Main.rand.NextFloat(1.1f, 1.55f));
+                }
+
+                for (int i = 0; i < 5; i++)
+                {
+                    Vector2 sparkSpot = floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth + 4f, halfWidth - 4f), -Main.rand.NextFloat(4f, EruptHeight * 0.85f));
+                    DemonElement.SpawnSpark(DemonTier.Defiled, sparkSpot, new Vector2(Main.rand.NextFloat(-1.4f, 1.4f), -Main.rand.NextFloat(8f, 12.5f)), Main.rand.NextFloat(0.95f, 1.25f));
+                }
+
+                for (int i = 0; i < 3; i++)
+                {
+                    DemonElement.SpawnHaze(DemonTier.Defiled, floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(10f, EruptHeight * 0.75f)), new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), -2.4f));
+                }
+
+                Lighting.AddLight(Projectile.Center, DemonElement.LightColor(DemonTier.Defiled) * 1.15f);
+                return;
+            }
+
+            // Harmless fade-out smoke after the pillar dies down.
+            float fade = MathHelper.Clamp((totalLifetime - age) / (float)FadeTicks, 0f, 1f);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 spot = floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(8f, EruptHeight * 0.8f));
+                Dust ember = Dust.NewDustPerfect(spot, DustID.Wraith, new Vector2(0f, -Main.rand.NextFloat(1.2f, 3f)), 75, default, Main.rand.NextFloat(0.95f, 1.4f) * fade);
+                ember.noGravity = true;
+                ember.noLight = true;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                DemonElement.SpawnHaze(DemonTier.Defiled, floorCenter + new Vector2(Main.rand.NextFloat(-halfWidth, halfWidth), -Main.rand.NextFloat(16f, EruptHeight * 0.65f)), new Vector2(0f, -1.5f));
+            }
+        }
+
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            DemonElement.ApplyHitDebuff(target, DemonTier.Defiled, 0, CurseAmount);
         }
     }
 }

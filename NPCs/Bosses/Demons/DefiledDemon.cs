@@ -42,6 +42,24 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected override DemonTier Tier => DemonTier.Defiled;
 
+        protected override float WalkSpeed
+        {
+            get
+            {
+                if (InDefiledPhaseThree)
+                {
+                    return 3.4f;
+                }
+
+                if (phaseTwo)
+                {
+                    return 1.9f;
+                }
+
+                return 1.3f;
+            }
+        }
+
         public override void SetDefaults()
         {
             NPC.width = 50;
@@ -74,6 +92,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
         {
             cards.Add(DemonAttack.FireFountain);
+            cards.Add(DemonAttack.SpearImpale);
             if (isPhaseTwo)
             {
                 cards.Add(DemonAttack.SpearImpale);

@@ -8841,5 +8841,281 @@
         "CustomSouls": null
       }
     ]
+  },
+  {
+    "EventID": "c4db30b6-302b-4ba0-a434-f33120443419",
+    "CenterX": 6887.0,
+    "CenterY": 2116.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/ElementalNecromancer",
+        "SpawnX": 6836.0,
+        "SpawnY": 2125.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "9ce2b119-e997-4acb-8602-edcc775810e7",
+    "CenterX": 7269.0,
+    "CenterY": 1934.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 228,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/OolacileAcolyte",
+        "SpawnX": 7339.0,
+        "SpawnY": 1950.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "e5fdd359-c481-4729-b289-4196814f85ee",
+    "CenterX": 7111.0,
+    "CenterY": 1936.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 228,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/OolacileAcolyte",
+        "SpawnX": 7173.0,
+        "SpawnY": 1949.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "54a30699-b0af-4cea-9d44-e995b72860ca",
+    "CenterX": 7012.0,
+    "CenterY": 1932.0,
+    "Radius": 57600.0,
+    "Square": false,
+    "TriggerDust": 228,
+    "VisibleRing": false,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/OolacileAcolyte",
+        "SpawnX": 7016.0,
+        "SpawnY": 1918.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "ca1c5997-e4d5-4fc3-9057-42df5841c3b2",
+    "CenterX": 3070.0,
+    "CenterY": 1395.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/DarkBloodKnight",
+        "SpawnX": 3087.0,
+        "SpawnY": 1405.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "c09ad6d9-bdd4-4a83-b494-0f673941141d",
+    "CenterX": 2991.0,
+    "CenterY": 1458.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/DarkBloodKnight",
+        "SpawnX": 3050.0,
+        "SpawnY": 1463.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "1aa4c403-cbda-4ad4-96ec-87af8f62dcde",
+    "CenterX": 3209.0,
+    "CenterY": 1453.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/DarkBloodKnight",
+        "SpawnX": 3223.0,
+        "SpawnY": 1462.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "b14280ac-3b54-4187-aac9-706ff6f3aeef",
+    "CenterX": 3026.0,
+    "CenterY": 1599.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/Necromancer",
+        "SpawnX": 3062.0,
+        "SpawnY": 1608.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "d5f3839d-805f-483c-ab2f-3188940cff34",
+    "CenterX": 2940.0,
+    "CenterY": 1229.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/Necromancer",
+        "SpawnX": 2975.0,
+        "SpawnY": 1233.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "4c65cf37-e2ce-4da5-a3c7-c972c175d2a0",
+    "CenterX": 2980.0,
+    "CenterY": 1293.0,
+    "Radius": 57600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/BoneChaplain",
+        "SpawnX": 2927.0,
+        "SpawnY": 1302.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
   }
 ]

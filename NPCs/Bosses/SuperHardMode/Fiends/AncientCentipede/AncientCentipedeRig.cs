@@ -118,7 +118,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 float[] first = clip.Poses[before][index];
                 float[] second = clip.Poses[after][index];
                 Positions[index] = Vector2.Lerp(new Vector2(first[0], first[1]), new Vector2(second[0], second[1]), blend);
-                Angles[index] = MathHelper.Lerp(first[2], second[2], blend);
+                float angleDelta = MathHelper.ToDegrees(MathHelper.WrapAngle(MathHelper.ToRadians(second[2] - first[2])));
+                Angles[index] = first[2] + angleDelta * blend;
                 Projections[index] = (int)first[3];
             }
             if (clipName == "turn_right")
@@ -185,7 +186,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             return Positions[index] + rotated;
         }
 
-        internal void PoseAttack(AncientCentipede.Move move, int clock, int tellOverride = -1, int returnTicks = 32)
+        internal void PoseAttack(AncientCentipede.Move move, int clock, int tellOverride = -1, int returnTicks = 32, Vector2 localSlamTarget = default)
         {
             int tell = AncientCentipede.TellTicks(move);
             if (tellOverride >= 0)
@@ -197,6 +198,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             float release = MathHelper.Clamp((clock - tell) / (float)Math.Max(1, strike), 0f, 1f);
             float returnAmount = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((clock - tell - strike) / (float)Math.Max(1, returnTicks), 0f, 1f));
             float weight = 1f - returnAmount;
+            if (move == AncientCentipede.Move.RearSlam)
+            {
+                PoseRearSlam(clock, tell, strike, returnTicks, localSlamTarget);
+                return;
+            }
+            if (move == AncientCentipede.Move.TailWhip)
+            {
+                PoseTailWhip(clock, tell, strike, returnTicks);
+                return;
+            }
             if (move == AncientCentipede.Move.Bite || move == AncientCentipede.Move.Lunge || move == AncientCentipede.Move.Charge)
             {
                 Vector2 extension = new Vector2(36f * preload - 116f * MathF.Sin(release * MathHelper.PiOver2), 100f * preload + 60f * MathF.Sin(release * MathHelper.PiOver2)) * weight;
@@ -271,6 +282,416 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
         }
 
+        void PoseRearSlam(int clock, int tell, int strike, int returnTicks, Vector2 localSlamTarget)
+        {
+            // Pivot the front half (links 0..10) up around the planted middle-leg fulcrum (Positions[10]).
+            // Middle and rear legs stay planted; front legs near the head lift high in the air, then slam onto localSlamTarget.
+            Vector2 fulcrum = Positions[10];
+            Vector2[] baseFront = new Vector2[10];
+            for (int index = 0; index < 10; index++)
+            {
+                baseFront[index] = Positions[index + 1];
+            }
+
+            // Build the high-reared target chain by rotating the front spine ~76 degrees upward around the middle legs.
+            Vector2[] reared = new Vector2[10];
+            reared[9] = fulcrum;
+            for (int index = 8; index >= 0; index--)
+            {
+                float segmentProgress = (9 - index) / 9f;
+                float liftRadians = MathHelper.ToRadians(76f * MathHelper.SmoothStep(0.35f, 1f, segmentProgress));
+                Vector2 rel = baseFront[index] - fulcrum;
+                Vector2 rotated = rel.RotatedBy(liftRadians);
+                // Curl the head/upper neck slightly forward at the apex so it looms down over the player.
+                rotated.X -= 48f * segmentProgress * segmentProgress;
+                rotated.Y -= 26f * segmentProgress;
+                reared[index] = fulcrum + rotated;
+            }
+            SolveRigidFrontChain(reared, fulcrum);
+
+            // Build the slammed-down chain reaching toward localSlamTarget while keeping head/claws right on the floor.
+            Vector2 slamHeadGoal = new Vector2(baseFront[0].X - 45f, -92f);
+            if (localSlamTarget != Vector2.Zero)
+            {
+                float minReachX = fulcrum.X - 385f;
+                float maxReachX = fulcrum.X - 160f;
+                float clampedX = MathHelper.Clamp(localSlamTarget.X, minReachX, maxReachX);
+                float clampedY = MathHelper.Clamp(localSlamTarget.Y - 92f, -155f, -84f);
+                slamHeadGoal = new Vector2(clampedX, clampedY);
+            }
+            Vector2[] slammed = new Vector2[10];
+            Array.Copy(baseFront, slammed, 10);
+            for (int iteration = 0; iteration < 12; iteration++)
+            {
+                slammed[0] = slamHeadGoal;
+                for (int index = 1; index < 10; index++)
+                {
+                    slammed[index] = slammed[index - 1] + (slammed[index] - slammed[index - 1]).SafeNormalize(Vector2.UnitX) * 42f;
+                }
+                slammed[9] = fulcrum;
+                for (int index = 8; index >= 0; index--)
+                {
+                    slammed[index] = slammed[index + 1] + (slammed[index] - slammed[index + 1]).SafeNormalize(-Vector2.UnitX) * 42f;
+                }
+            }
+
+            Vector2[] active = new Vector2[10];
+            float frontLiftBlend = 0f;
+            float headPitch = 0f;
+            float slamImpactHold = 12f;
+
+            if (clock < tell)
+            {
+                float raw = MathHelper.Clamp(clock / (float)Math.Max(1, tell), 0f, 1f);
+                // Fast snap upward into a looming apex hang so the player clearly reads the raised front body.
+                float raise = 1f - MathF.Pow(1f - raw, 2.4f);
+                frontLiftBlend = raise;
+                headPitch = -24f * raise;
+                for (int index = 0; index < 10; index++)
+                {
+                    active[index] = Vector2.Lerp(baseFront[index], reared[index], raise);
+                }
+            }
+            else if (clock <= tell + strike)
+            {
+                float raw = MathHelper.Clamp((clock - tell) / (float)Math.Max(1, strike), 0f, 1f);
+                // Cubic ease-in accelerates sharply into the floor smash.
+                float drop = raw * raw * raw;
+                frontLiftBlend = 1f - drop;
+                headPitch = MathHelper.Lerp(-24f, 14f, drop);
+                for (int index = 0; index < 10; index++)
+                {
+                    active[index] = Vector2.Lerp(reared[index], slammed[index], drop);
+                }
+            }
+            else
+            {
+                float after = clock - tell - strike;
+                float recover = 0f;
+                if (after > slamImpactHold)
+                {
+                    recover = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((after - slamImpactHold) / Math.Max(1f, returnTicks - slamImpactHold), 0f, 1f));
+                }
+                frontLiftBlend = 0f;
+                headPitch = MathHelper.Lerp(14f, 0f, recover);
+                for (int index = 0; index < 10; index++)
+                {
+                    active[index] = Vector2.Lerp(slammed[index], baseFront[index], recover);
+                }
+            }
+
+            SolveRigidFrontChain(active, fulcrum);
+            for (int index = 0; index < 10; index++)
+            {
+                Positions[index + 1] = active[index];
+                if (index < 9)
+                {
+                    Vector2 tangent = active[index + 1] - active[index];
+                    Angles[index + 1] = MathHelper.ToDegrees(MathF.Atan2(tangent.Y, Math.Abs(tangent.X)));
+                    Projections[index + 1] = 1;
+                }
+            }
+            Positions[0] = active[0];
+            Angles[0] = Angles[1] + headPitch;
+
+            // Front legs (Limbs[0], Limbs[1]) lift high with the raised chest, splaying outward, then crash onto the slam zone.
+            for (int limbIndex = 0; limbIndex < Data.Limbs.Length; limbIndex++)
+            {
+                Limb limb = Data.Limbs[limbIndex];
+                if (limbIndex <= 1)
+                {
+                    Vector2 hip = Point(limb.Parent, new Vector2(limb.Attach[0], limb.Attach[1]));
+                    Vector2 groundFoot = Positions[limb.Upper + 2];
+                    float spreadX = limbIndex == 0 ? -96f : -124f;
+                    float spreadY = limbIndex == 0 ? 78f : 56f;
+                    Vector2 airFoot = hip + new Vector2(spreadX, spreadY);
+                    float slamFootY = groundFoot.Y;
+                    if (localSlamTarget != Vector2.Zero)
+                    {
+                        slamFootY = Math.Min(groundFoot.Y, localSlamTarget.Y - 32f);
+                    }
+                    Vector2 slamFoot = new Vector2(active[0].X + (limbIndex == 0 ? 52f : -8f), slamFootY);
+                    Vector2 targetFoot = Vector2.Lerp(groundFoot, airFoot, frontLiftBlend);
+                    if (clock >= tell)
+                    {
+                        float afterDrop = MathHelper.Clamp((clock - tell) / (float)Math.Max(1, strike), 0f, 1f);
+                        float slamBlend = afterDrop * afterDrop;
+                        if (clock > tell + strike + slamImpactHold)
+                        {
+                            float recover = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((clock - tell - strike - slamImpactHold) / Math.Max(1f, returnTicks - slamImpactHold), 0f, 1f));
+                            targetFoot = Vector2.Lerp(slamFoot, groundFoot, recover);
+                        }
+                        else
+                        {
+                            targetFoot = Vector2.Lerp(airFoot, slamFoot, slamBlend);
+                        }
+                    }
+                    SetLimb(limb, targetFoot);
+                }
+                else
+                {
+                    // Middle and rear legs remain planted firmly on the ground as the pivot support.
+                    SetLimb(limb, Positions[limb.Upper + 2]);
+                }
+            }
+        }
+
+        static void SolveRigidFrontChain(Vector2[] chain, Vector2 fulcrum)
+        {
+            chain[9] = fulcrum;
+            for (int index = 8; index >= 0; index--)
+            {
+                chain[index] = chain[index + 1] + (chain[index] - chain[index + 1]).SafeNormalize(-Vector2.UnitX) * 42f;
+            }
+        }
+
+        void PoseTailWhip(int clock, int tell, int strike, int returnTicks)
+        {
+            // Pivot the rear half (links 12..19 + tail 21..24) around Body12 (Positions[13]), behind the middle legs.
+            // Windup coils the tail low and tight; strike whips it violently backward and upward.
+            Vector2 fulcrum = Positions[13];
+            Vector2[] baseRear = new Vector2[8];
+            for (int index = 0; index < 8; index++)
+            {
+                baseRear[index] = Positions[13 + index];
+            }
+
+            Vector2[] coiled = new Vector2[8];
+            coiled[0] = fulcrum;
+            for (int index = 1; index < 8; index++)
+            {
+                float progress = index / 7f;
+                Vector2 rel = baseRear[index] - fulcrum;
+                Vector2 rotated = rel.RotatedBy(MathHelper.ToRadians(12f * progress));
+                rotated.X *= 0.85f;
+                rotated.Y += 14f * progress;
+                coiled[index] = fulcrum + rotated;
+            }
+            SolveRigidRearChain(coiled, fulcrum);
+
+            Vector2[] lashed = new Vector2[8];
+            lashed[0] = fulcrum;
+            for (int index = 1; index < 8; index++)
+            {
+                float progress = index / 7f;
+                Vector2 rel = baseRear[index] - fulcrum;
+                Vector2 rotated = rel.RotatedBy(MathHelper.ToRadians(-62f * MathHelper.SmoothStep(0.35f, 1f, progress)));
+                rotated.X += 42f * progress;
+                rotated.Y -= 38f * progress;
+                lashed[index] = fulcrum + rotated;
+            }
+            SolveRigidRearChain(lashed, fulcrum);
+
+            Vector2[] active = new Vector2[8];
+            float lashHold = 8f;
+            if (clock < tell)
+            {
+                float raw = MathHelper.Clamp(clock / (float)Math.Max(1, tell), 0f, 1f);
+                float coil = 1f - MathF.Pow(1f - raw, 2.2f);
+                for (int index = 0; index < 8; index++)
+                {
+                    active[index] = Vector2.Lerp(baseRear[index], coiled[index], coil);
+                }
+            }
+            else if (clock <= tell + strike)
+            {
+                float raw = MathHelper.Clamp((clock - tell) / (float)Math.Max(1, strike), 0f, 1f);
+                float snap = MathHelper.SmoothStep(0f, 1f, MathF.Pow(raw, 0.72f));
+                for (int index = 0; index < 8; index++)
+                {
+                    active[index] = Vector2.Lerp(coiled[index], lashed[index], snap);
+                }
+            }
+            else
+            {
+                float after = clock - tell - strike;
+                float recover = 0f;
+                if (after > lashHold)
+                {
+                    recover = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((after - lashHold) / Math.Max(1f, returnTicks - lashHold), 0f, 1f));
+                }
+                for (int index = 0; index < 8; index++)
+                {
+                    active[index] = Vector2.Lerp(lashed[index], baseRear[index], recover);
+                }
+            }
+
+            SolveRigidRearChain(active, fulcrum);
+            Vector2 originalTailAnchor = Positions[20];
+            float originalTailAngle = Angles[20];
+
+            for (int index = 0; index < 8; index++)
+            {
+                Positions[13 + index] = active[index];
+                if (index > 0)
+                {
+                    Vector2 tangent = active[index] - active[index - 1];
+                    Angles[13 + index] = MathHelper.ToDegrees(MathF.Atan2(tangent.Y, Math.Abs(tangent.X)));
+                    Projections[13 + index] = 1;
+                }
+            }
+
+            float extraWhipTilt = 0f;
+            if (clock >= tell && clock <= tell + strike + lashHold)
+            {
+                float lashPower = MathHelper.Clamp((clock - tell) / (float)Math.Max(1, strike), 0f, 1f);
+                extraWhipTilt = -18f * lashPower;
+            }
+            float tailTurn = MathHelper.ToRadians(Angles[20] - originalTailAngle + extraWhipTilt);
+            for (int index = 21; index < 25; index++)
+            {
+                Positions[index] = active[7] + (Positions[index] - originalTailAnchor).RotatedBy(tailTurn);
+                Angles[index] += MathHelper.ToDegrees(tailTurn);
+            }
+
+            // Keep all 6 feet planted while the rear spine and tail coil and lash.
+            foreach (Limb limb in Data.Limbs)
+            {
+                SetLimb(limb, Positions[limb.Upper + 2]);
+            }
+        }
+
+        static void SolveRigidRearChain(Vector2[] chain, Vector2 fulcrum)
+        {
+            chain[0] = fulcrum;
+            for (int index = 1; index < chain.Length; index++)
+            {
+                chain[index] = chain[index - 1] + (chain[index] - chain[index - 1]).SafeNormalize(Vector2.UnitX) * 42f;
+            }
+        }
+
+        internal void PoseStagger(int clock)
+        {
+            // Slump the front half and skull heavily downward with a subtle rattle so poise breaks read instantly.
+            float slumpIn = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(clock / 12f, 0f, 1f));
+            float slumpOut = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((clock - 46f) / 19f, 0f, 1f));
+            float slump = slumpIn * (1f - slumpOut);
+            float rattle = MathF.Sin(clock * 0.65f) * 3f * slump;
+
+            Vector2 fulcrum = Positions[12];
+            Vector2[] front = new Vector2[12];
+            for (int index = 0; index < 12; index++)
+            {
+                float weight = (11 - index) / 11f;
+                Vector2 point = Positions[index + 1];
+                point.Y += 48f * slump * weight + rattle * weight;
+                point.X += 14f * slump * weight;
+                front[index] = point;
+            }
+
+            front[11] = fulcrum;
+            for (int index = 10; index >= 0; index--)
+            {
+                front[index] = front[index + 1] + (front[index] - front[index + 1]).SafeNormalize(-Vector2.UnitX) * 42f;
+            }
+
+            for (int index = 0; index < 12; index++)
+            {
+                Positions[index + 1] = front[index];
+                if (index < 11)
+                {
+                    Vector2 tangent = front[index + 1] - front[index];
+                    Angles[index + 1] = MathHelper.ToDegrees(MathF.Atan2(tangent.Y, Math.Abs(tangent.X)));
+                }
+            }
+            Positions[0] = front[0];
+            Angles[0] = Angles[1] - 22f * slump + rattle * 0.8f;
+
+            foreach (Limb limb in Data.Limbs)
+            {
+                SetLimb(limb, Positions[limb.Upper + 2]);
+            }
+        }
+
+        internal void PoseTurnSmash(float clipTime, Vector2 localTarget)
+        {
+            // During the overhead flip (clipTime 50..112), drive the curled head down to floor level toward the player.
+            if (clipTime < 50f || clipTime > 112f)
+            {
+                return;
+            }
+
+            float blend = 1f;
+            if (clipTime < 82f)
+            {
+                float progress = (clipTime - 50f) / 32f;
+                blend = progress * progress * (3f - 2f * progress);
+            }
+            else if (clipTime > 90f)
+            {
+                float recover = (clipTime - 90f) / 22f;
+                blend = 1f - recover * recover * (3f - 2f * recover);
+            }
+
+            if (blend <= 0.001f)
+            {
+                return;
+            }
+
+            // Record pre-smash positions so attached front limbs follow their parent segments cleanly.
+            Vector2[] originalPositions = new Vector2[12];
+            for (int index = 0; index < 12; index++)
+            {
+                originalPositions[index] = Positions[index];
+            }
+
+            // Compute desired head smash offset: drop down to the real floor level (-22px) and reach subtly toward localTarget.X.
+            Vector2 naturalHead = Positions[0];
+            float desiredShiftX = 0f;
+            float targetFloorY = 0f;
+            if (localTarget != Vector2.Zero)
+            {
+                desiredShiftX = MathHelper.Clamp(localTarget.X - naturalHead.X, -135f, 135f);
+                targetFloorY = localTarget.Y;
+            }
+            float desiredShiftY = Math.Max(0f, (targetFloorY - 22f) - naturalHead.Y);
+            Vector2 headOffset = new Vector2(desiredShiftX, desiredShiftY) * blend;
+
+            Vector2 fulcrum = Positions[11];
+            Vector2[] front = new Vector2[11];
+            for (int index = 0; index < 11; index++)
+            {
+                float weight = (10 - index) / 10f;
+                float curve = weight * weight;
+                front[index] = Positions[index + 1] + headOffset * curve;
+            }
+
+            // Enforce exact 42px rigid segment spacing backward from the fulcrum so segments never tear or stretch.
+            front[10] = fulcrum;
+            for (int index = 9; index >= 0; index--)
+            {
+                Vector2 direction = (front[index] - front[index + 1]).SafeNormalize(Vector2.UnitY);
+                front[index] = front[index + 1] + direction * 42f;
+            }
+
+            for (int index = 0; index < 10; index++)
+            {
+                Vector2 oldTangent = originalPositions[index + 2] - originalPositions[index + 1];
+                Vector2 newTangent = front[index + 1] - front[index];
+                float angleDelta = MathHelper.WrapAngle(MathF.Atan2(newTangent.Y, newTangent.X) - MathF.Atan2(oldTangent.Y, oldTangent.X));
+                Positions[index + 1] = front[index];
+                Angles[index + 1] += MathHelper.ToDegrees(angleDelta) * Projections[index + 1];
+            }
+
+            Vector2 oldHeadTangent = originalPositions[2] - originalPositions[1];
+            Vector2 newHeadTangent = front[1] - front[0];
+            float headDelta = MathHelper.WrapAngle(MathF.Atan2(newHeadTangent.Y, newHeadTangent.X) - MathF.Atan2(oldHeadTangent.Y, oldHeadTangent.X));
+            Positions[0] = front[0];
+            Angles[0] += (MathHelper.ToDegrees(headDelta) + 18f * blend) * Projections[0];
+
+            // Carry any front legs mounted on the bent spine segments along with their parent sockets.
+            foreach (Limb limb in Data.Limbs)
+            {
+                if (limb.Parent >= 1 && limb.Parent <= 10)
+                {
+                    Vector2 socketDelta = Positions[limb.Parent] - originalPositions[limb.Parent];
+                    Positions[limb.Upper] += socketDelta;
+                    Positions[limb.Upper + 1] += socketDelta;
+                    Positions[limb.Upper + 2] += socketDelta;
+                }
+            }
+        }
+
         internal void SetLimb(Limb limb, Vector2 target)
         {
             int index = limb.Upper;
@@ -301,12 +722,23 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             Angles[index + 1] = MathHelper.ToDegrees(MathF.Atan2(second.Y, second.X * projection) - lower.ToRotation());
         }
 
-        internal void Draw(SpriteBatch batch, Vector2 root, int facing, Color color, float red, float alpha, float groundClip = float.MaxValue)
+        internal void Draw(SpriteBatch batch, Vector2 root, int facing, Color color, float red, float alpha, float groundClip = float.MaxValue, float[] partFlashes = null, float[] partGlows = null)
+        {
+            DrawPose(batch, root, facing, Positions, Angles, Projections, color, red, alpha, groundClip, partFlashes, partGlows, additiveGhost: false);
+        }
+
+        internal void DrawAfterimage(SpriteBatch batch, Vector2 root, int facing, Vector2[] ghostPositions, float[] ghostAngles, int[] ghostProjections, Color tint)
+        {
+            DrawPose(batch, root, facing, ghostPositions, ghostAngles, ghostProjections, tint, 0f, 1f, float.MaxValue, null, null, additiveGhost: true);
+        }
+
+        void DrawPose(SpriteBatch batch, Vector2 root, int facing, Vector2[] posePositions, float[] poseAngles, int[] poseProjections,
+            Color color, float red, float alpha, float groundClip, float[] partFlashes, float[] partGlows, bool additiveGhost)
         {
             foreach (int index in drawOrder)
             {
                 Part part = Data.Parts[index];
-                int angle = ((int)MathF.Round(Angles[index]) % 360 + 360) % 360;
+                int angle = ((int)MathF.Round(poseAngles[index]) % 360 + 360) % 360;
                 string key = part.Image + ":" + angle;
                 if (!rasters.TryGetValue(key, out Raster raster))
                 {
@@ -321,12 +753,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     rasters.Add(key, raster);
                     rasterOrder.Enqueue(key);
                 }
-                int mirror = Projections[index];
+                int mirror = poseProjections[index];
                 if (facing > 0)
                 {
                     mirror *= -1;
                 }
-                Vector2 local = Positions[index];
+                Vector2 local = posePositions[index];
                 if (facing > 0)
                 {
                     local.X *= -1f;
@@ -351,15 +783,29 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     continue;
                 }
                 Rectangle source = new(0, 0, raster.Texture.Width, rows);
+                if (additiveGhost)
+                {
+                    batch.Draw(raster.Texture, world - Main.screenPosition, source, color, 0f, Vector2.Zero, 2f, effects, 0f);
+                    continue;
+                }
                 float partGlow = red * 0.12f;
                 if (index == 0)
                 {
                     partGlow = red;
                 }
-                Color tint = Color.Lerp(color, new Color(255, 55, 50), partGlow * 0.65f) * alpha;
-                if (partGlow > 0f)
+                if (partGlows != null && index < partGlows.Length && partGlows[index] > partGlow)
                 {
-                    Color aura = new Color(160, 12, 20, 0) * (partGlow * alpha * 0.42f);
+                    partGlow = partGlows[index];
+                }
+                Color tint = Color.Lerp(color, new Color(255, 55, 50), partGlow * 0.72f);
+                if (partFlashes != null && index < partFlashes.Length && partFlashes[index] > 0.01f)
+                {
+                    tint = Color.Lerp(tint, new Color(255, 245, 225), partFlashes[index] * 0.78f);
+                }
+                tint *= alpha;
+                if (partGlow > 0.01f)
+                {
+                    Color aura = new Color(185, 22, 24, 0) * (partGlow * alpha * 0.48f);
                     foreach (Vector2 border in new[] { new Vector2(-4, 0), new Vector2(4, 0), new Vector2(0, -4), new Vector2(0, 4) })
                     {
                         batch.Draw(raster.Texture, world + border - Main.screenPosition, source, aura, 0f, Vector2.Zero, 2f, effects, 0f);

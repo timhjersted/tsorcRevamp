@@ -3,5 +3,5 @@ author = Vibrent, Zeodexic, MarfMaster, Xelvaa, Urgiv
 version = 0.20.1
 homepage = https://discord.gg/kSptDbe
 sortBefore = TerrariaAmbience
-buildIgnore = Content\Projectiles\Enemy\UnusedAssets\*, Textures\Noise\Unused\*, Textures\Particles\Unused\*, Scripts\GenerateDevData\*, DevData\*, tsorcDocs\*, scratch\*, ArmorHelperLocal\*, CLAUDE.md, AGENTS.md, Localization\TranslationUpdates.md
+buildIgnore = .agents\*, Content\Projectiles\Enemy\UnusedAssets\*, Textures\Noise\Unused\*, Textures\Particles\Unused\*, Scripts\GenerateDevData\*, DevData\*, tsorcDocs\*, scratch\*, ArmorHelperLocal\*, CLAUDE.md, AGENTS.md, Localization\TranslationUpdates.md
 

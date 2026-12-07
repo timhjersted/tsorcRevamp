@@ -1074,10 +1074,19 @@ namespace tsorcRevamp
                     _debugAttackColor[npc.whoAmI] = history;
                 }
 
-                // Puppets can opt into extra clearance so a tall sprite (e.g. a mounted rider) doesn't
-                // sit on top of its own readout. The Destroyer's head moves rapidly across the arena,
-                // so anchor its attack readout directly above the local player instead.
-                float labelRise = inv != null ? inv.DebugLabelRise : 0f;
+                // Tall enemies can opt into extra clearance so their sprite doesn't sit on top of the
+                // readout. The Destroyer's head moves rapidly across the arena, so anchor its readout
+                // directly above the local player instead.
+                float labelRise = 0f;
+                if (inv != null)
+                {
+                    labelRise = inv.DebugLabelRise;
+                }
+                else if (npc.ModNPC is NPCs.IDebugAttackLabel riseProvider)
+                {
+                    labelRise = riseProvider.DebugLabelRise;
+                }
+
                 Vector2 labelAnchor = npc.Top;
                 if (npc.type == NPCID.TheDestroyer)
                 {
@@ -1085,6 +1094,16 @@ namespace tsorcRevamp
                 }
 
                 Vector2 headPos = new Vector2(labelAnchor.X, labelAnchor.Y) - Main.screenPosition - new Vector2(0f, 36f + labelRise);
+
+                // Keep tall or hovering bosses' labels inside the top of the viewport while their body is on-screen.
+                float zoomY = Math.Max(0.5f, Main.GameViewMatrix.Zoom.Y);
+                float halfScreenY = Main.screenHeight * 0.5f;
+                float minVisibleY = halfScreenY - (halfScreenY / zoomY) + 46f;
+                float npcBottomScreenY = npc.Bottom.Y - Main.screenPosition.Y;
+                if (headPos.Y < minVisibleY && npcBottomScreenY > minVisibleY)
+                {
+                    headPos.Y = minVisibleY;
+                }
                 if (!string.IsNullOrEmpty(history.older))
                 {
                     Vector2 size = headFont.MeasureString(history.older) * 0.65f;

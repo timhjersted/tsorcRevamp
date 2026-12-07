@@ -24,12 +24,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Seath
         // Flip to true to overlay a faint IceGigasFrostBreath mist pass underneath the snow dust for comparison.
         public const bool EnableFaintMistLayer = false;
 
-        public const int EmitDurationTicks = 90;
-        public const int PuffLifetimeTicks = 85;
+        public const int EmitDurationTicks = 130;
+        public const int PuffLifetimeTicks = 90;
+        private const int PuffAccelTicks = 65;
         private const int FadeOutTicks = 15;
-        private const int MaxPuffs = 96;
-        private const float PuffLaunchSpeed = 24f;
-        private const float PuffDrag = 0.992f;
+        private const int MaxPuffs = 100;
+        private const float PuffStartSpeed = 7.0f;
+        private const float PuffAccelPerTick = 0.085f;
+        private const float PuffTailDrag = 0.985f;
         private const float PuffHitRadius = 24f;
 
         private struct BreathPuff
@@ -104,7 +106,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Seath
                     puffs[nextPuffSlot] = new BreathPuff
                     {
                         Position = mouthPosition,
-                        Velocity = forward * (PuffLaunchSpeed + headForwardSpeed) + sideways * lateralJitter,
+                        Velocity = forward * (PuffStartSpeed + headForwardSpeed) + sideways * lateralJitter,
                         Age = 0,
                         Active = true
                     };
@@ -128,7 +130,19 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Seath
                 }
 
                 puffs[i].Position += puffs[i].Velocity;
-                puffs[i].Velocity *= PuffDrag;
+
+                // Accelerate gently from 7 px/t -> ~12.5 px/t over 65t then ease under drag over the final 25t so the
+                // breath extends steadily over 90 ticks to a ~900px max reach (25% shorter and 50% slower to reach max).
+                if (puffs[i].Age < PuffAccelTicks)
+                {
+                    Vector2 puffDir = puffs[i].Velocity.SafeNormalize(Vector2.UnitX);
+                    puffs[i].Velocity += puffDir * PuffAccelPerTick;
+                }
+                else
+                {
+                    puffs[i].Velocity *= PuffTailDrag;
+                }
+
                 puffs[i].Age++;
 
                 // Stop individual puffs against solid walls so the stream splashes on ceilings instead of clipping through.

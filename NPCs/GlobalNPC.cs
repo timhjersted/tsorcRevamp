@@ -4401,6 +4401,12 @@ namespace tsorcRevamp.NPCs
                 return false;
             }
 
+            // Bosses with stagger show health + poise on the bottom boss bar; suppress the duplicate overhead bar.
+            if (PoiseMax > 0f && BossStaggerBar.HasActiveBossBar(npc))
+            {
+                return false;
+            }
+
             return base.DrawHealthBar(npc, hbPosition, ref scale, ref position);
         }
 
@@ -4417,49 +4423,78 @@ namespace tsorcRevamp.NPCs
             tsorcRevampGlobalNPC globalNPC = npc.GetGlobalNPC<tsorcRevampGlobalNPC>();
 
             // Poise bar takes priority over the stamina bar — they share the same container so only one shows at a time.
-            if (globalNPC.PoiseBarVisible)
+            // Suppress the overhead bar when the boss's stagger bar is currently mounted on its boss bar.
+            bool hideOverheadForBossBar = globalNPC.PoiseMax > 0f && BossStaggerBar.HasActiveBossBar(npc);
+            if (!hideOverheadForBossBar)
             {
-                // The bar's COLOUR tells you whether the enemy can be staggered right now:
-                //   orange = vulnerable (poise filling toward a break);
-                //   white  = can't take stagger damage — hyperarmor (committed attack) OR the post-stagger recovery i-frames;
-                //   yellow (flashing) = actively staggered/broken.
-                // The "can't stagger" states show a full/locked bar so the white reads as a shield, not an empty sliver.
-                // Drinking Estus overrides PoiseBreakCooldown and escalation stacks, so show the live orange fill bar.
-                bool poiseImmune = globalNPC.PoiseBreakCooldown > 0 && !globalNPC.EstusDrinking;
-                bool cantStagger = globalNPC.AttackCommitted || poiseImmune;
-                float poiseThreshold = globalNPC.EstusDrinking ? globalNPC.PoiseMax : globalNPC.EffectivePoiseMax;
-                float poisePercentage;
-                if (globalNPC.StaggerTimer > 0 || poiseImmune)
+                if (globalNPC.PoiseBarVisible)
                 {
-                    poisePercentage = 1f;
+                    GetPoiseBarState(globalNPC, out float poisePercentage, out Color poiseColor, out _, out _);
+                    DrawResourceBar(npc, poisePercentage, poiseColor);
                 }
-                else
+                else if (globalNPC.DodgeCooldown != 0)
                 {
-                    poisePercentage = globalNPC.Poise / poiseThreshold;
+                    float staminaMax = (int)(300 * (1 - globalNPC.Agility));
+                    float staminaCurrent = staminaMax - globalNPC.DodgeCooldown;
+                    float staminaPercentage = staminaCurrent / staminaMax;
+                    DrawResourceBar(npc, staminaPercentage, new Color(40, 190, 80)); // matches the player's green stamina bar
                 }
-                Color poiseColor;
-                if (globalNPC.StaggerTimer > 0)
+            }
+            return preDraw;
+        }
+
+        // Shared by the small overhead stagger bar and the boss-bar stagger bar so state and color rules stay identical.
+        // Orange = vulnerable fill, white = hyperarmor or post-stagger immunity, flashing yellow/orange = actively staggered.
+        internal static void GetPoiseBarState(
+            tsorcRevampGlobalNPC globalNPC,
+            out float poisePercentage,
+            out Color poiseColor,
+            out bool isBroken,
+            out bool cantStagger)
+        {
+            bool poiseImmune = globalNPC.PoiseBreakCooldown > 0 && !globalNPC.EstusDrinking;
+            cantStagger = globalNPC.AttackCommitted || poiseImmune;
+            isBroken = globalNPC.StaggerTimer > 0;
+
+            float poiseThreshold = globalNPC.EffectivePoiseMax;
+            if (globalNPC.EstusDrinking)
+            {
+                poiseThreshold = globalNPC.PoiseMax;
+            }
+
+            if (poiseThreshold < 1f)
+            {
+                poiseThreshold = 1f;
+            }
+
+            if (isBroken || poiseImmune)
+            {
+                poisePercentage = 1f;
+            }
+            else
+            {
+                poisePercentage = MathHelper.Clamp(globalNPC.Poise / poiseThreshold, 0f, 1f);
+            }
+
+            if (isBroken)
+            {
+                if (Main.GameUpdateCount % 10 < 5)
                 {
-                    poiseColor = Main.GameUpdateCount % 10 < 5 ? Color.Yellow : Color.Orange; // flash while broken
-                }
-                else if (cantStagger)
-                {
-                    poiseColor = Color.White; // hyperarmor / recovery i-frames
+                    poiseColor = Color.Yellow;
                 }
                 else
                 {
                     poiseColor = Color.Orange;
                 }
-                DrawResourceBar(npc, poisePercentage, poiseColor);
             }
-            else if (globalNPC.DodgeCooldown != 0)
+            else if (cantStagger)
             {
-                float staminaMax = (int)(300 * (1 - globalNPC.Agility));
-                float staminaCurrent = staminaMax - globalNPC.DodgeCooldown;
-                float staminaPercentage = staminaCurrent / staminaMax;
-                DrawResourceBar(npc, staminaPercentage, new Color(40, 190, 80)); // matches the player's green stamina bar
+                poiseColor = Color.White;
             }
-            return preDraw;
+            else
+            {
+                poiseColor = Color.Orange;
+            }
         }
 
         /// <summary>Draws the enemy stat bar above the NPC using the shared StaminaBar container. The fill area is split
@@ -6009,5 +6044,164 @@ namespace tsorcRevamp.NPCs
                 spriteBatch.Draw(Hat, position, null, Color.White, 0f, new Vector2(Hat.Width / 2, Hat.Height / 2), npc.scale, spriteEffects, 0f);
             }
         }*/
+    }
+
+    /// <summary>Draws a custom-HUD-styled stagger bar tucked behind the top rim of any staggerable boss's boss bar,
+    /// spanning the full inner bar width so tall bosses never occlude their overhead poise meter.</summary>
+    public class BossStaggerBar : GlobalBossBar
+    {
+        private const int BarHeight = 12;
+        private const int InnerBarWidth = 456;
+        private const int InnerBarHeight = 22;
+        private const int TopOffsetAboveInner = 14;
+        private const int BorderThickness = 2;
+        private const int SegmentCount = 5;
+
+        // Client-side tracking of which NPCs drew a boss bar within the last 2 ticks.
+        // Type is stored alongside tick so a recycled whoAmI slot never inherits a dead boss's bar state.
+        private static readonly uint[] LastBossBarDrawTick = new uint[Main.maxNPCs];
+        private static readonly int[] LastBossBarNpcType = new int[Main.maxNPCs];
+
+        public override void Unload()
+        {
+            Array.Clear(LastBossBarDrawTick, 0, LastBossBarDrawTick.Length);
+            Array.Clear(LastBossBarNpcType, 0, LastBossBarNpcType.Length);
+        }
+
+        public static bool HasActiveBossBar(NPC npc)
+        {
+            if (npc == null || !npc.active || !npc.boss)
+            {
+                return false;
+            }
+
+            int npcIndex = npc.whoAmI;
+            if (npcIndex < 0 || npcIndex >= Main.maxNPCs)
+            {
+                return false;
+            }
+
+            uint lastTick = LastBossBarDrawTick[npcIndex];
+            if (lastTick == 0 || LastBossBarNpcType[npcIndex] != npc.type)
+            {
+                return false;
+            }
+
+            return Main.GameUpdateCount - lastTick <= 2u;
+        }
+
+        public override bool PreDraw(SpriteBatch spriteBatch, NPC npc, ref BossBarDrawParams drawParams)
+        {
+            // WardenBossBar renders two stacked bars itself and invokes DrawForNPC before each bar.
+            if (npc.BossBar is Bosses.Ornsmough.WardenBossBar)
+            {
+                return true;
+            }
+
+            DrawForNPC(spriteBatch, npc, drawParams.BarCenter);
+            return true;
+        }
+
+        // Draws behind BossBarLoader.DrawFancyBar_TML so the boss bar's metallic rim, finials, and center crown sit in front.
+        // Matches tsorcRevampSystems' custom HUD bar style (12px tall, 3-tone fill, 20% ticks, 1px black + 1px gold frame).
+        internal static void DrawForNPC(SpriteBatch spriteBatch, NPC npc, Vector2 barCenter)
+        {
+            if (npc == null || !npc.active)
+            {
+                return;
+            }
+
+            int npcIndex = npc.whoAmI;
+            if (npcIndex >= 0 && npcIndex < Main.maxNPCs)
+            {
+                LastBossBarDrawTick[npcIndex] = Main.GameUpdateCount;
+                LastBossBarNpcType[npcIndex] = npc.type;
+            }
+
+            tsorcRevampGlobalNPC globalNPC = npc.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            if (globalNPC.PoiseMax <= 0f)
+            {
+                return;
+            }
+
+            tsorcRevampGlobalNPC.GetPoiseBarState(
+                globalNPC,
+                out float poisePercentage,
+                out Color poiseColor,
+                out bool isBroken,
+                out bool cantStagger);
+
+            Color highlightColor;
+            Color mainColor;
+            Color shadowColor;
+            Color trackColor;
+
+            if (isBroken && poiseColor == Color.Yellow)
+            {
+                highlightColor = new Color(255, 255, 200);
+                mainColor = new Color(255, 235, 50);
+                shadowColor = new Color(180, 145, 10);
+                trackColor = new Color(45, 34, 10, 185);
+            }
+            else if (!isBroken && cantStagger)
+            {
+                highlightColor = new Color(255, 255, 255);
+                mainColor = new Color(225, 225, 232);
+                shadowColor = new Color(145, 145, 158);
+                trackColor = new Color(50, 50, 60, 190);
+            }
+            else
+            {
+                highlightColor = new Color(255, 210, 120);
+                mainColor = new Color(255, 145, 20);
+                shadowColor = new Color(165, 70, 5);
+                trackColor = new Color(40, 22, 10, 185);
+            }
+
+            Rectangle barInner = Utils.CenteredRectangle(barCenter, new Vector2(InnerBarWidth, InnerBarHeight));
+            int fillLeft = barInner.Left;
+            int fillWidth = barInner.Width;
+            int barTop = barInner.Top - TopOffsetAboveInner;
+            int fillTop = barTop + BorderThickness;
+            int fillHeight = BarHeight - 3;
+
+            int outerLeft = fillLeft - BorderThickness;
+            int outerWidth = fillWidth + BorderThickness * 2;
+
+            Texture2D pixel = TextureAssets.MagicPixel.Value;
+            Rectangle pixelSource = new Rectangle(0, 0, 1, 1);
+
+            // Dark backing + tinted empty track so the stagger bar reads cleanly against bright arenas.
+            spriteBatch.Draw(pixel, new Rectangle(fillLeft, fillTop, fillWidth, fillHeight), pixelSource, Color.Black * 0.85f);
+            spriteBatch.Draw(pixel, new Rectangle(fillLeft, fillTop, fillWidth, fillHeight), pixelSource, trackColor);
+
+            // 3-tone gradient fill (2px highlight, 5px main, 2px shadow), identical to the player HUD bars.
+            int activeFillWidth = (int)MathF.Round(fillWidth * poisePercentage);
+            if (activeFillWidth > 0)
+            {
+                spriteBatch.Draw(pixel, new Rectangle(fillLeft, fillTop, activeFillWidth, 2), pixelSource, highlightColor);
+                spriteBatch.Draw(pixel, new Rectangle(fillLeft, fillTop + 2, activeFillWidth, 5), pixelSource, mainColor);
+                spriteBatch.Draw(pixel, new Rectangle(fillLeft, fillTop + 7, activeFillWidth, 2), pixelSource, shadowColor);
+            }
+
+            // Faint 20% vertical segment dividers matching the custom HUD bar cadence.
+            for (int segmentIndex = 1; segmentIndex < SegmentCount; segmentIndex++)
+            {
+                int dividerX = fillLeft + (int)MathF.Round(fillWidth * (segmentIndex / (float)SegmentCount));
+                spriteBatch.Draw(pixel, new Rectangle(dividerX, fillTop, 1, fillHeight), pixelSource, Color.White * 0.15f);
+            }
+
+            // Outer 1px black outline.
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft, barTop, outerWidth, 1), pixelSource, Color.Black);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft, barTop + BarHeight - 1, outerWidth, 1), pixelSource, Color.Black);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft, barTop + 1, 1, BarHeight - 2), pixelSource, Color.Black);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft + outerWidth - 1, barTop + 1, 1, BarHeight - 2), pixelSource, Color.Black);
+
+            // Inner 1px gold trim on top, left, and right (bottom sits behind the boss bar's top rim).
+            Color borderGoldColor = new Color(200, 160, 60);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft + 1, barTop + 1, outerWidth - 2, 1), pixelSource, borderGoldColor);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft + 1, barTop + 2, 1, BarHeight - 3), pixelSource, borderGoldColor);
+            spriteBatch.Draw(pixel, new Rectangle(outerLeft + outerWidth - 2, barTop + 2, 1, BarHeight - 3), pixelSource, borderGoldColor);
+        }
     }
 }

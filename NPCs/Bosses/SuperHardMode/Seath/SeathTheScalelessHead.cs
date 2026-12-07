@@ -62,7 +62,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private const int StaggerRecoveryTicks = 60;
         private const int PrismThreadIntervalTicks = 360; // 6 seconds between final-crystal Prism Thread pulses
         private const int PrismThreadFirstDelayTicks = 90;
-        private const int HorizontalShardCooldownTicks = 8 * 60; // 8-second overlapping horizontal ice shard volley
+        private const int HorizontalShardCooldownTicks = 12 * 60; // 12-second overlapping horizontal ice shard volley above 50% HP
+        private const int HorizontalShardLowHealthCooldownTicks = 24 * 60; // 24-second cooldown under 50% HP
         private const int HorizontalShardFirstDelayTicks = 4 * 60;
         private const string MoonlightFilterKey = "tsorcRevamp:SeathMoonlightRequiem";
 
@@ -137,6 +138,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private const float RamPullbackDistance = 600f;
         private const float RamOvershootDistance = 400f;
         private const float RamDiveSpeed = 24f;
+        private const float RamDoubleDiveChance = 0.65f;
+        private const float RamSecondPullbackDistance = 440f;
         private const float RamBreathComboChance = 0.50f;
         private const float RamScalelessBreathComboChance = 0.65f;
 
@@ -159,13 +162,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         // A7 Prism Beam
         private const byte PrismSubSweep = 0;
         private const byte PrismSubRefract = 1;
+        private const byte PrismSubGroundSweep = 2;
         private const int PrismBeamTellTicks = 60;
         private const int PrismBeamTelegraphSpawnTick = PrismBeamTellTicks - SeathPrismBeam.BeamTelegraphTicks; // 30t beam preview
         private const int PrismBeamAimLockTick = PrismBeamTellTicks - 15; // locks and flares white for final 15 ticks
         private const int PrismBeamFireTicks = SeathPrismBeam.SweepActiveTicks;
         private const int PrismBeamTotalTicks = PrismBeamTellTicks + PrismBeamFireTicks + 10;
         private const int PrismBeamRecoveryTicks = 90;
-        private const float PrismBeamSweepRadiansPerTick = 0.020943951f; // 60 degrees over 50 ticks (1.2 deg/t)
+        private const float PrismBeamSweepRadiansPerTick = 0.020943951f; // 90 degrees over 75 ticks (1.2 deg/t)
+        private const float PrismBeamHalfSweepRadians = PrismBeamSweepRadiansPerTick * PrismBeamFireTicks * 0.5f; // 45 degrees
 
         // A8 Crystal Nova + follow-up 600px Blue Fire Explosion
         private const int CrystalNovaTellTicks = 50;
@@ -213,6 +218,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private bool sawHalfHealthSkeletonsSpawned;
         private bool breathHalfTell;
         private bool requiemDone;
+        private bool ramSecondDiveDone;
         private Vector2 lockedAim = Vector2.UnitX;
         private Vector2 attackAnchor;
         private sbyte moveSign = 1;
@@ -331,12 +337,22 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                         phaseTag = "Turn";
                     }
 
-                    return prefix + "Ram Dive (" + phaseTag + ")";
+                    string diveNumber = ramSecondDiveDone ? " 2" : string.Empty;
+                    return prefix + "Ram Dive" + diveNumber + " (" + phaseTag + ")";
                 }
 
                 if (State == SeathState.PrismBeam)
                 {
-                    string beamTag = subPhase == PrismSubRefract ? "Refract" : "Sweep";
+                    string beamTag = "Sweep";
+                    if (subPhase == PrismSubRefract)
+                    {
+                        beamTag = "Refract";
+                    }
+                    else if (subPhase == PrismSubGroundSweep)
+                    {
+                        beamTag = "Ground Sweep";
+                    }
+
                     return prefix + "Prism Beam (" + beamTag + ")";
                 }
 
@@ -426,6 +442,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             {
                 flags |= 32;
             }
+            if (ramSecondDiveDone)
+            {
+                flags |= 64;
+            }
 
             writer.Write((byte)State);
             writer.Write((byte)NextAttack);
@@ -463,6 +483,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             breathHalfTell = (flags & 8) != 0;
             requiemDone = (flags & 16) != 0;
             halfHealthSkeletonsSpawned = (flags & 32) != 0;
+            ramSecondDiveDone = (flags & 64) != 0;
 
             lockedAim = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             attackAnchor = new Vector2(reader.ReadSingle(), reader.ReadSingle());
@@ -492,6 +513,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         public void OnStagger(NPC npc)
         {
             breathHalfTell = false;
+            ramSecondDiveDone = false;
             UpdateMoonlightOverlay(false, 0f);
 
             if (!Main.dedServ)
@@ -533,14 +555,20 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
         private void RefillAttackBag(List<SeathState> cards)
         {
+            bool belowHalfHealth = NPC.life <= NPC.lifeMax / 2;
+
             cards.Add(SeathState.Breath);
             if (healthPhase == 1)
             {
                 cards.Add(SeathState.Breath);
             }
 
-            cards.Add(SeathState.SawStrafe);
-            cards.Add(SeathState.Hail);
+            if (!belowHalfHealth)
+            {
+                cards.Add(SeathState.SawStrafe);
+                cards.Add(SeathState.Hail);
+            }
+
             cards.Add(SeathState.RamDive);
             cards.Add(SeathState.TailCrescent);
 
@@ -845,6 +873,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                     }
 
                     halfHealthSkeletonsSpawned = true;
+                    attackBag.Clear();
                     NPC.netUpdate = true;
                 }
 
@@ -894,13 +923,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                     }
                 }
 
-                // Overlapping horizontal ice shards: independent 8-second cooldown across varied sizes (variants 0..3)
-                // and staggered timings, allowed to overlap with Seath's main attacks (paused during Intro, Requiem, and stagger).
+                // Overlapping horizontal ice shards: independent cooldown (12s above 50% HP, 24s under 50% HP) across
+                // varied sizes (variants 0..3) and staggered timings, paused during Intro, Requiem, and stagger.
                 if (State != SeathState.Intro && State != SeathState.Requiem)
                 {
                     horizontalShardTimer++;
+                    int activeHorizontalCooldown = HorizontalShardCooldownTicks;
+                    if (NPC.life <= NPC.lifeMax / 2)
+                    {
+                        activeHorizontalCooldown = HorizontalShardLowHealthCooldownTicks;
+                    }
 
-                    if (horizontalShardTimer >= HorizontalShardCooldownTicks)
+                    if (horizontalShardTimer >= activeHorizontalCooldown)
                     {
                         horizontalShardTimer = 0;
                         int icicleType = ModContent.ProjectileType<SeathCrossfireIcicle>();
@@ -1744,7 +1778,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                 {
                     Vector2 mouth = GetMouthPosition();
                     float progress = (stateTimer + 1) / (float)RamTellTicks;
-                    Lighting.AddLight(mouth, 1.15f * progress, 0.22f * progress, 0.18f * progress);
+                    Lighting.AddLight(mouth, 0.22f * progress, 0.68f * progress, 1.25f * progress);
 
                     if (stateTimer == 0)
                     {
@@ -1814,7 +1848,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                         }
                     }
 
-                    Lighting.AddLight(mouth, 1.25f, 0.24f, 0.18f);
+                    Lighting.AddLight(mouth, 0.24f, 0.75f, 1.30f);
 
                     // Dash wake: 24 px/t across 4 interpolated body motes/t = 6px gap.
                     for (int i = 0; i < 4; i++)
@@ -1851,6 +1885,23 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
                 if (Main.netMode != NetmodeID.MultiplayerClient && stateTimer >= diveDurationTicks)
                 {
+                    bool canDoubleDive = NPC.life <= NPC.lifeMax / 2 && !ramSecondDiveDone;
+                    if (canDoubleDive && Main.rand.NextFloat() < RamDoubleDiveChance)
+                    {
+                        // Under 50% HP, immediately bank into a synced back-to-back second Ram Dive while keeping the blue aura/hitbox live.
+                        ramSecondDiveDone = true;
+                        subPhase = RamPhaseTell;
+                        stateTimer = 0;
+                        stateJustChanged = true;
+
+                        float pullbackSide = NPC.Center.X < target.Center.X ? -1f : 1f;
+                        Vector2 awayFromPlayer = (NPC.Center - target.Center).SafeNormalize(new Vector2(pullbackSide, -0.25f));
+                        attackAnchor = target.Center + awayFromPlayer * RamSecondPullbackDistance + new Vector2(0f, -110f);
+                        lockedAim = (target.Center - NPC.Center).SafeNormalize(Vector2.UnitX);
+                        NPC.netUpdate = true;
+                        return;
+                    }
+
                     float comboChance = healthPhase >= 3 ? RamScalelessBreathComboChance : RamBreathComboChance;
 
                     if (Main.rand.NextFloat() < comboChance)
@@ -2107,14 +2158,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private void RunPrismBeam(Player target)
         {
             orbitAngle += moveSign * GlideOrbitAngularSpeed;
+            float orbitOffsetY = subPhase == PrismSubGroundSweep ? GlideOrbitOffsetY - 90f : GlideOrbitOffsetY;
             Vector2 glidePoint = target.Center + new Vector2(
                 MathF.Cos(orbitAngle) * GlideOrbitRadiusX,
-                MathF.Sin(orbitAngle) * GlideOrbitRadiusY + GlideOrbitOffsetY);
+                MathF.Sin(orbitAngle) * GlideOrbitRadiusY + orbitOffsetY);
             SteerTowardPoint(glidePoint, GlideOrbitSpeed, 18f, 5.5f);
 
             Vector2 mouthPosition = GetMouthPosition();
+            bool isSweepSubPhase = subPhase == PrismSubSweep || subPhase == PrismSubGroundSweep;
 
-            // At tick 30 (30t before firing), decide sweep vs crystal refraction and spawn the 30-tick subdued mouth beam telegraph.
+            // At tick 30 (30t before firing), decide sweep vs ground sweep (under 50% HP) vs crystal refraction, then spawn the 30t telegraph.
             if (stateTimer == PrismBeamTelegraphSpawnTick && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 int crystalType = ModContent.NPCType<PrimordialCrystal>();
@@ -2146,11 +2199,20 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                         lockedAim = (Main.npc[bestCrystal].Center - mouthPosition).SafeNormalize(Vector2.UnitX);
                     }
                 }
+                else if (NPC.life <= NPC.lifeMax / 2)
+                {
+                    // Under 50% HP: center the 90-degree beam sweep directly on the ground underneath the player to ignite floor eruptions.
+                    subPhase = PrismSubGroundSweep;
+                    Vector2 groundPoint = FindGroundUnderPoint(target.Center);
+                    float groundAngle = (groundPoint - mouthPosition).ToRotation();
+                    float startAngle = MathHelper.WrapAngle(groundAngle - moveSign * PrismBeamHalfSweepRadians);
+                    lockedAim = startAngle.ToRotationVector2();
+                }
                 else
                 {
                     subPhase = PrismSubSweep;
                     float targetAngle = (target.Center - mouthPosition).ToRotation();
-                    float startAngle = targetAngle - moveSign * MathHelper.ToRadians(30f);
+                    float startAngle = MathHelper.WrapAngle(targetAngle - moveSign * PrismBeamHalfSweepRadians);
                     lockedAim = startAngle.ToRotationVector2();
                 }
 
@@ -2173,17 +2235,23 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             }
             else if (stateTimer < PrismBeamAimLockTick)
             {
-                Vector2 toPlayer = target.Center - mouthPosition;
-                if (toPlayer.LengthSquared() > 1f)
+                Vector2 aimTargetPos = target.Center;
+                if (subPhase == PrismSubGroundSweep)
                 {
-                    float desiredAngle = toPlayer.ToRotation();
-                    if (stateTimer > PrismBeamTelegraphSpawnTick && subPhase == PrismSubSweep)
+                    aimTargetPos = FindGroundUnderPoint(target.Center);
+                }
+
+                Vector2 toTarget = aimTargetPos - mouthPosition;
+                if (toTarget.LengthSquared() > 1f)
+                {
+                    float desiredAngle = toTarget.ToRotation();
+                    if (stateTimer > PrismBeamTelegraphSpawnTick && isSweepSubPhase)
                     {
                         // During the first 15t of the 30t beam telegraph, track the opening sweep angle before locking.
-                        desiredAngle = MathHelper.WrapAngle(desiredAngle - moveSign * MathHelper.ToRadians(30f));
+                        desiredAngle = MathHelper.WrapAngle(desiredAngle - moveSign * PrismBeamHalfSweepRadians);
                     }
 
-                    if (stateTimer <= PrismBeamTelegraphSpawnTick || subPhase == PrismSubSweep)
+                    if (stateTimer <= PrismBeamTelegraphSpawnTick || isSweepSubPhase)
                     {
                         float nextAngle = RotateAngleToward(lockedAim.ToRotation(), desiredAngle, 0.065f);
                         lockedAim = nextAngle.ToRotationVector2();
@@ -2196,7 +2264,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                 NPC.netUpdate = true;
             }
 
-            if (stateTimer >= PrismBeamTellTicks && stateTimer < PrismBeamTellTicks + PrismBeamFireTicks && subPhase == PrismSubSweep)
+            if (stateTimer >= PrismBeamTellTicks && stateTimer < PrismBeamTellTicks + PrismBeamFireTicks && isSweepSubPhase)
             {
                 float swept = MathHelper.WrapAngle(lockedAim.ToRotation() + moveSign * PrismBeamSweepRadiansPerTick);
                 lockedAim = swept.ToRotationVector2();
@@ -2346,15 +2414,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                 runeSlot = (stateTimer - CurseSigilWaveIntervalTicks) / CurseSigilRuneStaggerTicks;
             }
 
+            if (stateTimer == 0 && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/cursed-sigil-summon") with { Volume = 0.85f }, NPC.Center);
+            }
+
             if (runeSlot >= 0)
             {
                 bool isWave1 = waveNumber == 1;
-
-                if (!Main.dedServ)
-                {
-                    float pitch = isWave1 ? -0.35f + runeSlot * 0.12f : -0.15f + runeSlot * 0.12f;
-                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.65f, Pitch = pitch }, NPC.Center);
-                }
 
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
@@ -2670,6 +2737,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             }
             else if (nextState == SeathState.RamDive)
             {
+                ramSecondDiveDone = false;
                 Vector2 awayFromPlayer = radial.SafeNormalize(new Vector2(side, -0.25f));
                 attackAnchor = target.Center + awayFromPlayer * RamPullbackDistance + new Vector2(0f, -120f);
                 orbitAngle = radial.ToRotation();
@@ -2730,6 +2798,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             stateTimer = 0;
             subPhase = 0;
             breathHalfTell = false;
+            ramSecondDiveDone = false;
             stateJustChanged = true;
 
             float recoveryMult = healthPhase >= 3 ? ScalelessRecoveryMultiplier : 1f;
@@ -2755,16 +2824,21 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             }
 
             bool finalCrystalsActive = finalCrystalsSpawned && anyCrystalStanding;
+            bool belowHalfHealth = NPC.life <= NPC.lifeMax / 2;
             bool playerCamping = campTicks >= CampingDurationTicks;
             Player target = Main.player[NPC.target];
             bool tailCanHitPlayer = IsPlayerInTailWhipArc(target, out _, out _);
 
             bool isEligible(SeathState candidate)
             {
+                if (belowHalfHealth && (candidate == SeathState.SawStrafe || candidate == SeathState.Hail))
+                {
+                    return false;
+                }
+
                 if (finalCrystalsActive)
                 {
                     return candidate == SeathState.Breath
-                        || candidate == SeathState.Hail
                         || candidate == SeathState.RamDive
                         || candidate == SeathState.PrismBeam;
                 }
@@ -2795,6 +2869,26 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             {
                 NextAttack = SeathState.Breath;
             }
+        }
+
+        // Scans straight downward up to 45 tiles from worldPos to locate the solid floor underneath the player
+        // so Seath's under-50% Prism Beam sweep aims directly across the ground to ignite floor eruptions.
+        private static Vector2 FindGroundUnderPoint(Vector2 worldPos)
+        {
+            int tileX = Math.Clamp((int)(worldPos.X / 16f), 6, Main.maxTilesX - 6);
+            int startY = Math.Clamp((int)(worldPos.Y / 16f), 6, Main.maxTilesY - 8);
+            int maxY = Math.Min(startY + 45, Main.maxTilesY - 6);
+
+            for (int tileY = startY; tileY <= maxY; tileY++)
+            {
+                Tile tile = Framing.GetTileSafely(tileX, tileY);
+                if (tile.HasUnactuatedTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType])
+                {
+                    return new Vector2(worldPos.X, tileY * 16f);
+                }
+            }
+
+            return worldPos + new Vector2(0f, 180f);
         }
 
         private static void UpdateMoonlightOverlay(bool active, float opacity)
@@ -3070,8 +3164,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             return activeTailCount;
         }
 
-        // Walks AIWorm's ai[0] follower chain in head-to-tail order; shared by SawStrafe and TailCrescent.
-        private int CollectBodySegments(Span<int> destination)
+        // Walks AIWorm's ai[0] follower chain in head-to-tail order; shared by SawStrafe, TailCrescent, and SeathRamDiveHitbox.
+        internal int CollectBodySegments(Span<int> destination)
         {
             int count = 0;
             int nextSegment = (int)NPC.ai[0];
@@ -3347,7 +3441,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
             SpriteEffects effects = npc.spriteDirection < 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
 
-            if (drawUnblockableAura)
+            // Show the shared red unblockable aura on the head AND every body/wing/tail segment during Ram Dive.
+            bool showUnblockableAura = drawUnblockableAura;
+            if (!showUnblockableAura && npc.realLife >= 0 && npc.realLife < Main.maxNPCs)
+            {
+                NPC headNPC = Main.npc[npc.realLife];
+                if (headNPC.active && headNPC.ModNPC is SeathTheScalelessHead seathHead && seathHead.IsUnblockableRamDive)
+                {
+                    showUnblockableAura = true;
+                }
+            }
+
+            if (showUnblockableAura)
             {
                 AttackTelegraphDraw.DrawUnblockableWeaponAura(
                     spriteBatch,
@@ -3357,7 +3462,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                     npc.rotation,
                     origin,
                     npc.scale,
-                    effects);
+                    effects,
+                    glowColor: new Vector3(0.08f, 0.52f, 1.0f),
+                    coreColor: new Vector3(0.76f, 0.95f, 1.0f));
             }
 
             spriteBatch.Draw(segmentTexture, drawPos, sourceRectangle, finalColor, npc.rotation, origin, npc.scale, effects, 0f);

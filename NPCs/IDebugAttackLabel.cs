@@ -17,6 +17,9 @@ namespace tsorcRevamp.NPCs
     {
         /// <summary>Friendly name of whatever the enemy is doing right now (never null/empty).</summary>
         string DebugAttackLabel { get; }
+
+        /// <summary>Extra pixels above NPC.Top for tall rigs whose art extends past their hitbox.</summary>
+        float DebugLabelRise => 0f;
     }
 
     internal static class DebugLabels

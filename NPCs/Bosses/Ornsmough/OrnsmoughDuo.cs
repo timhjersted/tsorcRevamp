@@ -2613,6 +2613,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 wardenBar.IconFrame = icon.Frame();
                 wardenBar.Life = wardenNpc.life;
                 wardenBar.LifeMax = wardenNpc.lifeMax;
+                BossStaggerBar.DrawForNPC(spriteBatch, wardenNpc, barCenter);
                 BossBarLoader.DrawFancyBar_TML(spriteBatch, wardenBar);
                 barCenter.Y -= StackSpacing;
             }

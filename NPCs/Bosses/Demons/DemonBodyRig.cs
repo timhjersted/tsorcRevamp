@@ -226,6 +226,14 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             return data.Clips[name];
         }
 
+        internal enum SpearAimMode : byte
+        {
+            None,
+            Thrust,
+            Plunge,
+            Drag,
+        }
+
         internal static bool IsLive(Clip clip, int tick)
         {
             return clip.Live != null && tick >= 0 && tick < clip.Live.Length && clip.Live[tick];
@@ -234,28 +242,34 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         // Opaque 2px rows follow the same weapon bone as drawing. Temporal samples prevent the fast head tunnelling.
         // This evaluator is NPC-owned collision scratch; no GPU data or rectangular head-bounds approximation is used.
         internal bool HitsWeapon(string name, int tick, int previousTick, Vector2 feet, Vector2 previousFeet,
-            int facing, float scale, float rotation, Rectangle victim)
+            int facing, float scale, float rotation, Rectangle victim, SpearAimMode spearMode = SpearAimMode.None, float spearAimDegrees = 0f, bool forceLive = false)
         {
             Clip clip = data.Clips[name];
-            if (!IsLive(clip, tick))
+            if (!forceLive && !IsLive(clip, tick))
             {
                 return false;
             }
 
             // Sweep from the last tick's pose and feet. The same tick twice is a held pose (a falling thrust): only the feet moved.
             bool continuous = previousTick == tick - 1 || previousTick == tick;
-            if (!IsLive(clip, previousTick) || !continuous)
+            if ((!forceLive && !IsLive(clip, previousTick)) || !continuous)
             {
                 previousTick = tick;
                 previousFeet = feet;
             }
 
-            HitShape shape = data.HitShapes[clip.DamageShape];
+            string shapeName = clip.DamageShape;
+            if (string.IsNullOrEmpty(shapeName))
+            {
+                shapeName = "spear_sweep";
+            }
+
+            HitShape shape = data.HitShapes[shapeName];
             Part part = data.Parts[shape.Part];
-            Evaluate(name, previousTick, "walk_armed", 0f, 0f, false, null);
+            Evaluate(name, previousTick, "walk_armed", 0f, 0f, false, null, spearMode, spearAimDegrees);
             Vector2 before = WorldPoint(positions[shape.Part], previousFeet, facing, scale, rotation);
             float beforeAngle = angles[shape.Part];
-            Evaluate(name, tick, "walk_armed", 0f, 0f, false, null);
+            Evaluate(name, tick, "walk_armed", 0f, 0f, false, null, spearMode, spearAimDegrees);
             Vector2 after = WorldPoint(positions[shape.Part], feet, facing, scale, rotation);
             float angularTravel = Math.Abs(MathHelper.ToRadians(angles[shape.Part] - beforeAngle));
             float travelBound = Vector2.Distance(before, after) + shape.Radius * scale * angularTravel;
@@ -267,7 +281,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             {
                 float amount = sample / (float)samples;
                 float poseTick = MathHelper.Lerp(previousTick, tick, amount);
-                Evaluate(name, poseTick, "walk_armed", 0f, 0f, false, null);
+                Evaluate(name, poseTick, "walk_armed", 0f, 0f, false, null, spearMode, spearAimDegrees);
                 Vector2 sampleFeet = Vector2.Lerp(previousFeet, feet, amount);
                 float angle = MathHelper.ToRadians(angles[shape.Part]);
                 float worldAngle = angle;
@@ -352,7 +366,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         }
 
         // Motion supplies the legs while a spell owns the arms/head. Air poses have no baked world displacement.
-        internal void Evaluate(string action, float actionTick, string movement, float movementTick, float movementBlend, bool freeBody, float? headAim)
+        internal void Evaluate(string action, float actionTick, string movement, float movementTick, float movementBlend, bool freeBody, float? headAim, SpearAimMode spearMode = SpearAimMode.None, float spearAimDegrees = 0f)
         {
             Sample(action, actionTick, local, opacities);
             Sample(movement, movementTick, motion, motionOpacities);
@@ -412,6 +426,22 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             RebuildPose();
 
             Clip active = data.Clips[action];
+            if (spearMode != SpearAimMode.None && indices.ContainsKey("WeaponFront"))
+            {
+                if (spearMode == SpearAimMode.Thrust)
+                {
+                    ApplySpearThrustAim(active, actionTick, spearAimDegrees);
+                }
+                else if (spearMode == SpearAimMode.Plunge)
+                {
+                    ApplySpearPlungeAim(spearAimDegrees);
+                }
+                else if (spearMode == SpearAimMode.Drag)
+                {
+                    ApplySpearDragPose(spearAimDegrees);
+                }
+            }
+
             if (mace >= 0 && active.DamageShape == "mace")
             {
                 // Pay out twice the authored eye-to-head path during the visible pre-spin. The same evaluator supplies hits.
@@ -423,6 +453,156 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 float reach = MathHelper.SmoothStep(1f, 2f, charge);
                 positions[mace] = origin + (positions[mace] - origin) * reach;
             }
+        }
+
+        // Hides both standard and front-layered weapon pieces when the weapon is thrown in the world.
+        internal void HideWeapon()
+        {
+            opacities[weapon] = 0f;
+            if (indices.TryGetValue("WeaponFront", out int frontWeapon))
+            {
+                opacities[frontWeapon] = 0f;
+            }
+        }
+
+        // Aims the spear downward toward the player during VaultPlunge's apex hang and missile dive.
+        void ApplySpearPlungeAim(float diveDegrees)
+        {
+            local[torso].X = -16f;
+            local[head].X = -6f;
+            local[head].W = 2f;
+            RebuildPose();
+
+            Vector2 shoulder = positions[indices["NearUpperArm"]];
+            float diveRadians = MathHelper.ToRadians(diveDegrees);
+            Vector2 diveDirection = new Vector2(-(float)Math.Cos(diveRadians), -(float)Math.Sin(diveRadians));
+            Vector2 divePerp = new Vector2(-(float)Math.Sin(diveRadians), (float)Math.Cos(diveRadians));
+            Vector2 palm = shoulder + diveDirection * 56f + divePerp * 14f;
+
+            float handDegrees = diveDegrees - data.Parts[weapon].Rest;
+            ReachArm("Near", palm, handDegrees, true);
+            local[weapon].X = 0f;
+            local[indices["NearForearmFront"]].W = 0f;
+            local[indices["NearHandFront"]].W = 1f;
+            int weaponFrontIndex = indices["WeaponFront"];
+            opacities[weapon] = 0f;
+            opacities[weaponFrontIndex] = 1f;
+            local[weaponFrontIndex].W = 0f;
+            RebuildPose();
+        }
+
+        // Holds the barbed spear tip low against the floor while sprinting in SpearDrag (intensity 0..1).
+        void ApplySpearDragPose(float intensity)
+        {
+            float amount = MathHelper.Clamp(intensity, 0f, 1f);
+            local[torso].X = MathHelper.Lerp(local[torso].X, -10f, amount);
+            local[torso].Z += 12f * amount;
+            local[head].X = MathHelper.Lerp(local[head].X, -5f, amount);
+            if (amount > 0.6f)
+            {
+                local[head].W = 2f;
+            }
+
+            RebuildPose();
+
+            Vector2 shoulder = positions[indices["NearUpperArm"]];
+            Vector2 dragPalm = shoulder + new Vector2(16f, 64f);
+            Vector2 currentPalm = positions[weapon];
+            Vector2 palm = Vector2.Lerp(currentPalm, dragPalm, amount);
+            float weaponDegrees = MathHelper.Lerp(angles[weapon], -30f, amount);
+            float handDegrees = weaponDegrees - data.Parts[weapon].Rest;
+
+            ReachArm("Near", palm, handDegrees, true);
+            local[weapon].X = 0f;
+            local[indices["NearForearmFront"]].W = 1f;
+            local[indices["NearHandFront"]].W = 2f;
+            opacities[weapon] = 1f;
+            opacities[indices["WeaponFront"]] = 0f;
+            RebuildPose();
+        }
+
+        // Aims a spear thrust's arm hold position and weapon angle along aimDegrees (0 = level forward, + = upward)
+        // inside the shared evaluator so rendering and HitsWeapon collision stay pixel-aligned.
+        void ApplySpearThrustAim(Clip clip, float actionTick, float aimDegrees)
+        {
+            float windupDuration = Math.Max(1f, clip.FirstLive * 0.55f);
+            float windupBlend = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(actionTick / windupDuration, 0f, 1f));
+            float recoveryStart = clip.LastLive + 12f;
+            float recoveryDuration = Math.Max(1f, clip.Length - recoveryStart);
+            float recoveryBlend = 1f - MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((actionTick - recoveryStart) / recoveryDuration, 0f, 1f));
+            float aimBlend = Math.Min(windupBlend, recoveryBlend);
+            if (aimBlend <= 0.001f)
+            {
+                return;
+            }
+
+            int upperArmIndex = indices["NearUpperArm"];
+            float baseWeaponDegrees = angles[weapon];
+            float targetWeaponDegrees = MathHelper.Lerp(baseWeaponDegrees, aimDegrees, aimBlend);
+            Vector2 baseShoulder = positions[upperArmIndex];
+            Vector2 basePalm = positions[weapon];
+
+            // Decompose the authored thrust stroke into along-spear drive and perpendicular hip drop.
+            float baseRadians = MathHelper.ToRadians(baseWeaponDegrees);
+            Vector2 baseDirection = new Vector2(-(float)Math.Cos(baseRadians), -(float)Math.Sin(baseRadians));
+            Vector2 basePerp = new Vector2(-(float)Math.Sin(baseRadians), (float)Math.Cos(baseRadians));
+            Vector2 baseOffset = basePalm - baseShoulder;
+            float along = Vector2.Dot(baseOffset, baseDirection);
+            float perp = Vector2.Dot(baseOffset, basePerp);
+            float stroke = MathHelper.Clamp((along - 18f) / 85f, 0f, 1f);
+
+            // Pitch torso and head slightly up for high air thrusts while keeping both feet planted.
+            float lift = MathHelper.Clamp((targetWeaponDegrees - (-15f)) / 85f, 0f, 1f);
+            if (lift > 0.001f)
+            {
+                int nearFootIndex = indices["NearFoot"];
+                int farFootIndex = indices["FarFoot"];
+                Vector2 nearFoot = positions[nearFootIndex];
+                Vector2 farFoot = positions[farFootIndex];
+                float nearFootAngle = angles[nearFootIndex];
+                float farFootAngle = angles[farFootIndex];
+                local[torso].X += 10f * lift * aimBlend;
+                local[head].X += 7f * lift * aimBlend;
+                RebuildPose();
+                SolveLimb("NearThigh", "NearShin", "NearFoot", nearFoot, nearFootAngle, -1f);
+                SolveLimb("FarThigh", "FarShin", "FarFoot", farFoot, farFootAngle, -1f);
+            }
+
+            Vector2 shoulder = positions[upperArmIndex];
+            float aimRadians = MathHelper.ToRadians(targetWeaponDegrees);
+            Vector2 aimDirection = new Vector2(-(float)Math.Cos(aimRadians), -(float)Math.Sin(aimRadians));
+            Vector2 aimPerp = new Vector2(-(float)Math.Sin(aimRadians), (float)Math.Cos(aimRadians));
+
+            // Higher aims draw the cocked grip back under the ribs and bring the arm closer to the shoulder thrust line.
+            float aimedAlong = along - 34f * lift * (1f - stroke) * aimBlend;
+            float aimedPerp = perp * (1f - 0.65f * lift * aimBlend);
+            Vector2 aimedPalm = shoulder + aimDirection * aimedAlong + aimPerp * aimedPerp;
+            Vector2 finalPalm = Vector2.Lerp(basePalm, aimedPalm, aimBlend);
+
+            float handDegrees = targetWeaponDegrees - data.Parts[weapon].Rest;
+            ReachArm("Near", finalPalm, handDegrees, true);
+            local[weapon].X = 0f;
+
+            // Put arm and spear in front of the head/horns once aiming upward past level.
+            bool useFront = targetWeaponDegrees > 8f;
+            int weaponFrontIndex = indices["WeaponFront"];
+            if (useFront)
+            {
+                local[indices["NearForearmFront"]].W = 0f;
+                local[indices["NearHandFront"]].W = 1f;
+                opacities[weapon] = 0f;
+                opacities[weaponFrontIndex] = 1f;
+                local[weaponFrontIndex].W = 0f;
+            }
+            else
+            {
+                local[indices["NearForearmFront"]].W = 1f;
+                local[indices["NearHandFront"]].W = 2f;
+                opacities[weapon] = 1f;
+                opacities[weaponFrontIndex] = 0f;
+            }
+
+            RebuildPose();
         }
 
         // Shared by the sampled body and the procedural grab arms: parents always precede children.
@@ -833,7 +1013,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             return new Rectangle(left, top, (int)Math.Ceiling(maximumX) - left, (int)Math.Ceiling(maximumY) - top);
         }
 
-        internal void Draw(SpriteBatch spriteBatch, NPC npc, Vector2 feet, Vector2 screenPosition, Color tint, bool lit, string glowPart = null)
+        internal void Draw(SpriteBatch spriteBatch, NPC npc, Vector2 feet, Vector2 screenPosition, Color tint, bool lit, string glowPart = null, bool weaponLive = false)
         {
             if (Main.dedServ)
             {
@@ -878,7 +1058,14 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
 
                 // Fade intact debris through draw tint, preserving every painted pixel.
+                float partAlpha = npc.Opacity * opacities[index];
                 color *= opacities[index];
+                bool isWeaponPart = index == weapon || index == mace || part.Name == "WeaponFront";
+                if (lit && weaponLive && isWeaponPart)
+                {
+                    color = Color.Lerp(color, Color.White * partAlpha, 0.30f);
+                }
+
                 Rectangle source = new Rectangle(0, frame * part.Height, part.Width, part.Height);
                 bool glowing = part.Name == glowPart;
                 if (glowPart == "NearArm")
@@ -895,6 +1082,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 }
 
                 spriteBatch.Draw(asset.Value, world - screenPosition, source, color, angle + npc.rotation, origin, npc.scale, effects, 0f);
+
+                if (lit && weaponLive && isWeaponPart)
+                {
+                    // Faint additive white gleam during the exact damage frames so all 4 demon weapons read cleanly in dark arenas.
+                    Color liveHighlight = new Color(255, 255, 255, 0) * (0.22f * partAlpha);
+                    spriteBatch.Draw(asset.Value, world - screenPosition, source, liveHighlight, angle + npc.rotation, origin, npc.scale, effects, 0f);
+                }
             }
         }
     }

@@ -30,7 +30,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Seath
         public const float ModePrismThread = 4f;
 
         public const int BeamTelegraphTicks = 30;
-        public const int SweepActiveTicks = 50;
+        public const int SweepActiveTicks = 75;
         public const int RefractFlareTicks = 20;
         public const int RefractChildActiveTicks = 40;
         public const int RequiemSweepTicks = 240;
