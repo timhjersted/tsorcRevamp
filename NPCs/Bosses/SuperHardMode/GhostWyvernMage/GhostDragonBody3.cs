@@ -4,6 +4,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Utilities;
 using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Projectiles.Enemy.WyvernMage;
 
@@ -49,7 +50,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             NPC.alpha = 100;
         }
 
-        int fireDamage = 25;
+        const int fireDamage = 100; // Real Expert damage per hit, before defense
         public override bool? DrawHealthBar(byte hbPosition, ref float scale, ref Vector2 position)
         {
             return false;
@@ -89,7 +90,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     rotation += Main.rand.Next(-50, 50) / 100;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<GhostWyvernProj>(), fireDamage, 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<GhostWyvernProj>(), EnemyDamage.Projectile(fireDamage), 0f, Main.myPlayer);
                     }
                     Timer = 0;
                 }

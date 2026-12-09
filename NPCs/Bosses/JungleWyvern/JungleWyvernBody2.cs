@@ -13,7 +13,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
     {
 
         public int Timer = -1000;
-        public int PoisonFlamesDamage = 25;
+        public int PoisonFlamesDamage = global::tsorcRevamp.Utilities.EnemyDamage.Projectile(JungleWyvernHead.DamagePoisonFlames);
         public override void SetStaticDefaults()
         {
             NPCID.Sets.NPCBestiaryDrawModifiers value = new NPCID.Sets.NPCBestiaryDrawModifiers()
@@ -33,7 +33,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 1750;
-            NPC.damage = 35;
+            global::tsorcRevamp.Utilities.EnemyDamage.SetContact(NPC, JungleWyvernHead.DamageRearContact);
             NPC.defense = 10;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;
@@ -90,7 +90,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
                 int dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y + 10), NPC.width, NPC.height, 62, 0, 0, 100, Color.White, 2.0f);
                 Main.dust[dust].noGravity = true;
             }
-            if (Timer >= 0 && Main.netMode != NetmodeID.Server)
+            if (Timer >= 0 && Main.netMode != NetmodeID.Server && !JungleWyvernHead.HeadStaggered(NPC))
             {
                 float num48 = 1f;
                 Vector2 vector8 = new Vector2(NPC.position.X + (float)(NPC.width / 2), NPC.position.Y + (float)(NPC.height / 2));
@@ -106,6 +106,13 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
                 Timer = -800 - Main.rand.Next(800);
             }
         }
+        public override void PostAI()
+        {
+            JungleWyvernHead.TryApplyStaggerSlump(NPC); // drape onto the floor while the head is down
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !JungleWyvernHead.SegmentIsSlumping(NPC);
+
         public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
         {
             modifiers.FinalDamage *= 2;

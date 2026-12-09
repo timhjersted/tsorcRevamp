@@ -64,7 +64,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             NPC.width = 50;
             NPC.height = 120;
-            NPC.damage = 55;
+            EnemyDamage.SetContact(NPC, 110); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 15;
             NPC.lifeMax = 10000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -82,11 +82,11 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected override void InitializeStats()
         {
-            breathDamage = 21;
-            lobDamage = 22;
-            punisherDamage = 26;
-            fountainDamage = 22;
-            thrownWeaponDamage = 27; // doubled for hostile projectiles: the same 55 as its own hands
+            breathDamage = 84;
+            lobDamage = 88;
+            punisherDamage = 104;
+            fountainDamage = 88;
+            thrownWeaponDamage = 110; // the same 110 as its own swings
         }
 
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
@@ -200,7 +200,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         float dropTick = FountainFirstDropDelay + shellIndex * FountainDropInterval - burstOffset;
                         Vector2 spawn = CastHand + new Vector2(spreadX * 8f, 0f);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, velocity, ModContent.ProjectileType<DemonFireball>(), fountainDamage, 0f, Main.myPlayer, (float)Tier, DemonFireball.ModeFountain, dropTick);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, velocity, ModContent.ProjectileType<DemonFireball>(), EnemyDamage.Projectile(fountainDamage), 0f, Main.myPlayer, (float)Tier, DemonFireball.ModeFountain, dropTick);
                     }
                 }
 

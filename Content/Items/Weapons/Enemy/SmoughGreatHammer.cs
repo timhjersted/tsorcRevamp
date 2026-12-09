@@ -17,7 +17,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Enemy
             Item.width = 66;
             Item.height = 80;
             Item.DamageType = DamageClass.Melee;
-            Item.damage = 92;
+            Item.damage = 390;
             Item.knockBack = 11f;
             Item.hammer = HammerPower;
             Item.useStyle = ItemUseStyleID.Swing;

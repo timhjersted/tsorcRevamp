@@ -5,6 +5,7 @@ using Terraria;
 using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Utilities;
 using tsorcRevamp.Content.Projectiles.Enemy;
 
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
@@ -14,7 +15,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
         public int Timer = -120;
         public static int[] bodyTypes;
-        int HostileFreezeBoltDamage = 18;
+        const int HostileFreezeBoltDamage = 72; // Real Expert damage per hit, before defense
         public override void SetStaticDefaults()
         {
             NPCID.Sets.ImmuneToRegularBuffs[Type] = true;
@@ -34,7 +35,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 750;
-            NPC.damage = 70;
+            EnemyDamage.SetContact(NPC, 140); // Real Expert damage per hit, before defense
             NPC.defense = 20;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath10;
@@ -84,7 +85,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
             if (Timer >= 480)
             {
-                if (Main.netMode != NetmodeID.Server)
+                // fire from the server/singleplayer only; every side resets Timer
                 {
                     float num48 = 7f;
                     Vector2 vector8 = new Vector2(NPC.position.X + (NPC.width / 2), NPC.position.Y + (NPC.height / 2));
@@ -92,7 +93,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                     rotation += Main.rand.Next(-50, 50) / 100;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<HostileFreezeBolt>() , HostileFreezeBoltDamage, 0f, Main.myPlayer);
+                        int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<HostileFreezeBolt>(), EnemyDamage.Projectile(HostileFreezeBoltDamage), 0f, Main.myPlayer);
                     }
                     Timer = 0;
                 }

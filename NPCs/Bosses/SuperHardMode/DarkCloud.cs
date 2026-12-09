@@ -29,7 +29,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 {
     [AutoloadBossHead]
-    class DarkCloud : ModNPC
+    class DarkCloud : ModNPC, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -59,6 +59,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.scale = 1.15f;
             NPC.boss = true;
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.DarkCloud.DespawnHandler"), Color.Blue, DustID.ShadowbeamStaff);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // PreAI drives the reel (he floats in phase two)
         }
 
         #region Damage variables
@@ -163,6 +164,58 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         }
 
         NPCDespawnHandler despawnHandler;
+
+        public void OnStagger(NPC npc)
+        {
+            // The stagger pauses whatever he is doing: the attack clock freezes and picks up again afterwards.
+            // Clear the contact spikes so the reel doesn't carry a charge or a drop-slam's hit.
+            if (chargeDamageFlag)
+            {
+                chargeDamageFlag = false;
+                chargeDamage = 0;
+                NPC.knockBackResist = 0.2f;
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    EnemyDamage.SetContact(NPC, 95);
+                }
+            }
+            else if (!firstPhase && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                EnemyDamage.SetContact(NPC, 200);
+            }
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            // The phase change is a scripted transformation: no poise builds through it.
+            poise.AttackCommitted = changingPhases;
+            if (poise.StaggerTimer <= 0 || changingPhases)
+            {
+                return true;
+            }
+
+            // Staggered: the AI (vanilla fighter walk included) holds. On foot he skids to a stop under gravity;
+            // mid-air in phase two he loses his float and sinks, reeling.
+            despawnHandler.TargetAndDespawn(NPC.whoAmI);
+            Lighting.AddLight(NPC.Center, Color.Blue.ToVector3());
+            if (NPC.noGravity)
+            {
+                BossStagger.FlyerReel(NPC, DustID.ShadowbeamStaff, 3f);
+            }
+            else
+            {
+                NPC.velocity.X *= 0.8f;
+                if (NPC.velocity.Y < 0f)
+                {
+                    NPC.velocity.Y = 0f;
+                }
+                BossStagger.DazeDust(NPC, DustID.ShadowbeamStaff);
+            }
+            return false;
+        }
+
         public override void AI()
         {
             //If we're about to despawn, and it's not first phase, then clean up by deactivating the pyramid and clearing any targeting lasers

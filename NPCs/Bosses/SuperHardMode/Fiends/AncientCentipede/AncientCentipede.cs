@@ -18,6 +18,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 {
     public sealed class AncientCentipede : ModNPC, IStaggerable, IDebugAttackLabel
     {
+        // Real Expert damage per hit, before defense; spawns pass these through EnemyDamage.Projectile.
+        // The body itself never hurts (NPC.damage = 0): every hit is one of these attack hitboxes.
+        public const int DamageStrike = 220;      // bite / lunge / claws / charge
+        public const int DamageRearSlam = 300;
+        public const int DamageTailWhip = 240;
+        public const int DamageTurnSmash = 280;   // rear-up turn smash
+        public const int DamageLeapLanding = 220;
+        public const int DamageSpike = 180;
+        public const int DamageBreath = 120;
+
         public enum Move : byte
         {
             Idle, Walk, Backstep, Run, Backrun, Turn, Leap, Emerging, Collapse, Stagger,
@@ -36,7 +46,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             public int MaxAge;
         }
 
-        public const int Health = 250000;
+        public const int Health = 100000;
         public const int EmergenceTicks = 240;
         public const int BoneRestTicks = 600;
         public const int BoneFadeTicks = 90;
@@ -48,6 +58,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
         private const float CeilingSpineClearance = 36f;
         private const float MinCrouchSpineHeight = 56f;
         public const float LeapGravity = 0.35f;
+        // Turn smash live window (turn_right clip time): the low head sweep, the upward flick and the plunge.
+        public const float TurnSmashLiveStart = 24f;
+        public const float TurnSmashLiveEnd = 90f;
+        public const float LeapLeadFactor = 0.9f;   // fraction of the player's projected run the leap aims ahead
+        public const float LeapMaxLead = 520f;
         public const float RunSpeed = 64f / 9f;
         public const float TurnPlaybackSpeed = 160f / 130f;
         public Move Action { get; private set; }
@@ -98,6 +113,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
         float turnTravelScale = 1f;
         float turnGroundOffsetY;
         bool turnSmash;
+        // RearClaw variant: the player is behind the hind foot, so the leg sweeps backward instead of raking forward.
+        bool rearClawBack;
         int seenTurnSmashSequence = -1;
         readonly float[] spineHunch = new float[20];
         int blockedTicks;
@@ -221,6 +238,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             writer.WriteVector2(turnAnchor);
             writer.Write(turnTravelScale);
             writer.Write(turnSmash);
+            writer.Write(rearClawBack);
             writer.Write(closingDistance);
             writer.Write(closingTicks);
             writer.WriteVector2(hole);
@@ -270,6 +288,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             turnAnchor = reader.ReadVector2();
             turnTravelScale = reader.ReadSingle();
             turnSmash = reader.ReadBoolean();
+            rearClawBack = reader.ReadBoolean();
             closingDistance = reader.ReadBoolean();
             closingTicks = reader.ReadInt32();
             hole = reader.ReadVector2();
@@ -335,11 +354,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 case Move.Leap:
                     return 20;
                 case Move.RearSlam:
+                    // Slow, readable rear-up: ~0.6 s rise, then a trembling apex hang before the drop.
                     if (accelerated)
                     {
-                        return 28;
+                        return 48;
                     }
-                    return 34;
+                    return 60;
                 case Move.TailWhip:
                     if (accelerated)
                     {
@@ -373,7 +393,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 case Move.Breath:
                     return 120;
                 case Move.RearSlam:
-                    return 8;
+                    return 11;
                 case Move.TailWhip:
                     return 10;
                 default:
@@ -452,7 +472,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 for (int index = 1; index <= 19; index += 2)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), SpinePoint(index), Vector2.Zero,
-                        ModContent.ProjectileType<AncientCentipedeSpike>(), 100, 0f, Main.myPlayer, NPC.whoAmI, index, Identity);
+                        ModContent.ProjectileType<AncientCentipedeSpike>(), EnemyDamage.Projectile(DamageSpike), 0f, Main.myPlayer, NPC.whoAmI, index, Identity);
                 }
             }
             NPC.netUpdate = true;
@@ -639,11 +659,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                         }
                     }
 
-                    if (previousTime < 66f && time >= 66f)
+                    if (previousTime < TurnSmashLiveStart && time >= TurnSmashLiveStart)
                     {
                         PreparePose();
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, Vector2.Zero,
-                            ModContent.ProjectileType<AncientCentipedeContact>(), 125, 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                            ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(DamageTurnSmash), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                         NPC.netUpdate = true;
                     }
                 }
@@ -669,6 +689,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 }
                 else if (Clock == 20)
                 {
+                    // Re-aim at launch with the player's current run, so sprinting away during the windup doesn't dodge it.
+                    if (authority && NPC.target >= 0 && NPC.target < Main.maxPlayers && Main.player[NPC.target].active && !Main.player[NPC.target].dead
+                        && PlanLeap(Main.player[NPC.target], out Vector2 relanding, out int restation, out Vector2 relaunch, 0))
+                    {
+                        leapTarget = relanding;
+                        landingFoot = restation;
+                        launchVelocity = relaunch;
+                        NPC.netUpdate = true;
+                    }
                     NPC.velocity = launchVelocity;
                 }
                 else if (landingClock < 0)
@@ -681,7 +710,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     NPC.velocity = Vector2.Zero;
                     PreparePose();
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), Foot(landingFoot), Vector2.Zero,
-                        ModContent.ProjectileType<AncientCentipedeContact>(), 110, 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                        ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(DamageLeapLanding), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                     NPC.netUpdate = true;
                 }
                 if (landingClock >= 0)
@@ -810,6 +839,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 {
                     return 3;
                 }
+                if (move == Move.RearClaw && (target.Center.X - Foot(2).X) * facing < 0f)
+                {
+                    // Player tucked behind the hind legs: the back kick competes with the tail whip.
+                    return 3;
+                }
                 if (move == Move.Charge)
                 {
                     return 2;
@@ -827,6 +861,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 }
                 chargeEndX = target.Center.X + facing * 340f;
                 slamTarget = ResolveSlamTarget(target);
+                rearClawBack = selected == Move.RearClaw && (target.Center.X - Foot(2).X) * facing < 0f;
                 Vector2 predicted = target.Center + target.velocity * 12f;
                 breathStart = predicted + new Vector2(0f, 90f);
                 breathEnd = predicted - new Vector2(0f, 220f);
@@ -844,19 +879,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             {
                 // Fit the curling turn_right clip's travel into the available floor lane so arena walls don't block it.
                 turnTravelScale = PlanTurnTravel();
-                bool playerNearby = Math.Abs(target.Center.X - NPC.Center.X) < 540f
-                    && Math.Abs(target.Bottom.Y - NPC.Bottom.Y) < 200f;
-                float smashChance = 0.55f;
-                if (IsPressuring)
-                {
-                    smashChance = 0.70f;
-                }
-
-                turnSmash = playerNearby && Main.rand.NextFloat() < smashChance;
-                if (turnSmash)
-                {
-                    slamTarget = ResolveSlamTarget(target);
-                }
+                // Every turn is the attack version: head sweeps low and flicks up, with head and front feet live.
+                turnSmash = true;
+                slamTarget = ResolveSlamTarget(target);
 
                 Enter(Move.Turn);
                 return;
@@ -938,27 +963,30 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
         }
 
-        bool PlanLeap(Player target, out Vector2 landing, out int station, out Vector2 velocity)
+        // Leads the player: aims where they will be after the remaining windup plus the flight time, assuming
+        // they keep their current horizontal speed (capped so a dash can't send it across the arena).
+        bool PlanLeap(Player target, out Vector2 landing, out int station, out Vector2 velocity, int windupTicks = 20)
         {
             landing = Vector2.Zero;
             station = 0;
             velocity = Vector2.Zero;
-            Vector2 predicted = target.Bottom + new Vector2(target.velocity.X * 18f, 0f);
             for (int index = 0; index < 3; index++)
             {
                 int footIndex = Rig.Data.Limbs[index * 2].Upper + 2;
                 float offset = (Rig.Data.Clips["idle"].Poses[0][footIndex][0] - 50f) * -facing;
-                float horizontal = predicted.X - offset;
-                float travel = (horizontal - NPC.Bottom.X) * facing;
-                if (travel < 100f || travel > 650f || !TryFloor(new Vector2(horizontal, predicted.Y - 128f), 480f, out Vector2 floor))
-                {
-                    continue;
-                }
                 foreach (int duration in new[] { 42, 50, 58 })
                 {
+                    float lead = MathHelper.Clamp(target.velocity.X * (windupTicks + duration) * LeapLeadFactor, -LeapMaxLead, LeapMaxLead);
+                    Vector2 predicted = target.Bottom + new Vector2(lead, 0f);
+                    float horizontal = predicted.X - offset;
+                    float travel = (horizontal - NPC.Bottom.X) * facing;
+                    if (travel < 100f || travel > 760f || !TryFloor(new Vector2(horizontal, predicted.Y - 128f), 480f, out Vector2 floor))
+                    {
+                        continue;
+                    }
                     float horizontalSpeed = (floor.X - NPC.Bottom.X) / duration;
                     float verticalSpeed = (floor.Y - NPC.Bottom.Y - LeapGravity * duration * (duration - 1f) / 2f) / duration;
-                    if (horizontalSpeed * facing < 2f || horizontalSpeed * facing > 13f || verticalSpeed < -13f || verticalSpeed > -5f)
+                    if (horizontalSpeed * facing < 2f || horizontalSpeed * facing > 16f || verticalSpeed < -13f || verticalSpeed > -5f)
                     {
                         continue;
                     }
@@ -1077,6 +1105,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 case Move.MiddleClaw:
                 case Move.RearClaw:
                     int station = (int)move - (int)Move.FrontClaw;
+                    if (move == Move.RearClaw && rearClawBack)
+                    {
+                        // The back kick sweeps out behind the hind foot; keep the player in that arc.
+                        return target.Center.X - (Foot(station).X - facing * 100f);
+                    }
                     return target.Center.X - Foot(station).X;
                 case Move.RearSlam:
                     return target.Center.X - (NPC.Bottom.X + facing * 250f);
@@ -1270,14 +1303,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 }
             }
 
-            // Track the player's ground position while rearing up, locking 8 ticks before the drop so rolls can evade.
-            if (authority && Action == Move.RearSlam && Clock <= tell - 8 && NPC.target >= 0 && NPC.target < Main.maxPlayers)
+            // Track the player's ground position while rearing up, locking 12 ticks before the drop so rolls can evade.
+            if (authority && Action == Move.RearSlam && Clock <= tell - 12 && NPC.target >= 0 && NPC.target < Main.maxPlayers)
             {
                 Player target = Main.player[NPC.target];
                 if (target.active && !target.dead)
                 {
                     slamTarget = ResolveSlamTarget(target);
-                    if (Clock == tell - 8)
+                    if (Clock == tell - 12)
                     {
                         NPC.netUpdate = true;
                     }
@@ -1317,17 +1350,17 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
             if (authority && Clock == tell && Action != Move.Spikes && Action != Move.Breath)
             {
-                int contactDamage = 110;
+                int contactDamage = DamageStrike;
                 if (Action == Move.RearSlam)
                 {
-                    contactDamage = 130;
+                    contactDamage = DamageRearSlam;
                 }
                 else if (Action == Move.TailWhip)
                 {
-                    contactDamage = 115;
+                    contactDamage = DamageTailWhip;
                 }
                 int projectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), ContactPoint(), Vector2.Zero,
-                    ModContent.ProjectileType<AncientCentipedeContact>(), contactDamage, 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                    ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(contactDamage), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                 if (Action == Move.Charge)
                 {
                     tsorcGlobalProjectile.SetDefenseTraits(projectile, AttackDefenseTraits.BypassesActiveShield);
@@ -1344,7 +1377,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     float spread = MathHelper.ToRadians((index - 2) * 14f) + Main.rand.NextFloat(-0.025f, 0.025f);
                     Vector2 velocity = axis.RotatedBy(spread) * DemonBreath.Speed;
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity,
-                        ModContent.ProjectileType<CentipedeBlightBreath>(), 85, 0f, Main.myPlayer, NPC.whoAmI, Identity);
+                        ModContent.ProjectileType<CentipedeBlightBreath>(), EnemyDamage.Projectile(DamageBreath), 0f, Main.myPlayer, NPC.whoAmI, Identity);
                 }
             }
             if (authority && Clock >= tell + strike + recovery)
@@ -1475,6 +1508,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 {
                     localSlamTarget = new Vector2((slamTarget.X - NPC.Bottom.X) * -facing, slamTarget.Y - NPC.Bottom.Y);
                 }
+                Rig.BackKick = Action == Move.RearClaw && rearClawBack;
                 Rig.PoseAttack(Action, poseClock, AttackTell, returnTicks, localSlamTarget);
             }
             if (Action == Move.Stagger)
@@ -2152,7 +2186,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 captureAfterimage = true;
                 ghostTint = new Color(175, 90, 230);
             }
-            else if (Action == Move.Turn && turnSmash && TurnClipTime >= 62f && TurnClipTime < 88f && Clock % 2 == 0)
+            else if (Action == Move.Turn && turnSmash && TurnClipTime >= TurnSmashLiveStart && TurnClipTime < TurnSmashLiveEnd && Clock % 2 == 0)
             {
                 captureAfterimage = true;
                 ghostTint = new Color(235, 75, 55);
@@ -2304,6 +2338,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                             }
                         }
 
+                        CentipedeEffects.GroundEruption(impactPoint, 84f, 1f);
                         UsefulFunctions.ScreenShake(impactPoint, 13f, 22, 6f, 1800f, "AncientCentipedeTurnSmash");
                         SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.95f, Pitch = -0.4f }, impactPoint);
                         SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.9f, Pitch = -0.2f }, impactPoint);
@@ -2341,6 +2376,28 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                         SoundEngine.PlaySound(SoundID.NPCHit2 with { Volume = 0.85f, Pitch = -0.35f }, Mouth);
                     }
                     CentipedeEffects.Trail(Foot(0), new Vector2(0f, -1.6f), DustID.Bone, 2);
+                    // Telegraph: dirt crumbles off the rising chest, the planted middle legs grind into the floor,
+                    // and a rumble builds through the apex hang.
+                    float rearProgress = Clock / (float)Math.Max(1, tell);
+                    if (Main.rand.NextFloat() < 0.35f + rearProgress * 0.5f)
+                    {
+                        Dust crumble = Dust.NewDustPerfect(WorldPoint(Main.rand.Next(1, 8), Vector2.Zero) + Main.rand.NextVector2Circular(20f, 14f),
+                            Main.rand.NextBool(3) ? DustID.Stone : DustID.Dirt, new Vector2(Main.rand.NextFloat(-0.8f, 0.8f), Main.rand.NextFloat(0.5f, 2f)),
+                            30, default, Main.rand.NextFloat(1.0f, 1.35f));
+                        crumble.noGravity = false;
+                    }
+                    if (Clock % 3 == 0)
+                    {
+                        Vector2 planted = Foot(1);
+                        Dust grind = Dust.NewDustPerfect(planted + new Vector2(Main.rand.NextFloat(-24f, 24f), -2f), DustID.Dirt,
+                            new Vector2(Main.rand.NextFloat(-2.4f, 2.4f), Main.rand.NextFloat(-2.6f, -0.8f)), 40, default, Main.rand.NextFloat(0.95f, 1.25f));
+                        grind.noGravity = false;
+                    }
+                    if (rearProgress > 0.62f && Clock % 10 == 0 && Vector2.Distance(Main.LocalPlayer.Center, NPC.Center) < 1800f)
+                    {
+                        UsefulFunctions.ScreenShake(NPC.Bottom, 1.5f + 2.5f * rearProgress, 8, 4f, 1600f, "AncientCentipedeRearUp");
+                        SoundEngine.PlaySound(SoundID.DD2_ExplosiveTrapExplode with { Volume = 0.22f, Pitch = -0.7f }, NPC.Bottom);
+                    }
                 }
                 else if (Action == Move.TailWhip)
                 {
@@ -2392,7 +2449,27 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 Lighting.AddLight(ContactPoint(), 0.75f, 0.22f, 0.14f);
             }
             // Heavy upward ground-impact dust burst on FrontClaw, MiddleClaw, and RearClaw leg slams.
-            if (Action >= Move.FrontClaw && Action <= Move.RearClaw && Clock >= tell + StrikeTicks(Action) - 4 && seenClawImpactSequence != Sequence)
+            if (Action == Move.RearClaw && rearClawBack && Clock >= tell && Clock < tell + StrikeTicks(Action))
+            {
+                // Back kick sweep: bone grit and dirt flung off the hind claw along its arc.
+                CentipedeEffects.Trail(ContactPoint(), new Vector2(-facing * 2.2f, -1.4f), DustID.Dirt, 3);
+            }
+            if (Action == Move.RearClaw && rearClawBack && Clock >= tell + StrikeTicks(Action) - 4 && seenClawImpactSequence != Sequence)
+            {
+                // Back kick ends in the air behind the body: an airborne burst instead of a ground slam.
+                seenClawImpactSequence = Sequence;
+                Vector2 kickTip = ContactPoint();
+                CentipedeEffects.Burst(kickTip, DustID.Bone, 1.2f);
+                for (int index = 0; index < 18; index++)
+                {
+                    Dust clod = Dust.NewDustPerfect(kickTip + Main.rand.NextVector2Circular(18f, 18f), index % 3 == 0 ? DustID.Stone : DustID.Dirt,
+                        new Vector2(-facing * Main.rand.NextFloat(2f, 8f), Main.rand.NextFloat(-5f, 1.5f)), 30, default, Main.rand.NextFloat(1.0f, 1.45f));
+                    clod.noGravity = false;
+                }
+                UsefulFunctions.ScreenShake(kickTip, 4f, 10, 5f, 1200f, "AncientCentipedeBackKick");
+                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.8f, Pitch = -0.35f }, kickTip);
+            }
+            if (Action >= Move.FrontClaw && Action <= Move.RearClaw && !(Action == Move.RearClaw && rearClawBack) && Clock >= tell + StrikeTicks(Action) - 4 && seenClawImpactSequence != Sequence)
             {
                 seenClawImpactSequence = Sequence;
                 Vector2 clawImpact = ContactPoint();
@@ -2501,6 +2578,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                         plume.noGravity = true;
                     }
                 }
+                Vector2 eruptionPoint = impactPoint;
+                if (TryFloor(impactPoint - new Vector2(0f, 48f), 200f, out Vector2 slamFloor))
+                {
+                    eruptionPoint = slamFloor;
+                }
+                CentipedeEffects.GroundEruption(eruptionPoint, 96f, 1.15f);
                 UsefulFunctions.ScreenShake(impactPoint, 15f, 26, 6f, 1800f, "AncientCentipedeRearSlam");
                 SoundEngine.PlaySound(SoundID.Item14 with { Volume = 1f, Pitch = -0.45f }, impactPoint);
                 SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.95f, Pitch = -0.2f }, impactPoint);
@@ -2566,12 +2649,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
             else if (Action == Move.Turn && turnSmash && TurnClipTime >= 20f && TurnClipTime < 94f)
             {
-                float rampIn = MathHelper.Clamp((TurnClipTime - 20f) / 26f, 0f, 1f);
+                float rampIn = MathHelper.Clamp((TurnClipTime - 20f) / (TurnSmashLiveStart - 20f), 0f, 1f);
                 float rampOut = MathHelper.Clamp((94f - TurnClipTime) / 10f, 0f, 1f);
                 float intensity = rampIn * rampOut * 0.65f;
-                if (TurnClipTime >= 66f && TurnClipTime < 90f)
+                if (TurnClipTime >= TurnSmashLiveStart && TurnClipTime < TurnSmashLiveEnd)
                 {
-                    intensity = 0.92f * rampOut;
+                    // Live: full burn on every damaging part, pulsing like the ramming charge.
+                    intensity = (0.85f + 0.15f * MathF.Sin(Clock * 0.3f)) * rampOut;
                 }
 
                 // Glow both the head/front neck AND both front legs to telegraph their shared damage window.
@@ -3016,7 +3100,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 }
                 if (owner.Action == AncientCentipede.Move.Turn)
                 {
-                    ended = !owner.IsTurnSmashing || owner.TurnClipTime >= 90f;
+                    ended = !owner.IsTurnSmashing || owner.TurnClipTime >= AncientCentipede.TurnSmashLiveEnd;
                 }
                 if (owner.Action == AncientCentipede.Move.Leap)
                 {
@@ -3072,8 +3156,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             {
                 return !owner.IsCollapsed && owner.Sequence == (int)Projectile.ai[2]
                     && owner.IsTurnSmashing
-                    && owner.TurnClipTime >= 68f
-                    && owner.TurnClipTime < 90f;
+                    && owner.TurnClipTime >= AncientCentipede.TurnSmashLiveStart
+                    && owner.TurnClipTime < AncientCentipede.TurnSmashLiveEnd;
             }
             return owner != null && !owner.IsCollapsed && owner.Sequence == (int)Projectile.ai[2]
                 && owner.Clock >= owner.AttackTell
@@ -3144,12 +3228,94 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             return Collision.CheckAABBvLineCollision(targetHitbox.TopLeft(), targetHitbox.Size(), previous, Projectile.Center, ContactWidth, ref collision);
         }
 
+        // Knockback distance in tiles per melee move: light jabs 5, heavy slams 10.
+        static float KnockbackTiles(AncientCentipede owner)
+        {
+            if (owner.IsTurnSmashing)
+            {
+                return 9f;
+            }
+            return owner.Action switch
+            {
+                AncientCentipede.Move.Bite => 5f,
+                AncientCentipede.Move.FrontClaw => 5f,
+                AncientCentipede.Move.MiddleClaw => 6f,
+                AncientCentipede.Move.RearClaw => 6f,
+                AncientCentipede.Move.Lunge => 7f,
+                AncientCentipede.Move.TailWhip => 8f,
+                AncientCentipede.Move.Leap => 8f,
+                AncientCentipede.Move.Charge => 9f,
+                AncientCentipede.Move.RearSlam => 10f,
+                _ => 6f,
+            };
+        }
+
+        // Runs on the hit player's own client (player velocity is client-owned).
+        public override void OnHitPlayer(Player target, Player.HurtInfo info)
+        {
+            AncientCentipede owner = Owner;
+            if (owner == null)
+            {
+                return;
+            }
+            int direction = Math.Sign(target.Center.X - Projectile.Center.X);
+            if (direction == 0)
+            {
+                direction = Math.Sign(target.Center.X - owner.NPC.Center.X);
+            }
+            if (direction == 0)
+            {
+                direction = 1;
+            }
+            target.GetModPlayer<CentipedeKnockbackPlayer>().Launch(direction, KnockbackTiles(owner));
+        }
+
         public override void OnKill(int timeLeft)
         {
             CentipedeEffects.Burst(Projectile.Center, DustID.Bone, 0.5f);
         }
 
         public override bool PreDraw(ref Color lightColor) => false;
+    }
+
+    /// <summary>
+    /// The Ancient Centipede's melee hits shove the player a fixed number of tiles: horizontal speed is held for
+    /// ShoveTicks (overriding input and air drag) with a small hop, and stops early against a wall. It ignores
+    /// knockback immunity on purpose: these are heavy boss blows.
+    /// </summary>
+    public sealed class CentipedeKnockbackPlayer : ModPlayer
+    {
+        const int ShoveTicks = 14;
+        int shoveTicks;
+        float shoveSpeed;
+
+        public void Launch(int direction, float tiles)
+        {
+            shoveTicks = ShoveTicks;
+            shoveSpeed = direction * tiles * 16f / ShoveTicks;
+            Player.velocity.X = shoveSpeed;
+            Player.velocity.Y = Math.Min(Player.velocity.Y, -4.5f);
+        }
+
+        public override void PreUpdateMovement()
+        {
+            if (shoveTicks <= 0)
+            {
+                return;
+            }
+            if (Player.dead || !Player.active)
+            {
+                shoveTicks = 0;
+                return;
+            }
+            shoveTicks--;
+            Player.velocity.X = shoveSpeed;
+            // Hit a wall: the shove ends there instead of grinding against it.
+            if (Collision.SolidCollision(Player.position + new Vector2(Math.Sign(shoveSpeed) * 4f, 0f), Player.width, Player.height - 4))
+            {
+                shoveTicks = 0;
+            }
+        }
     }
 
     public sealed class AncientCentipedeSpike : ModProjectile
@@ -3288,8 +3454,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 
         internal static void Unload()
         {
-            light?.Dispose();
+            // Unload runs on a worker thread; dispose on the main thread.
+            Texture2D old = light;
             light = null;
+            if (old != null)
+            {
+                Main.QueueMainThreadAction(() => old.Dispose());
+            }
         }
 
         internal static void Trail(Vector2 point, Vector2 velocity, int bodyType, int count)
@@ -3309,6 +3480,84 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             Dust haze = Dust.NewDustPerfect(point + Main.rand.NextVector2Circular(12, 8), DustID.Smoke, velocity * 0.4f, 150, new Color(90, 65, 62), 0.65f);
             haze.fadeIn = 1.4f;
             haze.noGravity = true;
+        }
+
+        /// <summary>
+        /// Heavy ground eruption for the stomps: arcing gravity clods of the actual floor material thrown up
+        /// and outward, a tall central geyser, ground-skimming shock jets, and a low settling dust skirt.
+        /// </summary>
+        internal static void GroundEruption(Vector2 floor, float halfWidth, float strength = 1f)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+            // Sample the floor tile so the clods match the ground (dirt, stone, mud, sand...).
+            int tileX = (int)(floor.X / 16f);
+            int tileY = (int)((floor.Y + 4f) / 16f);
+            bool hasTile = WorldGen.InWorld(tileX, tileY, 2) && Main.tile[tileX, tileY].HasTile && Main.tileSolid[Main.tile[tileX, tileY].TileType];
+
+            int clods = (int)(70 * strength);
+            for (int index = 0; index < clods; index++)
+            {
+                float spread = Main.rand.NextFloat(-1f, 1f);
+                Vector2 spawn = floor + new Vector2(spread * halfWidth, -2f);
+                // Outer clods fly wider and flatter, inner clods higher.
+                Vector2 velocity = new Vector2(spread * Main.rand.NextFloat(3f, 9.5f), -Main.rand.NextFloat(4.5f, 13f) * (1.15f - Math.Abs(spread) * 0.45f)) * strength;
+                Dust clod;
+                if (hasTile && index % 2 == 0)
+                {
+                    int made = WorldGen.KillTile_MakeTileDust(tileX + Main.rand.Next(-2, 3), tileY, Main.tile[tileX, tileY]);
+                    clod = Main.dust[made];
+                    clod.position = spawn;
+                    clod.velocity = velocity;
+                    clod.scale = Main.rand.NextFloat(1.05f, 1.6f);
+                }
+                else
+                {
+                    int type = DustID.Dirt;
+                    if (index % 5 == 1)
+                    {
+                        type = DustID.Stone;
+                    }
+                    else if (index % 7 == 3)
+                    {
+                        type = DustID.Mud;
+                    }
+                    clod = Dust.NewDustPerfect(spawn, type, velocity, 20, default, Main.rand.NextFloat(1.1f, 1.7f));
+                }
+                clod.noGravity = false;
+            }
+
+            // Central geyser column.
+            for (int index = 0; index < (int)(26 * strength); index++)
+            {
+                Dust geyser = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-18f, 18f), -2f), DustID.Dirt,
+                    new Vector2(Main.rand.NextFloat(-1.6f, 1.6f), -Main.rand.NextFloat(9f, 16f)) * strength, 10, default, Main.rand.NextFloat(1.2f, 1.8f));
+                geyser.noGravity = false;
+            }
+
+            // Ground-skimming shock jets racing out along the floor.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int jet = 0; jet < (int)(16 * strength); jet++)
+                {
+                    Dust skim = Dust.NewDustPerfect(floor + new Vector2(side * Main.rand.NextFloat(8f, halfWidth), -3f),
+                        jet % 4 == 0 ? DustID.Stone : DustID.Dirt,
+                        new Vector2(side * Main.rand.NextFloat(6f, 13f), -Main.rand.NextFloat(0.6f, 2.8f)), 30, default, Main.rand.NextFloat(1.0f, 1.45f));
+                    skim.noGravity = true;
+                }
+            }
+
+            // Low brown dust skirt that hangs and settles.
+            for (int index = 0; index < (int)(22 * strength); index++)
+            {
+                Dust skirt = Dust.NewDustPerfect(floor + new Vector2(Main.rand.NextFloat(-halfWidth * 1.3f, halfWidth * 1.3f), -6f), DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-3.5f, 3.5f), -Main.rand.NextFloat(0.4f, 2f)), 120, new Color(120, 92, 66), 1.1f);
+                skirt.fadeIn = 1.8f;
+                skirt.noGravity = true;
+                skirt.noLight = true;
+            }
         }
 
         internal static void Burst(Vector2 point, int bodyType, float strength = 1f)

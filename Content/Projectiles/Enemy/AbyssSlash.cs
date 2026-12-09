@@ -22,6 +22,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         const float FanCrescentDrawSize = 76f;
         // Golden-ratio step per projectile identity: a 0..1 noise phase that differs for every crescent in a ring.
         const float FanNoisePhaseStep = 0.618f;
+        // One pixel filter for every layer of the fan projectile: the nebula crescent is already 2px, so the
+        // ribbon, orbit and turn pulse (and ArtoriasFanSourceVFX's release knot) snap to the same 2px grid.
+        internal const float FanPixelBlockSize = 2f;
 
         bool UsesFanBoomerangVFX => Projectile.ai[1] >= 0.5f;
         // ai[2] = Spiral Fan's sweep direction (+1/-1), so the crescents spin the way the fan turns.
@@ -189,9 +192,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 // Ribbon and orbit keep the travel heading, not the spin: they describe the path.
                 ArtoriasVFX.DrawBoomerangRibbon(Projectile.Center - direction * 40f,
                     rotation + MathHelper.PiOver2, new Vector2(38f, 116f),
-                    returning, curveDirection: 1f, opacity: 0.88f * fade);
+                    returning, curveDirection: 1f, opacity: 0.88f * fade, pixelBlockSize: FanPixelBlockSize);
                 ArtoriasVFX.DrawBoomerangOrbit(Projectile.Center, Vector2.One * 92f,
-                    rotation * 0.28f, returning, curveDirection: 1f, opacity: 0.86f * fade);
+                    rotation * 0.28f, returning, curveDirection: 1f, opacity: 0.86f * fade,
+                    pixelBlockSize: FanPixelBlockSize);
 
                 // The spinning nebula crescent on top (procedural; replaced the purple sprite crescent). Its dense
                 // body and silver inner edge carry the projectile's silhouette over the ribbon and orbit.
@@ -203,7 +207,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 {
                     float pulseProgress = _fanStateTicks / (float)FanTurnPulseTicks;
                     Vector2 pulseSize = Vector2.One * MathHelper.Lerp(74f, 108f, pulseProgress);
-                    ArtoriasVFX.DrawBoomerangPulse(Projectile.Center, pulseSize, pulseProgress, 0.88f);
+                    ArtoriasVFX.DrawBoomerangPulse(Projectile.Center, pulseSize, pulseProgress, 0.88f,
+                        FanPixelBlockSize);
                 }
                 return false;
             }

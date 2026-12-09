@@ -20,11 +20,34 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses
 {
     [AutoloadBossHead]
-    class Slogra : ModNPC
+    class Slogra : ModNPC, IStaggerable
     {
-        int tridentDamage = 20;
-        //Since burning spheres are an NPC, not a projectile, this damage does not get doubled!
-        int burningSphereDamage = 120;
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 90;
+        const int DamageTrident = 80;
+        const int DamageBurningSphere = 120;   // burning spheres are NPCs spawned after stat scaling: they get the scaled value directly
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger breaks the dash or leap (windup included) and restarts the attack cooldown.
+            if (moveTimer >= baseCooldown - 60)
+            {
+                moveTimer = 0;
+                pickedTrajectory = Vector2.Zero;
+            }
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the AI holds while the poise system roots him.
+            BossStagger.DazeDust(NPC, DustID.Demonite);
+            return false;
+        }
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[NPC.type] = 16;
@@ -39,7 +62,7 @@ namespace tsorcRevamp.NPCs.Bosses
             AnimationType = 28;
             NPC.aiStyle = -1;
             NPC.timeLeft = 22750;
-            NPC.damage = 45;
+            EnemyDamage.SetContact(NPC, DamageContact);
             NPC.defense = 20;
             NPC.boss = true;
             NPC.HitSound = SoundID.NPCHit1;
@@ -111,7 +134,7 @@ namespace tsorcRevamp.NPCs.Bosses
                             Vector2 velocity = UsefulFunctions.BallisticTrajectory(NPC.Center, targetPoint, 12, .1f, true, true);
                             if (velocity != Vector2.Zero && Math.Abs(velocity.X) < -velocity.Y) //No throwing if it failed to find a valid trajectory, or if it'd throw at too shallow of an angle for players to dodge
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity, ModContent.ProjectileType<EarthTrident>(), tridentDamage, 0.5f, Main.myPlayer);
+                                Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity, ModContent.ProjectileType<EarthTrident>(), EnemyDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
                             }
                         }
 
@@ -121,7 +144,7 @@ namespace tsorcRevamp.NPCs.Bosses
                         Vector2 velocity = UsefulFunctions.BallisticTrajectory(NPC.Center, Main.player[NPC.target].Center, 8, .1f, true, true);
                         if (velocity != Vector2.Zero && Math.Abs(velocity.X) < -velocity.Y) //No throwing if it failed to find a valid trajectory, or if it'd throw at too shallow of an angle for players to dodge
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.player[NPC.target].velocity / 1.5f, ModContent.ProjectileType<EarthTrident>(), tridentDamage, 0.5f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.player[NPC.target].velocity / 1.5f, ModContent.ProjectileType<EarthTrident>(), EnemyDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
                         }
                     }
 
@@ -262,7 +285,7 @@ namespace tsorcRevamp.NPCs.Bosses
                             if (gaibonDead)
                             {
                                 int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, NPCID.BurningSphere, 0);
-                                Main.npc[spawned].damage = burningSphereDamage;
+                                Main.npc[spawned].damage = EnemyDamage.ScaleContact(DamageBurningSphere);
                                 Main.npc[spawned].velocity += Main.player[NPC.target].velocity;
                                 Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/GaibonSpit2") with { Volume = 0.4f }, NPC.Center);
                                 if (Main.netMode == NetmodeID.Server)
@@ -343,7 +366,7 @@ namespace tsorcRevamp.NPCs.Bosses
                 {
                     if (moveTimer % 15 == 0)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 7), ModContent.ProjectileType<EarthTrident>(), tridentDamage, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 7), ModContent.ProjectileType<EarthTrident>(), EnemyDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
                     }
 
                     if (moveTimer % 15 == 7)
@@ -351,7 +374,7 @@ namespace tsorcRevamp.NPCs.Bosses
                         if (gaibonDead)
                         {
                             int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, NPCID.BurningSphere, 0);
-                            Main.npc[spawned].damage = burningSphereDamage;
+                            Main.npc[spawned].damage = EnemyDamage.ScaleContact(DamageBurningSphere);
                             Main.npc[spawned].velocity += Main.player[NPC.target].velocity;
                             Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/GaibonSpit2") with { Volume = 0.4f }, NPC.Center);
                             if (Main.netMode == NetmodeID.Server)

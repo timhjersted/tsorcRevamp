@@ -361,6 +361,9 @@ namespace tsorcRevamp
         // Hardmode Souls-mode rule: bonfire map warping only works while resting at a bonfire.
         // "Resting" = has the Bonfire buff, which BonfireCheckpoint.NearbyEffects refreshes within 80px of a lit bonfire.
         // The Primordial world applies the same rule in every play mode.
+        // A lit bonfire (out of boss fights) strips debuffs every tick, so zone rules must not re-add theirs while
+        // resting or they flicker on and off. During boss fights the bonfire doesn't clear debuffs, so zones keep applying.
+        public bool RestingAtBonfire => Player.HasBuff(ModContent.BuffType<Bonfire>()) && !tsorcRevampWorld.BossAlive;
         public bool BonfireWarpLocked => ((Main.hardMode && SoulsMode) || tsorcRevampWorld.PrimordialAge) && !Player.HasBuff(ModContent.BuffType<Bonfire>());
 
         // Saved per character so the Hardmode warp-lock notice prints once, including on joining a world already in Hardmode.
@@ -1606,11 +1609,11 @@ namespace tsorcRevamp
 
             if (ShadowWeight)
             {
-                Player.GetJumpState(ExtraJump.BlizzardInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
-                Player.GetJumpState(ExtraJump.FartInAJar).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
-                Player.GetJumpState(ExtraJump.TsunamiInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
-                Player.GetJumpState(ExtraJump.SandstormInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
-                Player.GetJumpState(ExtraJump.UnicornMount).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
+                Player.GetJumpState(ExtraJump.BlizzardInABottle).Disable();
+                Player.GetJumpState(ExtraJump.FartInAJar).Disable();
+                Player.GetJumpState(ExtraJump.TsunamiInABottle).Disable();
+                Player.GetJumpState(ExtraJump.SandstormInABottle).Disable();
+                Player.GetJumpState(ExtraJump.UnicornMount).Disable();
                 Player.canRocket = false;
                 Player.rocketTime = 0;
                 Player.jumpBoost = false;
@@ -2957,6 +2960,12 @@ namespace tsorcRevamp
             {
                 Player.respawnTimer = 240;
             }
+
+            // Debug mode: 3 second respawn, even during boss fights, for fast iteration.
+            if (Player.respawnTimer > 180 && ModContent.GetInstance<tsorcRevampConfig>().DebugMode)
+            {
+                Player.respawnTimer = 180;
+            }
         }
 
         public override void PostUpdateMiscEffects()
@@ -3030,13 +3039,13 @@ namespace tsorcRevamp
                 }
             }
 
-            if (Main.tile[(Player.Center / 16).ToPoint()].WallType == WallID.PinkDungeonTileUnsafe && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.SuperHardMode)
+            if (Main.tile[(Player.Center / 16).ToPoint()].WallType == WallID.PinkDungeonTileUnsafe && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.SuperHardMode && !RestingAtBonfire)
             {
                 Player.AddBuff(BuffID.WitheredWeapon, 5*60);
                 Player.AddBuff(BuffID.Blackout, 5*60);
             }
 
-            if (Main.LocalPlayer.ZoneGlowshroom && !Main.LocalPlayer.ZoneDungeon && Main.LocalPlayer.ZoneRockLayerHeight && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.SuperHardMode)
+            if (Main.LocalPlayer.ZoneGlowshroom && !Main.LocalPlayer.ZoneDungeon && Main.LocalPlayer.ZoneRockLayerHeight && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && tsorcRevampWorld.SuperHardMode && !RestingAtBonfire)
             {
                 Player.AddBuff(BuffID.WaterCandle, 4*60);
                 Player.AddBuff(BuffID.MoonLeech, 4*60);
@@ -3046,7 +3055,7 @@ namespace tsorcRevamp
             // Brick wall used by the Forbidden dungeon, so nearby Jungle terrain is unaffected.
             // This is shared by the original and Remix Adventure maps. The Ornstein and Smough arena uses the same
             // wall: Suppressed lifts during that encounter, while Torn Wings stays on as part of its anti-air rules.
-            if (Player.ZoneLihzhardTemple && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode)
+            if (Player.ZoneLihzhardTemple && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && !RestingAtBonfire)
             {
                 Player.AddBuff(ModContent.BuffType<TornWings>(), 1 * 60, false);
 
@@ -3067,7 +3076,7 @@ namespace tsorcRevamp
                 bool inShadowTempleWall = playerWallTile.WallType == WallID.PinkDungeonUnsafe;
                 bool aboveAbyssDungeon = playerTile.Y < 1950;
 
-                if (inShadowTempleWall && aboveAbyssDungeon)
+                if (inShadowTempleWall && aboveAbyssDungeon && !RestingAtBonfire)
                 {
                     Player.AddBuff(ModContent.BuffType<WeightOfShadow>(), 1 * 60, false);
                 }
@@ -3077,29 +3086,26 @@ namespace tsorcRevamp
             // at 1s, so it drops off a second after leaving the biome.
             bool inMountlessBiome = Player.ZoneSnow || Player.ZoneDesert || Player.ZoneUndergroundDesert;
 
-            if (inMountlessBiome)
+            if (inMountlessBiome && !RestingAtBonfire)
             {
                 Player.AddBuff(ModContent.BuffType<TreacherousTerrain>(), 1 * 60, false);
             }
 
             // Original Adventure map only (Remix has its own Seath ice-biome block below): the SHM ice biome tears
             // the player's wings and suppresses them until Seath is slain (permanent, read from NewSlain). Lifted while
-            // any boss is alive, and Suppressed is skipped at a lit bonfire so it can't re-add right after Suppressed deletes itself.
+            // any boss is alive, and skipped while RestingAtBonfire.
             bool seathSlain = tsorcRevampWorld.BossDefeated(ModContent.NPCType<SeathTheScalelessHead>());
 
             if (Player.ZoneSnow && (Player.ZoneDirtLayerHeight || Player.ZoneRockLayerHeight)
                 && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && !tsorcRevampWorld.RemixMap
-                && tsorcRevampWorld.SuperHardMode && !seathSlain && !tsorcRevampWorld.BossAlive)
+                && tsorcRevampWorld.SuperHardMode && !seathSlain && !tsorcRevampWorld.BossAlive && !RestingAtBonfire)
             {
                 Player.AddBuff(ModContent.BuffType<TornWings>(), 1 * 60, false);
-
-                if (!Player.HasBuff(ModContent.BuffType<Bonfire>()))
-                {
-                    Player.AddBuff(ModContent.BuffType<Suppressed>(), 1 * 60, false);
-                }
+                Player.AddBuff(ModContent.BuffType<Suppressed>(), 1 * 60, false);
             }
 
-            if (tsorcRevampWorld.RemixMap)
+            // Remix zone debuffs: all skipped while RestingAtBonfire.
+            if (tsorcRevampWorld.RemixMap && !RestingAtBonfire)
             {
                 if (!Main.LocalPlayer.ZoneHallow && Main.tile[(Player.Center / 16).ToPoint()].WallType == WallID.HallowUnsafe2 && ModContent.GetInstance<tsorcRevampConfig>().AdventureMode && Main.hardMode)
                 {
@@ -3472,13 +3478,13 @@ namespace tsorcRevamp
             oldPos[0] = Player.position;
             //Main.NewText("" + Player.lifeRegen);
 
-            if (Player.ZoneGraveyard) { Player.AddBuff(BuffID.WaterCandle, 2); }
+            if (Player.ZoneGraveyard && !RestingAtBonfire) { Player.AddBuff(BuffID.WaterCandle, 2); }
 
             // World-wide SHM underground rule. Keep this separate from the biome rules so removing it
             // later restores their original coverage. A boss pauses refreshes; existing stacks expire in 1s.
             if (tsorcRevampWorld.SuperHardMode && !tsorcRevampWorld.PrimordialAge && Player.Center.Y > Main.worldSurface * 16.0
                 && !tsorcRevampWorld.BossAlive
-                && !Player.HasBuff(ModContent.BuffType<Bonfire>()))
+                && !RestingAtBonfire)
             {
                 Player.AddBuff(ModContent.BuffType<Suppressed>(), 60);
             }
@@ -3490,7 +3496,7 @@ namespace tsorcRevamp
             // (already-applied stacks just expire within their 60-tick duration).
             if (Player.ZoneDungeon && tsorcRevampWorld.SuperHardMode && !tsorcRevampWorld.PrimordialAge
                 && !tsorcRevampWorld.BossAlive
-                && !Player.HasBuff(ModContent.BuffType<Bonfire>()))
+                && !RestingAtBonfire)
             {
                 Player.AddBuff(ModContent.BuffType<Suppressed>(), 60);
             }

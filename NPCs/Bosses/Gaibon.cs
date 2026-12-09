@@ -22,10 +22,36 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses
 {
     [AutoloadBossHead]
-    class Gaibon : ModNPC
+    class Gaibon : ModNPC, IStaggerable
     {
-        //Since burning spheres are an NPC, not a projectile, this damage does not get doubled!
-        int burningSphereDamage = 90;
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 80;
+        const int DamageFireball = 90;   // the fireball NPCs and burning spheres (contact damage)
+        const int DamageLob = 88;        // Crystal Fire lob
+        // Fireballs are NPCs spawned after stat scaling, so they get the difficulty-scaled value directly (ai3 carries it to clients).
+        static int FireballContact => EnemyDamage.ScaleContact(DamageFireball);
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger cancels the current volley's charge: the move restarts its windup once he recovers.
+            Timer = 0;
+            reachedTarget = false;
+            flightTimer = 0;
+            flyingTime = 0;
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the wings falter and he sags, reeling, until the stun ends.
+            BossStagger.FlyerReel(NPC, DustID.InfernoFork, 3.5f, 30f);
+            NPC.rotation = NPC.velocity.X * 0.08f;
+            return false;
+        }
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[NPC.type] = 2;
@@ -48,8 +74,9 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.value = 130000;
             NPC.noTileCollide = true;
             NPC.noGravity = true;
-            NPC.damage = 40;
+            EnemyDamage.SetContact(NPC, DamageContact);
             despawnHandler = new NPCDespawnHandler(DustID.Torch);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
 
             CurrentMove = Bombardment;
         }
@@ -110,7 +137,7 @@ namespace tsorcRevamp.NPCs.Bosses
                     if (Main.GameUpdateCount % 60 == 0)
                     {
                         int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y - 48, NPCID.BurningSphere, 0);
-                        Main.npc[spawned].damage = burningSphereDamage;
+                        Main.npc[spawned].damage = FireballContact;
                         Main.npc[spawned].velocity += Main.player[NPC.target].velocity;
                         Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/GaibonSpit2") with { Volume = 0.4f }, NPC.Center);
                         if (Main.netMode == NetmodeID.Server)
@@ -180,8 +207,8 @@ namespace tsorcRevamp.NPCs.Bosses
 
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai0: burningSphereDamage, ai1: 0, ai2: 5);
-                    Main.npc[spawned].damage = burningSphereDamage;
+                    int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai1: 0, ai2: 5, ai3: FireballContact);
+                    Main.npc[spawned].damage = FireballContact;
                     Main.npc[spawned].velocity = new Vector2(0, 8);
                     Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/GaibonSpit2") with { Volume = 0.3f }, NPC.Center);
                     if (Main.netMode == NetmodeID.Server)
@@ -245,8 +272,8 @@ namespace tsorcRevamp.NPCs.Bosses
                         {
                             Vector2 position = NPC.Center + new Vector2(0, 80).RotatedBy(i * MathHelper.Pi / 5);
                             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, Target.Center, 8);
-                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai0: burningSphereDamage, ai1: velocity.X, ai2: velocity.Y, Target: NPC.target);
-                            Main.npc[spawned].damage = burningSphereDamage;
+                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai1: velocity.X, ai2: velocity.Y, ai3: FireballContact, Target: NPC.target);
+                            Main.npc[spawned].damage = FireballContact;
                             Main.npc[spawned].velocity = new Vector2(0, 8);
                             if (Main.netMode == NetmodeID.Server)
                             {
@@ -319,8 +346,8 @@ namespace tsorcRevamp.NPCs.Bosses
                             position += NPC.Center;
                             velocity.Normalize();
                             velocity *= 6;
-                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai0: burningSphereDamage, ai1: velocity.X, ai2: velocity.Y, Target: NPC.target);
-                            Main.npc[spawned].damage = burningSphereDamage;
+                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai1: velocity.X, ai2: velocity.Y, ai3: FireballContact, Target: NPC.target);
+                            Main.npc[spawned].damage = FireballContact;
                             Main.npc[spawned].velocity = new Vector2(0, 8);
                             if (Main.netMode == NetmodeID.Server)
                             {
@@ -368,8 +395,8 @@ namespace tsorcRevamp.NPCs.Bosses
                     velocity += Target.velocity / 1.5f;
                     if (velocity != Vector2.Zero && Math.Abs(velocity.X) < -velocity.Y) //No throwing if it failed to find a valid trajectory, or if it'd throw at too shallow of an angle for players to dodge
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), burningSphereDamage / 4, 0.5f, Main.myPlayer);
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), burningSphereDamage / 4, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), EnemyDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), EnemyDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
                     }
                 }
             }
@@ -422,8 +449,8 @@ namespace tsorcRevamp.NPCs.Bosses
                             position += NPC.Center;
                             velocity.Normalize();
                             velocity *= 6;
-                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai0: burningSphereDamage, ai1: velocity.X, ai2: velocity.Y, Target: NPC.target);
-                            Main.npc[spawned].damage = burningSphereDamage;
+                            int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)position.X, (int)position.Y, ModContent.NPCType<NPCs.Enemies.GaibonFireball>(), ai1: velocity.X, ai2: velocity.Y, ai3: FireballContact, Target: NPC.target);
+                            Main.npc[spawned].damage = FireballContact;
                             Main.npc[spawned].velocity = new Vector2(0, 8);
                             if (Main.netMode == NetmodeID.Server)
                             {

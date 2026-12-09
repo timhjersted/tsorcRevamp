@@ -40,7 +40,17 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         public const int FireWaveSlamPressureTell = 40;
         public const int FireWaveSlamStrikeTicks = 8;
         public const float SweepPushSpeed = 12.5f;
-        public const float ReapingPushSpeed = 10.5f;
+        // Ground covered by a staff sweep's push-in (the old 12.5 px/tick over ~12 push ticks).
+        public const float SweepPushDistance = SweepPushSpeed * 12f;
+        public const float UnderhandExtraPush = 6f * 16f;          // Underhand: +6 tiles
+        public const float OverhandPushScale = 3f;                 // Overhand: 3x push-in
+        public const float FlameComboOpenerPushScale = 4f;         // Flame Combo opening swing: 4x push-in
+        // Reaping Low Sweep push-in: 16 live ticks at 19 px/tick, ~19 tiles, so the low sweep carries him past the player.
+        public const float ReapingPushSpeed = 19f;
+        // Low flame trail the reaping sweep leaves along the floor: short enough to jump over.
+        public const float ReapingTrailHeight = 34f;
+        public const int ReapingTrailOvershoot = 4;   // extra flame columns laid past where the sweep ends
+        public const float SlamLurchSpeed = 11f;
         public const int SkullPassTell = 60;
         public const int SkullPassInterval = 20;
         public const int SkullPassCount = 8;
@@ -53,10 +63,26 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         public const int DashTell = 60;
         public const int DashTicks = 120;
         public const float DashSpeed = 24f;
-        public const float MeleeRushSpeed = 15.5f;
-        public const int MeleeRushMaxTicks = 54;
+        // No sprinting to close the gap: when a melee move starts out of reach he walks in calmly with the staff
+        // thrust at the player while a gale drags them toward him (TickWindPull), until a swing plus its push-in reaches.
+        public const float PullWalkSpeed = 2.2f;
+        public const int PullMaxTicks = 150;        // give up after 2.5s and only swing if it can connect
+        // Every RestEveryAttacks attacks he takes a breather: lands if flying, then walks toward the player for RestTicks.
+        public const int RestEveryAttacks = 3;
+        public const int RestTicks = 90;
+        const float PullRadius = 1000f;
+        const float PullDeadzone = 70f;
+        const float PullAccel = 0.3f;
+        const float PullMaxSpeed = 5.5f;
         public const int SweepTicks = 16;
+        public const int FaultTell = 52;
+        // Horizontal staff reach from the shoulder, used to skip swings at air.
+        // He keeps the idle (head-end) grip for melee too, so reach is ~94px shorter than the old butt-end grip.
+        public const float MeleeSwingReach = 125f;
+        // Fraction of max life at which he stops to summon the Ancient Centipede.
+        public const float CentipedeSummonHealth = 0.65f;
         public bool IsStaffSweep => Action == Move.Underhand || Action == Move.Overhand || Action == Move.FlameCombo;
+        bool IsMeleeGrip => IsStaffSweep || Action == Move.StaffDash || Action == Move.Reaping || Action == Move.FireWaveSlam;
         public bool IsPressuring => pressureAttacks > 0 || surgeAttack;
 
         public Move Action { get; private set; }
@@ -111,10 +137,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     label = "Teleport Ambush";
                 }
+                else if (Action == Move.Step)
+                {
+                    label = "Teleport Step + Cinder Comet Cast";
+                }
 
                 if (Action != Move.Neutral && surgeAttack)
                 {
                     label += " [Pressure]";
+                }
+
+                // Hazards that outlive the move that cast them, so the readout doesn't fall back to "Idle" while they're live.
+                int comets = ActiveVesselCount();
+                if (comets > 0)
+                {
+                    label += comets > 1 ? $" + Cinder Comet x{comets}" : " + Cinder Comet";
+                }
+                if (cragChainLeft > 0)
+                {
+                    label += $" + Crag Chain ({cragChainLeft} left)";
                 }
 
                 return label;
@@ -163,9 +204,41 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         bool surgeAttack;
         bool sweepAdvancing;
         bool meleeRushing;
+        float reapTrailX = float.NaN;
         int meleeRushTicks;
         bool stepAmbush;
         byte wheelStage;
+        // Ceiling Crag chain: extra slabs keep dropping on the player while Lich carries on attacking.
+        public const int CragChainInterval = 90;
+        public const int CragChainTell = 72;
+
+        // Real Expert damage per hit, before defense. Spawn with EnemyDamage.Projectile(...); contact via EnemyDamage.SetContact.
+        // Children that pass Projectile.damage on (fire-wave columns, spike chunks) inherit the scaling automatically.
+        public const int DamageContact = 0;          // the body never hurts; only attacks do
+        public const int DamageCrag = 190;
+        public const int DamageSweepStrike = 210;
+        public const int DamageSlamStrike = 240;
+        public const int DamageDashStrike = 210;
+        public const int DamageReapingStrike = 180;
+        public const int DamageReapingTrail = 120;
+        public const int DamageFireWave = 160;
+        public const int DamageFissureSpike = 180;
+        public const int DamageFlankSpike = 160;
+        public const int DamageTombfallPulse = 260;
+        public const int DamageMeteor = 180;
+        public const int DamageFireLance = 160;
+        public const int DamageFlankVolley = 160;
+        public const int DamageIchorRain = 160;
+        public const int DamageCometContact = 150;
+        public const int DamageCometShard = 150;
+        public const int DamageSkull = 200;
+        public const int DamageShadowflame = 200;
+        int cragChainLeft;
+        int cragChainTimer;
+        float gripSlide = EarthFiendLichRig.CastGripSlide;
+        float pullPose; // 0-1 blend of the staff-thrust pose while wind-pulling (client-side visual)
+        int attacksSinceRest; // server: attacks since the last forced breather
+        bool restPending;     // server: the next grounded Neutral gets the RestTicks breather
         float hitFlash;
         readonly List<EarthFiendLichRig.Snapshot> afterimages = new();
         Vector2 previousSweepHead;
@@ -225,7 +298,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.width = 88;
             NPC.height = 180;
             NPC.lifeMax = 350000;
-            NPC.damage = 120;
+            EnemyDamage.SetContact(NPC, DamageContact);
             NPC.defense = 82;
             NPC.value = 600000;
             NPC.npcSlots = 10;
@@ -240,6 +313,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             despawn = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.EarthFiendLich.DespawnHandler"), Color.DarkGreen, DustID.GreenFairy);
             rig = new EarthFiendLichRig(Mod);
             // Poise tuning belongs to GlobalNPC.PopulatePoiseProfiles; a break cancels unreleased casts.
+            // He stays staggered a second longer than the 3s boss default.
+            tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            poise.StaggerDurationTicks = tsorcRevampGlobalNPC.BossStaggerDurationTicks + 60;
+            poise.PoiseBreakCooldownTicks = poise.StaggerDurationTicks + 240;
         }
 
         public override void Unload()
@@ -291,6 +368,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             writer.Write(meleeRushTicks);
             writer.Write(stepAmbush);
             writer.Write(wheelStage);
+            writer.Write(cragChainLeft);
+            writer.Write(cragChainTimer);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -336,6 +415,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             meleeRushTicks = reader.ReadInt32();
             stepAmbush = reader.ReadBoolean();
             wheelStage = reader.ReadByte();
+            cragChainLeft = reader.ReadInt32();
+            cragChainTimer = reader.ReadInt32();
             previousFeet = NPC.Bottom;
             lastBodyX = NPC.position.X;
         }
@@ -406,6 +487,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 // Leave a brief beat for the companion without stalling Lich's pressure cadence.
                 delay = Math.Max(delay, 46);
+            }
+            if (move == Move.Neutral && restPending && !airborne)
+            {
+                // The every-third-attack breather: overrides the pressure/surge cadence clamps above.
+                restPending = false;
+                delay = Math.Max(delay, RestTicks);
             }
             if (move == Move.Landing && airborne)
             {
@@ -488,6 +575,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     pressureAttacks--;
                 }
                 actionsInMode++;
+                attacksSinceRest++;
                 cooldowns[(int)move] = 180;
                 if (move == Move.Step || move == Move.Tombfall)
                 {
@@ -536,6 +624,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 pressureAttacks = 0;
                 pressureWindow = 0;
+            }
+            if (move == Move.Death)
+            {
+                cragChainLeft = 0;
             }
             NPC.netUpdate = true;
         }
@@ -594,10 +686,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 NPC.velocity *= 0.9f;
                 return;
             }
+            // One grip for everything: the idle hold near the head. Melee ranges (MeleeSwingReach and the rush stop
+            // distances) are tuned to this shorter reach; there is no slide to the butt end for swings any more.
+            float wantedGrip = EarthFiendLichRig.CastGripSlide;
+            gripSlide = MathHelper.Lerp(gripSlide, wantedGrip, 0.3f);
+            if (Math.Abs(gripSlide - wantedGrip) < 0.5f)
+            {
+                gripSlide = wantedGrip;
+            }
             tsorcRevampGlobalNPC global = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             global.AttackTelegraphing = false;
             global.AttackCommitted = false;
-            if (authority && !centipedeSummoned && NPC.life <= NPC.lifeMax / 2 && Action == Move.Neutral
+            if (authority && !centipedeSummoned && NPC.life <= NPC.lifeMax * CentipedeSummonHealth && Action == Move.Neutral
                 && !CutsceneSystem.IsActive)
             {
                 int side = -1;
@@ -653,6 +753,21 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 previousFeet = NPC.Bottom;
                 lastBodyX = NPC.position.X;
                 return;
+            }
+            if (authority && cragChainLeft > 0 && Action != Move.Death)
+            {
+                cragChainTimer--;
+                if (cragChainTimer <= CragChainTell)
+                {
+                    // Each chained slab telegraphs in place for CragChainTell ticks, so drops land 90 ticks apart.
+                    if (FindCragSpot(target, out Vector2 cragFloor, out Vector2 cragCeiling))
+                    {
+                        SpawnCrag(cragCeiling, cragFloor, CragChainTell, true);
+                    }
+                    cragChainLeft--;
+                    cragChainTimer = CragChainInterval + CragChainTell;
+                    NPC.netUpdate = true;
+                }
             }
             if (authority)
             {
@@ -795,7 +910,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 float walkingSpeed = 1.8f;
                 if (IsPressuring)
                 {
-                    walkingSpeed = 3.3f;
+                    walkingSpeed = 2.2f; // even under pressure he walks; he never jogs to catch up
                 }
                 float desired = direction * walkingSpeed;
                 if (Math.Abs(target.Center.X - NPC.Center.X) < 110f)
@@ -803,6 +918,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     desired = 0f;
                 }
                 NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, desired, 0.12f);
+                StepOver();
                 Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
                 if (NPC.velocity.Y >= 0f)
                 {
@@ -965,6 +1081,29 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 && centipede.IsCommitting)
             {
                 wait = 10;
+                return;
+            }
+            // Breather every RestEveryAttacks attacks: land if flying, then walk calmly toward the player for RestTicks.
+            if (attacksSinceRest >= RestEveryAttacks)
+            {
+                attacksSinceRest = 0;
+                restPending = true;
+                if (airborne)
+                {
+                    Enter(Move.Landing, 0);
+                    if (destination != Vector2.Zero)
+                    {
+                        hoverGoal = destination;
+                        flightReplan = 0;
+                        return;
+                    }
+                    // Nowhere to land: take the breather hovering instead.
+                    restPending = false;
+                    Enter(Move.Neutral, 0);
+                    wait = RestTicks;
+                    return;
+                }
+                Enter(Move.Neutral, 0);
                 return;
             }
             if (pressureCooldown == 0 && !IsPressuring && !HasMajorHazard() && (!airborne || actionsInMode >= 2))
@@ -1156,7 +1295,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     continue;
                 }
-                if (move == Move.Crag && !FindCrag(target))
+                if (move == Move.Crag && (cragChainLeft > 0 || !FindCrag(target)))
                 {
                     continue;
                 }
@@ -1231,16 +1370,196 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         bool DashLane(int direction, float distance)
         {
+            // Follow the floor so single-tile rises and drops (what StepOver climbs) never block a lunge;
+            // only a real wall, a ledge or a two-tile step ends the lane.
+            float feetY = NPC.Bottom.Y;
             for (float offset = 24f; offset <= distance; offset += 24f)
             {
-                Vector2 feet = NPC.Bottom + new Vector2(direction * offset, 0f);
-                if (Collision.SolidCollision(feet - new Vector2(44f, 180f), 88, 178)
-                    || !TryFloor(feet.X, feet.Y - 16f, 48f, out Vector2 floor) || Math.Abs(floor.Y - feet.Y) > 16f)
+                float x = NPC.Bottom.X + direction * offset;
+                if (!TryFloor(x, feetY - 24f, 56f, out Vector2 floor) || Math.Abs(floor.Y - feetY) > 18f)
                 {
                     return false;
                 }
+                feetY = floor.Y;
             }
             return true;
+        }
+
+        // Lifts Lich onto a rise of up to one tile in his path, before tile collision can stop him.
+        void StepOver()
+        {
+            int direction = Math.Sign(NPC.velocity.X);
+            if (direction == 0 || NPC.velocity.Y < -0.5f || NPC.noGravity)
+            {
+                return;
+            }
+            Vector2 ahead = NPC.position + new Vector2(NPC.velocity.X + direction, 0f);
+            if (!Collision.SolidCollision(ahead, NPC.width, NPC.height))
+            {
+                return;
+            }
+            for (float rise = 1f; rise <= 18f; rise += 1f)
+            {
+                Vector2 lift = new(0f, rise);
+                if (!Collision.SolidCollision(ahead - lift, NPC.width, NPC.height)
+                    && !Collision.SolidCollision(NPC.position - lift, NPC.width, NPC.height))
+                {
+                    NPC.position.Y -= rise;
+                    NPC.gfxOffY += rise;
+                    NPC.stepSpeed = Math.Max(NPC.stepSpeed, 4f);
+                    if (NPC.velocity.Y > 0f)
+                    {
+                        NPC.velocity.Y = 0f;
+                    }
+                    return;
+                }
+            }
+        }
+
+        void GroundMove()
+        {
+            StepOver();
+            Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+            Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+        }
+
+        // Horizontal gap the staff still has to cover after the swing's forward push-in carries him in.
+        float GapAfterPush(Player target, float pushDistance)
+        {
+            float ahead = (target.Center.X - NPC.Center.X) * facing;
+            float push = 0f;
+            if (pushDistance > 0f && DashLane(facing, 56f))
+            {
+                push = Math.Min(pushDistance, Math.Max(0f, ahead - 70f));
+            }
+            return Math.Max(0f, Math.Abs(target.Center.X - NPC.Center.X) - target.width * 0.5f - push);
+        }
+
+        // Keep walking in and wind-pulling while the swing (with its push-in) still falls short, for up to PullMaxTicks.
+        bool ShouldWindPull(Player target, float pushDistance)
+        {
+            return meleeRushTicks < PullMaxTicks
+                && (target.Center.X - NPC.Center.X) * facing > 0f
+                && GapAfterPush(target, pushDistance) > MeleeSwingReach
+                && Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
+        }
+
+        // One tick of the wind pull, on every machine: he walks in calmly while each client drags its own player
+        // toward him (player velocity is client-owned) and white wind streams from the player into the staff head.
+        void TickWindPull(Player target)
+        {
+            NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * PullWalkSpeed, 0.2f);
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            float ramp = MathHelper.Clamp(meleeRushTicks / 20f, 0f, 1f);
+            Player local = Main.LocalPlayer;
+            if (local != null && local.active && !local.dead)
+            {
+                Vector2 toLich = NPC.Center - local.Center;
+                float distance = toLich.Length();
+                if (distance < PullRadius && distance > PullDeadzone)
+                {
+                    // Mostly horizontal: it drags you along the ground rather than plucking you into the air.
+                    Vector2 pullDirection = new Vector2(toLich.X, toLich.Y * 0.35f).SafeNormalize(Vector2.Zero);
+                    if (Vector2.Dot(local.velocity, pullDirection) < PullMaxSpeed)
+                    {
+                        local.velocity += pullDirection * PullAccel * ramp;
+                    }
+                }
+            }
+
+            Vector2 staff = StaffHead;
+            if (meleeRushTicks == 1)
+            {
+                SoundEngine.PlaySound(SoundID.DD2_BookStaffCast with { Volume = 0.7f, Pitch = -0.2f }, staff);
+            }
+            if (meleeRushTicks % 28 == 1)
+            {
+                SoundEngine.PlaySound(SoundID.Item66 with { Volume = 0.5f, Pitch = -0.35f }, staff);
+            }
+            EmitWindPullDust(target, staff, ramp);
+        }
+
+        void EmitWindPullDust(Player target, Vector2 staff, float ramp)
+        {
+            Vector2 toTarget = target.Center - staff;
+            float length = Math.Max(60f, toTarget.Length());
+            Vector2 lane = toTarget / length;
+            Vector2 across = new(-lane.Y, lane.X);
+
+            // Streams: motes born all along the lane (densest around the player) racing into the staff head.
+            int streamCount = 3 + (int)(4 * ramp);
+            for (int index = 0; index < streamCount; index++)
+            {
+                float along = Main.rand.NextFloat(0.15f, 1.1f);
+                along = MathF.Sqrt(along) * length;
+                Vector2 spot = staff + lane * along + across * Main.rand.NextFloat(-46f, 46f) * (along / length);
+                Vector2 velocity = (staff - spot).SafeNormalize(-lane) * Main.rand.NextFloat(7f, 12f);
+                Dust gust = Dust.NewDustPerfect(spot, DustID.Cloud, velocity, 110, new Color(238, 246, 255), Main.rand.NextFloat(0.95f, 1.45f));
+                gust.noGravity = true;
+            }
+
+            // Wind streaks: thin fast white lines whipping past the player toward him.
+            if (Main.rand.NextBool(2))
+            {
+                Vector2 streakSpot = target.Center + Main.rand.NextVector2Circular(60f, 40f);
+                Dust streak = Dust.NewDustPerfect(streakSpot, DustID.SnowflakeIce, -lane * Main.rand.NextFloat(9f, 14f), 40, Color.White, Main.rand.NextFloat(0.85f, 1.2f));
+                streak.noGravity = true;
+            }
+
+            // Dust kicked off the ground under the player, dragged the same way.
+            if (Main.rand.NextBool(3))
+            {
+                Dust kick = Dust.NewDustPerfect(target.Bottom + new Vector2(Main.rand.NextFloat(-18f, 18f), -4f), DustID.Smoke,
+                    new Vector2(-lane.X * Main.rand.NextFloat(3f, 6f), -Main.rand.NextFloat(0.4f, 1.4f)), 140, new Color(228, 236, 245), Main.rand.NextFloat(0.75f, 1f));
+                kick.fadeIn = 1.4f;
+                kick.noGravity = true;
+            }
+
+            // Vortex: a tight white swirl spinning at the staff head where the wind is drawn in.
+            for (int index = 0; index < 2; index++)
+            {
+                float angle = meleeRushTicks * 0.32f + index * MathHelper.Pi;
+                Vector2 rim = staff + angle.ToRotationVector2() * 22f;
+                Vector2 tangent = new Vector2(-MathF.Sin(angle), MathF.Cos(angle)) * 3f + (staff - rim) * 0.12f;
+                Dust swirl = Dust.NewDustPerfect(rim, DustID.Cloud, tangent, 100, new Color(245, 250, 255), Main.rand.NextFloat(1f, 1.4f));
+                swirl.noGravity = true;
+            }
+        }
+
+        // One low flame column on the floor under x (server/singleplayer). Leans back the way he swept from.
+        void SpawnReapingFlame(float x)
+        {
+            if (!TryFloor(x, NPC.Bottom.Y - 48f, 160f, out Vector2 floor))
+            {
+                return;
+            }
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), floor, Vector2.Zero, ModContent.ProjectileType<LichFireWaveColumn>(),
+                EnemyDamage.Projectile(DamageReapingTrail), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -facing * ReapingTrailHeight);
+        }
+
+        // Owl-Father-style connect check: the swing's reach plus the ground its forward push covers must
+        // actually reach the player, or Lich does not swing at empty air.
+        bool SwingCanConnect(Player target, float pushDistance, float rise, float drop)
+        {
+            float ahead = (target.Center.X - NPC.Center.X) * facing;
+            if (ahead < -70f)
+            {
+                return false;
+            }
+            if (GapAfterPush(target, pushDistance) > MeleeSwingReach)
+            {
+                return false;
+            }
+            // Vertical envelope of the arc relative to the feet; a player high in the air is out of reach.
+            if (target.Bottom.Y < NPC.Bottom.Y - rise || target.Top.Y > NPC.Bottom.Y + drop)
+            {
+                return false;
+            }
+            return Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
         }
 
         bool CanTakeoff()
@@ -1508,6 +1827,35 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         bool FindCrag(Player target)
         {
+            if (!FindCragSpot(target, out Vector2 floor, out Vector2 ceiling))
+            {
+                return false;
+            }
+            mark = floor;
+            destination = ceiling;
+            return true;
+        }
+
+        void SpawnCrag(Vector2 ceiling, Vector2 floor, int hold, bool chained)
+        {
+            // ai[2] carries the landing height (negative marks a chained slab that does not gate attack choice);
+            // velocity.X carries the in-place telegraph hold, read once on the first tick.
+            float landing = floor.Y;
+            if (chained)
+            {
+                landing = -floor.Y;
+            }
+            int slab = Projectile.NewProjectile(NPC.GetSource_FromAI(), ceiling + new Vector2(0f, 67f), new Vector2(hold, 0f),
+                ModContent.ProjectileType<LichCeilingCrag>(), EnemyDamage.Projectile(DamageCrag), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, landing);
+            if (slab < Main.maxProjectiles)
+            {
+                Main.projectile[slab].netUpdate = true;
+            }
+        }
+
+        bool FindCragSpot(Player target, out Vector2 mark, out Vector2 destination)
+        {
+            destination = Vector2.Zero;
             if (!TryFloor(target.Center.X, target.Bottom.Y - 32f, 260f, out mark))
             {
                 return false;
@@ -1588,7 +1936,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     continue;
                 }
-                if (projectile.ModProjectile is LichCeilingCrag crag && crag.BelongsTo(NPC))
+                if (projectile.ModProjectile is LichCeilingCrag crag && crag.BelongsTo(NPC) && !crag.Chained)
                 {
                     return true;
                 }
@@ -1703,7 +2051,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 PreparePose();
                                 Vector2 velocity = aim.RotatedBy(MathHelper.ToRadians((shotIndex - 1) * 10f)) * 11f;
                                 int projectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity,
-                                    ModContent.ProjectileType<LichIchorFragment>(), 60, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                    ModContent.ProjectileType<LichIchorFragment>(), EnemyDamage.Projectile(DamageFireLance), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                                 Main.projectile[projectile].netUpdate = true;
                             }
                         }
@@ -1732,7 +2080,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         sweepRecovery = 44;
                         sweepCockTick = 26;
                     }
-                    if (authority && (Clock < 24 || (meleeRushing && meleeRushTicks < 18) || (Action == Move.FlameCombo && Event(1, tell + SweepTicks + 8))))
+                    if (authority && (Clock < 24 || meleeRushing || (Action == Move.FlameCombo && Event(1, tell + SweepTicks + 8))))
                     {
                         int direction = Math.Sign(target.Center.X - NPC.Center.X);
                         if (direction == 0)
@@ -1748,27 +2096,59 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, 1))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), 70, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageSweepStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
-                    // Hold in the weapon-cocked-back pose and rush swiftly toward the player until in swipe range.
+                    // Hold the cocked pose; if the swing cannot reach yet, walk in and wind-pull the player until it can.
+                    // Push-in per swing: the body drives forward over the last pushLead ticks of the tell (half speed)
+                    // plus the 10 armed ticks, covering pushDistance. Longer pushes start earlier instead of only going faster.
+                    bool comboFollowUp = Action == Move.FlameCombo && Clock >= tell + SweepTicks + 8;
+                    float pushDistance = SweepPushDistance;
+                    int pushLead = 4;
+                    if (Action == Move.Underhand)
+                    {
+                        pushDistance = SweepPushDistance + UnderhandExtraPush;
+                    }
+                    else if (Action == Move.Overhand)
+                    {
+                        pushDistance = SweepPushDistance * OverhandPushScale;
+                        pushLead = 12;
+                    }
+                    else if (Action == Move.FlameCombo && !comboFollowUp)
+                    {
+                        pushDistance = SweepPushDistance * FlameComboOpenerPushScale;
+                        pushLead = 12;
+                    }
+                    float sweepPush = pushDistance / (pushLead * 0.5f + 10f);
                     if (authority && Clock == sweepCockTick)
                     {
-                        bool shouldRush = meleeRushTicks < MeleeRushMaxTicks
-                            && (target.Center.X - NPC.Center.X) * facing > 155f
-                            && DashLane(facing, 28f);
+                        bool shouldRush = ShouldWindPull(target, pushDistance);
                         if (shouldRush != meleeRushing)
                         {
                             meleeRushing = shouldRush;
                             NPC.netUpdate = true;
                         }
+                        // The rush is over (or never needed): only swing if the staff can actually reach.
+                        if (!meleeRushing && !SwingCanConnect(target, pushDistance, 300f, 48f))
+                        {
+                            Enter(Move.Neutral, 14);
+                            return;
+                        }
+                    }
+                    if (authority && Action == Move.FlameCombo && Clock == tell + SweepTicks + 9
+                        && !SwingCanConnect(target, SweepPushDistance, 300f, 48f))
+                    {
+                        // The overhand follow-up only plays when it can land.
+                        Enter(Move.Neutral, 14);
+                        return;
                     }
                     GetSweep(out float sweepAngle, out float sweepExtension, out bool sweepArmed, out int sweepRelease);
-                    bool sweepStarting = Clock >= sweepRelease - 4 && Clock < sweepRelease;
+                    bool sweepStarting = Clock >= sweepRelease - pushLead && Clock < sweepRelease;
                     global.AttackTelegraphing = meleeRushing || Clock < sweepRelease - 3;
                     global.AttackCommitted = !meleeRushing && Clock >= sweepRelease - 20 && Clock < sweepRelease + 10;
                     if (authority)
                     {
-                        bool advancing = (sweepStarting || sweepArmed) && (target.Center.X - NPC.Center.X) * facing > 70f && DashLane(facing, 28f);
+                        // Every swing drives the body forward through it; it only holds back at walls and ledges.
+                        bool advancing = (sweepStarting || sweepArmed) && (target.Center.X - NPC.Center.X) * facing > -40f && DashLane(facing, 28f);
                         if (advancing != sweepAdvancing)
                         {
                             sweepAdvancing = advancing;
@@ -1778,26 +2158,28 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (meleeRushing)
                     {
                         meleeRushTicks++;
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * MeleeRushSpeed, 0.35f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        TickWindPull(target);
+                        GroundMove();
                     }
                     else if ((sweepStarting || sweepArmed) && sweepAdvancing)
                     {
-                        float pushSpeed = SweepPushSpeed;
-                        if (sweepStarting && !sweepArmed)
+                        float pushSpeed = sweepPush;
+                        if ((target.Center.X - NPC.Center.X) * facing < 70f)
                         {
+                            // Already on top of the player: a shorter, heavier step-in instead of none.
                             pushSpeed = SweepPushSpeed * 0.5f;
                         }
+                        if (sweepStarting && !sweepArmed)
+                        {
+                            pushSpeed *= 0.5f;
+                        }
                         NPC.velocity.X = facing * pushSpeed;
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        GroundMove();
                     }
-                    else if (Clock < sweepCockTick && (target.Center.X - NPC.Center.X) * facing > 155f && DashLane(facing, 28f))
+                    else if (Clock < sweepCockTick && (target.Center.X - NPC.Center.X) * facing > 80f && DashLane(facing, 28f))
                     {
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * (MeleeRushSpeed * 0.65f), 0.25f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * PullWalkSpeed, 0.2f);
+                        GroundMove();
                     }
                     else
                     {
@@ -1807,11 +2189,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     {
                         // Phase 2+ dodge-behind punish: if the player rolled behind Lich, pivot straight into a follow-up.
                         float behindDelta = (target.Center.X - NPC.Center.X) * facing;
-                        if (behindDelta < -24f && Math.Abs(target.Center.X - NPC.Center.X) < 280f
+                        if (behindDelta < -24f && Math.Abs(target.Center.X - NPC.Center.X) < 200f
                             && Math.Abs(target.Bottom.Y - NPC.Bottom.Y) <= 96f && Main.rand.NextFloat() < 0.50f)
                         {
                             facing = -facing;
-                            if (Math.Abs(target.Center.X - NPC.Center.X) <= 200f)
+                            if (Math.Abs(target.Center.X - NPC.Center.X) <= 120f)
                             {
                                 Enter(Move.Reaping, 0);
                                 return;
@@ -1854,7 +2236,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, 1))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), 75, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageSlamStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (Event(1, slamTell + 6))
                     {
@@ -1871,7 +2253,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             waveOrigin,
                             new Vector2(facing * LichFireWave.WaveSpeed, 0f),
                             ModContent.ProjectileType<LichFireWave>(),
-                            65,
+                            EnemyDamage.Projectile(DamageFireWave),
                             3f,
                             Main.myPlayer,
                             NPC.whoAmI,
@@ -1881,9 +2263,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     int slamCockTick = slamTell - 18;
                     if (authority && Clock == slamCockTick)
                     {
-                        bool shouldRush = meleeRushTicks < MeleeRushMaxTicks
-                            && (target.Center.X - NPC.Center.X) * facing > 220f
-                            && DashLane(facing, 28f);
+                        bool shouldRush = ShouldWindPull(target, SlamLurchSpeed * 8f);
                         if (shouldRush != meleeRushing)
                         {
                             meleeRushing = shouldRush;
@@ -1895,15 +2275,20 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (meleeRushing)
                     {
                         meleeRushTicks++;
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * (MeleeRushSpeed * 0.9f), 0.32f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        TickWindPull(target);
+                        GroundMove();
                     }
-                    else if (Clock < slamCockTick && (target.Center.X - NPC.Center.X) * facing > 220f && DashLane(facing, 28f))
+                    else if (Clock < slamCockTick && (target.Center.X - NPC.Center.X) * facing > 130f && DashLane(facing, 28f))
                     {
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * (MeleeRushSpeed * 0.55f), 0.25f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * PullWalkSpeed, 0.2f);
+                        GroundMove();
+                    }
+                    else if (Clock >= slamTell - 3 && Clock < slamTell + FireWaveSlamStrikeTicks + 4 && DashLane(facing, 28f))
+                    {
+                        // Body lurches through the slam so the strike and the wave it throws have weight behind them.
+                        float lurch = 1f - MathHelper.Clamp((Clock - (slamTell - 3f)) / (FireWaveSlamStrikeTicks + 7f), 0f, 1f);
+                        NPC.velocity.X = facing * MathHelper.Lerp(3f, SlamLurchSpeed, lurch);
+                        GroundMove();
                     }
                     else
                     {
@@ -1928,13 +2313,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, DashTell))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), 70, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageDashStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (Clock >= DashTell && Clock < DashTell + DashTicks && !dashStopped)
                     {
                         if (authority)
                         {
-                            bool hitWall = NPC.collideX || Collision.SolidCollision(NPC.Bottom + new Vector2(dashDirection * 24f - 44f, -176f), 88, 174);
+                            // The probe starts 18px above the feet: single-tile rises are climbed by StepOver, not walls.
+                            bool hitWall = NPC.collideX || Collision.SolidCollision(NPC.Bottom + new Vector2(dashDirection * 24f - 44f, -194f), 88, 176);
                             bool noGround = !TryFloor(NPC.Bottom.X + dashDirection * 32f, NPC.Bottom.Y - 32f, 160f, out _);
                             bool overshotTarget = Clock >= DashTell + 22 && (NPC.Center.X - target.Center.X) * dashDirection > 320f;
                             if (hitWall || noGround || overshotTarget)
@@ -1949,8 +2335,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             NPC.velocity.X = 0f;
                         }
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        GroundMove();
                     }
                     else
                     {
@@ -1970,7 +2355,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 facing = pivotFacing;
                             }
 
-                            if (horizontalGap <= 220f)
+                            if (horizontalGap <= 140f)
                             {
                                 Enter(Move.Overhand, 0);
                                 return;
@@ -2016,7 +2401,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             if (Event(volley * 3 + index, firstTick + index * 8))
                             {
                                 Vector2 velocity = aim.RotatedBy(MathHelper.ToRadians((index - 1) * 10f)) * 10f;
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorFragment>(), 60, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorFragment>(), EnemyDamage.Projectile(DamageFlankVolley), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                             }
                         }
                     }
@@ -2076,7 +2461,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 spawnPoint,
                                 meteorVelocity,
                                 ModContent.ProjectileType<LichCataclysmMeteor>(),
-                                68,
+                                EnemyDamage.Projectile(DamageMeteor),
                                 2f,
                                 Main.myPlayer,
                                 NPC.whoAmI,
@@ -2103,7 +2488,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             aim = (target.Center - StaffHead).SafeNormalize(Vector2.UnitY);
                             PreparePose();
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, aim * 6f, ModContent.ProjectileType<LichFuneralSkull>(), 50, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, NPC.target);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, aim * 6f, ModContent.ProjectileType<LichFuneralSkull>(), EnemyDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, NPC.target);
                         }
                     }
                     end = SkullPassTell + (SkullPassCount - 1) * SkullPassInterval + 44;
@@ -2152,7 +2537,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         for (int index = 0; index < WheelSkulls; index++)
                         {
                             Vector2 direction = aim.RotatedBy((index + 0.5f) * MathHelper.TwoPi / WheelSkulls);
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 120f, direction * 8f, ModContent.ProjectileType<LichFuneralSkull>(), 50, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -1f);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 120f, direction * 8f, ModContent.ProjectileType<LichFuneralSkull>(), EnemyDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -1f);
                         }
                     }
                     if (phase >= 2 && Event(1, 42))
@@ -2161,7 +2546,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             Vector2 direction = aim.RotatedBy(index * MathHelper.TwoPi / 12f);
                             Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 100f, direction * 3f,
-                                ModContent.ProjectileType<LichShadowflame>(), 50, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                ModContent.ProjectileType<LichShadowflame>(), EnemyDamage.Projectile(DamageShadowflame), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                         }
                     }
                     if (wheelStage == 0 && Event(2, 84))
@@ -2190,7 +2575,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             if (Event(index + 1, 12 + index * 10))
                             {
                                 Vector2 velocity = new Vector2(0f, -9f).RotatedBy(MathHelper.ToRadians((index - 3.5f) * 26f / 7f));
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorBolt>(), 60, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, (float)Move.Rain);
+                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorBolt>(), EnemyDamage.Projectile(DamageIchorRain), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, (float)Move.Rain);
                             }
                         }
                     }
@@ -2218,7 +2603,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 {
                                     facing = 1;
                                 }
-                                if (Math.Abs(target.Center.X - NPC.Center.X) <= 230f)
+                                if (Math.Abs(target.Center.X - NPC.Center.X) <= 140f)
                                 {
                                     Enter(Move.Underhand, 0);
                                     return;
@@ -2259,23 +2644,27 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     int reapingCockTick = 24;
                     if (Event(0, 1))
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<LichStaffStrike>(), 60, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageReapingStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (authority && Clock == reapingCockTick)
                     {
-                        bool shouldRush = meleeRushTicks < MeleeRushMaxTicks
-                            && (target.Center.X - NPC.Center.X) * facing > 145f
-                            && DashLane(facing, 28f);
+                        bool shouldRush = ShouldWindPull(target, ReapingPushSpeed * 16f);
                         if (shouldRush != meleeRushing)
                         {
                             meleeRushing = shouldRush;
                             NPC.netUpdate = true;
                         }
+                        // A low sweep: skip it when the player is out of reach or up in the air above it.
+                        if (!meleeRushing && !SwingCanConnect(target, ReapingPushSpeed * 16f, 150f, 48f))
+                        {
+                            Enter(Move.Neutral, 14);
+                            return;
+                        }
                     }
                     bool reapingActive = !meleeRushing && Clock >= 45 && Clock < 61;
                     if (authority)
                     {
-                        bool advancing = reapingActive && (target.Center.X - NPC.Center.X) * facing > 70f && DashLane(facing, 28f);
+                        bool advancing = reapingActive && (target.Center.X - NPC.Center.X) * facing > -40f && DashLane(facing, 28f);
                         if (advancing != sweepAdvancing)
                         {
                             sweepAdvancing = advancing;
@@ -2285,25 +2674,52 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (meleeRushing)
                     {
                         meleeRushTicks++;
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * MeleeRushSpeed, 0.35f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        TickWindPull(target);
+                        GroundMove();
                     }
                     else if (reapingActive && sweepAdvancing)
                     {
-                        NPC.velocity.X = facing * ReapingPushSpeed;
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        float reapPush = ReapingPushSpeed;
+                        if ((target.Center.X - NPC.Center.X) * facing < 70f)
+                        {
+                            reapPush *= 0.5f;
+                        }
+                        NPC.velocity.X = facing * reapPush;
+                        GroundMove();
                     }
-                    else if (Clock < reapingCockTick && (target.Center.X - NPC.Center.X) * facing > 145f && DashLane(facing, 28f))
+                    else if (Clock < reapingCockTick && (target.Center.X - NPC.Center.X) * facing > 75f && DashLane(facing, 28f))
                     {
-                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * (MeleeRushSpeed * 0.6f), 0.25f);
-                        Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
-                        Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+                        NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * PullWalkSpeed, 0.2f);
+                        GroundMove();
                     }
                     else
                     {
                         NPC.velocity.X *= 0.72f;
+                    }
+                    if (authority && !meleeRushing)
+                    {
+                        // The burning staff head drags low along the floor, leaving a short jumpable flame trail
+                        // that carries on a few columns past where the sweep ends.
+                        if (Clock == 45)
+                        {
+                            reapTrailX = float.NaN;
+                        }
+                        if (Clock >= 45 && Clock < 61)
+                        {
+                            float headX = StaffHead.X;
+                            if (float.IsNaN(reapTrailX) || Math.Abs(headX - reapTrailX) >= 28f)
+                            {
+                                reapTrailX = headX;
+                                SpawnReapingFlame(headX);
+                            }
+                        }
+                        if (Clock == 61 && !float.IsNaN(reapTrailX))
+                        {
+                            for (int index = 1; index <= ReapingTrailOvershoot; index++)
+                            {
+                                SpawnReapingFlame(reapTrailX + facing * 28f * index);
+                            }
+                        }
                     }
                     end = 132;
                     break;
@@ -2333,7 +2749,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                     floor - new Vector2(0f, 64f),
                                     Vector2.Zero,
                                     ModContent.ProjectileType<LichStoneSpike>(),
-                                    65,
+                                    EnemyDamage.Projectile(DamageFissureSpike),
                                     3f,
                                     Main.myPlayer,
                                     NPC.whoAmI,
@@ -2350,9 +2766,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     tell = 88;
                     if (Event(0, 88))
                     {
-                        float fall = mark.Y - destination.Y - 134f;
-                        float duration = Math.Max(24f, MathF.Sqrt(Math.Max(1f, fall) / 0.14f));
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), destination + new Vector2(0f, 67f), Vector2.Zero, ModContent.ProjectileType<LichCeilingCrag>(), 70, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, duration);
+                        SpawnCrag(destination, mark, 0, false);
+                        // Below 70% HP the slab chains (2 total); below 30% it chains to 6, every 90 ticks,
+                        // while Lich keeps choosing other attacks.
+                        cragChainLeft = 0;
+                        if (NPC.life <= NPC.lifeMax * 0.3f)
+                        {
+                            cragChainLeft = 5;
+                        }
+                        else if (NPC.life <= NPC.lifeMax * 0.7f)
+                        {
+                            cragChainLeft = 1;
+                        }
+                        cragChainTimer = CragChainInterval;
                     }
                     end = 152;
                     break;
@@ -2368,7 +2794,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     }
                     if (Event(0, 72))
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), mark, Vector2.Zero, ModContent.ProjectileType<LichLandingPulse>(), 65, 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), mark, Vector2.Zero, ModContent.ProjectileType<LichLandingPulse>(), EnemyDamage.Projectile(DamageTombfallPulse), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                         if (phase >= 2)
                         {
                             // Phase 2+ ruptures two flanking jagged stone spikes out of the earth around the Tombfall impact.
@@ -2382,7 +2808,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                         flankFloor - new Vector2(0f, 64f),
                                         Vector2.Zero,
                                         ModContent.ProjectileType<LichStoneSpike>(),
-                                        60,
+                                        EnemyDamage.Projectile(DamageFlankSpike),
                                         2f,
                                         Main.myPlayer,
                                         NPC.whoAmI,
@@ -2416,7 +2842,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 case Move.Stagger:
                     if (Action == Move.Stagger && airborne)
                     {
-                        if (authority && Clock >= 45)
+                        // Airborne stagger: his lift falters and he sinks while the generic stagger holds his slide.
+                        NPC.velocity.Y = Math.Min(NPC.velocity.Y + 0.08f, 2f);
+                        if (authority && Clock >= 45 && NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer <= 0)
                         {
                             Enter(Move.Neutral, 30);
                         }
@@ -2458,7 +2886,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     airborne = false;
                     NPC.noGravity = false;
                     NPC.velocity.X *= 0.8f;
-                    if (authority && NPC.collideY && Clock >= 30)
+                    if (authority && NPC.collideY && Clock >= 30 && (Action != Move.Stagger || NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer <= 0))
                     {
                         actionsInMode = 0;
                         bag.Clear();
@@ -2670,7 +3098,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     poseTick = Math.Min(112f, 64f + Clock - holdUntil);
                 }
             }
+            float staggerPose = StaggerPoseAmount();
+            rig.Hunch = staggerPose * (16f + MathF.Sin(Clock * 0.13f) * 2.5f); // heaving, winded lean
+            rig.HeadDroop = staggerPose * 14f;
             rig.Evaluate(clip, poseTick, motion, stride, movement);
+            rig.GripSlide = gripSlide;
             if (IsStaffSweep)
             {
                 GetSweep(out float angle, out float extension, out bool armed, out int release);
@@ -2745,10 +3177,48 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 float angle = MathHelper.ToDegrees(direction.ToRotation()) + 90f;
                 rig.AimStaff(angle, MathHelper.Clamp(Clock / 30f, 0f, 1f));
             }
-            if (Action == Move.Fault || Action == Move.Tombfall)
+            if (Action == Move.Fault)
+            {
+                // Both hands rise overhead through the tell, then drive the staff down into the ground on release.
+                float raise = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(Clock / 22f, 0f, 1f));
+                float slam = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp((Clock - (FaultTell - 6f)) / 6f, 0f, 1f));
+                float settle = MathHelper.SmoothStep(1f, 0f, MathHelper.Clamp((Clock - (FaultTell + 30f)) / 20f, 0f, 1f));
+                rig.PlantStaff(slam * settle);
+                rig.PoseSummon(raise * (1f - slam));
+            }
+            if (Action == Move.Tombfall)
             {
                 rig.PlantStaff(MathHelper.Clamp(Clock / 40f, 0f, 1f));
             }
+            // Wind pull: staff arm thrust out, staff head aimed straight at the player he is dragging in.
+            pullPose = MathHelper.Lerp(pullPose, meleeRushing ? 1f : 0f, 0.18f);
+            if (pullPose > 0.01f && NPC.target >= 0 && NPC.target < Main.maxPlayers)
+            {
+                Vector2 pullDirection = (Main.player[NPC.target].Center - (NPC.Center - new Vector2(0f, 40f))).SafeNormalize(new Vector2(facing, 0f));
+                if (facing > 0)
+                {
+                    pullDirection.X = -pullDirection.X;
+                }
+                float pullAngle = MathHelper.ToDegrees(pullDirection.ToRotation()) + 90f;
+                rig.PoseDash(pullPose, 0.45f);
+                rig.AimStaff(pullAngle, pullPose);
+            }
+            // Staggered: hunched over (rig.Hunch above), arms heavy, staff drooping toward the ground.
+            rig.PoseStagger(staggerPose);
+        }
+
+        /// <summary>0-1 weight of the stagger slump: snaps in over 8 ticks, and eases back upright over the last 24 ticks
+        /// of the poise system's stagger timer.</summary>
+        float StaggerPoseAmount()
+        {
+            if (Action != Move.Stagger)
+            {
+                return 0f;
+            }
+            float into = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(Clock / 8f, 0f, 1f));
+            int remaining = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer;
+            float outOf = MathHelper.SmoothStep(0f, 1f, MathHelper.Clamp(remaining / 24f, 0f, 1f));
+            return into * outOf;
         }
 
         public bool StaffCollides(Rectangle target)
@@ -2856,7 +3326,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 ghostTint = new Color(255, 130, 45);
             }
             else if ((IsStaffSweep || Action == Move.Reaping || Action == Move.FireWaveSlam)
-                && (meleeRushing || (StaffDamageActive && Math.Abs(NPC.velocity.X) > 4f)) && flameClock % 2 == 0)
+                && StaffDamageActive && Math.Abs(NPC.velocity.X) > 4f && flameClock % 2 == 0)
             {
                 captureGhost = true;
                 ghostTint = new Color(245, 105, 35);
@@ -3198,6 +3668,40 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 SoundEngine.PlaySound(SoundID.Item8 with { Volume = 1f, Pitch = -0.25f }, NPC.Center);
                 SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.55f, Pitch = -0.6f }, NPC.Center);
             }
+            if (Action == Move.Reaping && Clock >= 20 && Clock < 72)
+            {
+                // The staff ignites through the cock and burns hot along the low sweep, then gutters out.
+                float burn = MathHelper.Clamp((Clock - 20f) / 24f, 0f, 1f) * MathHelper.Clamp((72f - Clock) / 11f, 0f, 1f);
+                LichHazard.StaffFire(StaffButt, StaffHead, NPC.velocity, burn);
+                Lighting.AddLight(StaffHead, 1.0f * burn, 0.45f * burn, 0.1f * burn);
+                if (previousVisualClock < 45 && Clock >= 45)
+                {
+                    LichHazard.Burst(StaffHead, DustID.Torch);
+                    SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.8f, Pitch = -0.35f }, StaffHead);
+                }
+                if (Clock >= 45 && Clock < 61)
+                {
+                    // Flame sprites along the head's path, plus embers skimming the floor behind it.
+                    Vector2 travel = StaffHead - previousSweepHead;
+                    float rotation = travel.ToRotation() + MathHelper.PiOver2;
+                    for (int index = 0; index < 4; index++)
+                    {
+                        sweepFlames.Add((Vector2.Lerp(previousSweepHead, StaffHead, (index + 1f) / 4f), rotation, flameClock));
+                    }
+                    int dustCount = Math.Max(4, (int)MathF.Ceiling(travel.Length() / 6f));
+                    for (int index = 0; index < dustCount; index++)
+                    {
+                        Vector2 point = Vector2.Lerp(previousSweepHead, StaffHead, (index + Main.rand.NextFloat()) / dustCount);
+                        int type = DustID.Torch;
+                        if (index % 2 == 0)
+                        {
+                            type = DustID.OrangeTorch;
+                        }
+                        Dust ember = Dust.NewDustPerfect(point, type, -travel * 0.05f + new Vector2(0f, -1.6f), 40, default, 1.25f);
+                        ember.noGravity = true;
+                    }
+                }
+            }
             if (Action == Move.Reaping && Clock >= 49 && Clock < 61)
             {
                 if (previousVisualClock < 49)
@@ -3259,7 +3763,176 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     LichHazard.Burst(StaffHead, DustID.OrangeTorch);
                 }
             }
+            DecorateFissureTell();
+            DecorateMeleePush();
+            DecorateCometCast();
             previousVisualClock = Clock;
+        }
+
+        void DecorateFissureTell()
+        {
+            if (Action != Move.Fault)
+            {
+                return;
+            }
+            Vector2 feet = NPC.Bottom;
+            if (Clock < FaultTell)
+            {
+                // Arms raised: the earth answers with a curtain of dirt and stone rising up to 4 tiles around him.
+                float power = MathHelper.Clamp(Clock / (float)(FaultTell - 12), 0f, 1f);
+                int count = 6 + (int)(power * 10f);
+                for (int index = 0; index < count; index++)
+                {
+                    float x = Main.rand.NextFloat(-104f, 104f);
+                    float height = Main.rand.NextFloat(0f, 64f * (0.35f + power * 0.65f));
+                    int dustType = DustID.Dirt;
+                    int roll = index % 4;
+                    if (roll == 1)
+                    {
+                        dustType = DustID.Stone;
+                    }
+                    else if (roll == 3)
+                    {
+                        dustType = DustID.Mud;
+                    }
+                    Dust soil = Dust.NewDustPerfect(feet + new Vector2(x, -2f - height), dustType,
+                        new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), Main.rand.NextFloat(-2.6f, -0.9f) * (0.6f + power * 0.6f)),
+                        30, default, Main.rand.NextFloat(1.0f, 1.5f));
+                    soil.noGravity = true;
+                }
+                // Grit kicked up off the ground line itself.
+                for (int index = 0; index < 4; index++)
+                {
+                    Dust grit = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-120f, 120f), -2f), DustID.Dirt,
+                        new Vector2(Main.rand.NextFloat(-1.2f, 1.2f), Main.rand.NextFloat(-4.5f, -2f)), 40, default, Main.rand.NextFloat(1.1f, 1.45f));
+                    grit.noGravity = false;
+                }
+                if (Clock % 3 == 0)
+                {
+                    Dust haze = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-96f, 96f), -Main.rand.NextFloat(4f, 40f)), DustID.Smoke,
+                        new Vector2(Main.rand.NextFloat(-0.5f, 0.5f), -1.1f), 150, new Color(96, 74, 56), 0.95f);
+                    haze.fadeIn = 1.5f;
+                    haze.noGravity = true;
+                    haze.noLight = true;
+                }
+                if (previousVisualClock < 1 && Clock >= 1)
+                {
+                    SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.55f, Pitch = -0.6f }, feet);
+                }
+            }
+            if (previousVisualClock < FaultTell && Clock >= FaultTell)
+            {
+                // The curtain collapses outward as the staff drives into the ground.
+                for (int index = 0; index < 60; index++)
+                {
+                    int dustType = DustID.Dirt;
+                    if (index % 3 == 0)
+                    {
+                        dustType = DustID.Stone;
+                    }
+                    float side = Main.rand.NextBool() ? 1f : -1f;
+                    Dust blast = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-40f, 40f), -Main.rand.NextFloat(0f, 48f)), dustType,
+                        new Vector2(side * Main.rand.NextFloat(2.5f, 9f), Main.rand.NextFloat(-6f, -1f)), 30, default, Main.rand.NextFloat(1.15f, 1.7f));
+                    blast.noGravity = index % 2 == 0;
+                }
+                for (int index = 0; index < 18; index++)
+                {
+                    Dust smoke = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-80f, 80f), -8f), DustID.Smoke,
+                        new Vector2(Main.rand.NextFloat(-3.5f, 3.5f), Main.rand.NextFloat(-2.2f, -0.5f)), 145, new Color(96, 74, 56), 1f);
+                    smoke.fadeIn = 1.6f;
+                    smoke.noGravity = true;
+                    smoke.noLight = true;
+                }
+            }
+        }
+
+        void DecorateMeleePush()
+        {
+            // Skid dirt and embers off the feet whenever a swing, slam or lunge is driving him forward.
+            bool driving = StaffDamageActive || meleeRushing || sweepAdvancing || Action == Move.FireWaveSlam;
+            if (!IsMeleeGrip || airborne || Math.Abs(NPC.velocity.X) < 5f || !driving)
+            {
+                return;
+            }
+            Vector2 feet = NPC.Bottom;
+            int back = -Math.Sign(NPC.velocity.X);
+            for (int index = 0; index < 5; index++)
+            {
+                int dustType = DustID.Dirt;
+                if (index % 3 == 1)
+                {
+                    dustType = DustID.Stone;
+                }
+                Dust skid = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-36f, 36f), -2f), dustType,
+                    new Vector2(back * Main.rand.NextFloat(1.5f, 4.5f), Main.rand.NextFloat(-3.8f, -1f)), 35, default, Main.rand.NextFloat(1.0f, 1.4f));
+                skid.noGravity = false;
+            }
+            for (int index = 0; index < 2; index++)
+            {
+                Dust ember = Dust.NewDustPerfect(feet + new Vector2(Main.rand.NextFloat(-30f, 30f), -4f), DustID.Torch,
+                    new Vector2(back * Main.rand.NextFloat(1f, 3f), Main.rand.NextFloat(-3f, -1f)), 40, default, Main.rand.NextFloat(1.1f, 1.5f));
+                ember.noGravity = true;
+            }
+            if (flameClock % 2 == 0)
+            {
+                Dust smoke = Dust.NewDustPerfect(feet + new Vector2(back * 30f, -10f), DustID.Smoke,
+                    new Vector2(back * 1.2f, -0.8f), 150, new Color(96, 74, 56), 0.9f);
+                smoke.fadeIn = 1.4f;
+                smoke.noGravity = true;
+                smoke.noLight = true;
+            }
+        }
+
+        void DecorateCometCast()
+        {
+            // Teleport Step conjures the homing cinder comet(s); telegraph the conjuring at the staff head.
+            if (Action != Move.Step || stepAmbush)
+            {
+                return;
+            }
+            int stepTell = TeleportTell;
+            if (Clock < stepTell)
+            {
+                float power = MathHelper.Clamp(Clock / (float)stepTell, 0f, 1f);
+                float radius = MathHelper.Lerp(84f, 20f, power);
+                Lighting.AddLight(StaffHead, 1.1f * power, 0.5f * power, 0.12f * power);
+                for (int index = 0; index < 4 + (int)(power * 4f); index++)
+                {
+                    Vector2 offset = Main.rand.NextVector2CircularEdge(radius, radius);
+                    Vector2 swirl = -offset * 0.12f + new Vector2(-offset.Y, offset.X) * 0.05f;
+                    int dustType = DustID.Torch;
+                    if (index % 3 == 1)
+                    {
+                        dustType = DustID.OrangeTorch;
+                    }
+                    else if (index % 3 == 2)
+                    {
+                        dustType = DustID.AncientLight;
+                    }
+                    Dust feed = Dust.NewDustPerfect(StaffHead + offset, dustType, swirl, 30, new Color(255, 220, 120), Main.rand.NextFloat(1.0f, 1.5f));
+                    feed.noGravity = true;
+                }
+            }
+            bool firstComet = previousVisualClock < stepTell && Clock >= stepTell;
+            bool secondComet = phase >= 2 && previousVisualClock < stepTell + 18 && Clock >= stepTell + 18;
+            if (firstComet || secondComet)
+            {
+                // Release flash: a ring of fire plus a cinder burst where the comet is born.
+                Vector2 birth = StaffHead;
+                LichIchorVessel.SpawnDetonationBurst(birth, 1.2f);
+                for (int index = 0; index < 28; index++)
+                {
+                    Vector2 direction = (index * MathHelper.TwoPi / 28f).ToRotationVector2();
+                    int dustType = DustID.Torch;
+                    if (index % 2 == 0)
+                    {
+                        dustType = DustID.OrangeTorch;
+                    }
+                    Dust ring = Dust.NewDustPerfect(birth + direction * 10f, dustType, direction * Main.rand.NextFloat(4.5f, 6.5f), 30, default, Main.rand.NextFloat(1.3f, 1.8f));
+                    ring.noGravity = true;
+                }
+                SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.7f, Pitch = 0.1f }, birth);
+            }
         }
 
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)

@@ -18,7 +18,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Triad
 {
     [AutoloadBossHead]
-    class RetinazerV2 : ModNPC
+    class RetinazerV2 : ModNPC, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -29,7 +29,8 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
         public override void SetDefaults()
         {
-            NPC.damage = 50;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 25;
             AnimationType = -1;
             NPC.lifeMax = 90000;
@@ -51,8 +52,34 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
 
 
-        int DeathLaserDamage = 24; // 27
-        int PiercingGazeDamage = 32; // 35
+        // Real Expert damage per hit, before defense. Contact is off (0) outside the charges.
+        const int DamageContact = 50;
+        const int DamageCharge = 80;
+        const int DeathLaserDamage = 96;
+        const int PiercingGazeDamage = 128;
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger breaks the current pattern: once it recovers it winds the move down and rotates to the next.
+            MoveTimer = Math.Max(MoveTimer, 840);
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            // Hyper-armored through the Incinerating Gaze, the transformation, the final stand and the death throes.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = laserCountdown > 0 || transformationTimer > 0 || NPC.dontTakeDamage
+                || deathTimer > 0 || NPC.life < NPC.lifeMax / 4f || (!transformed && NPC.life < NPC.lifeMax * 2f / 3f);
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the eye loses its lock, lolling and sinking until it refocuses.
+            NPC.damage = 0;
+            BossStagger.FlyerReel(NPC, DustID.Torch, 3f);
+            NPC.rotation += MathF.Sin(NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer * 0.1f) * 0.04f;
+            return false;
+        }
 
         //If this is set to anything but -1, the boss will *only* use that attack ID
         int testAttack = -1;
@@ -311,7 +338,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), PiercingGazeDamage, 0.5f, Main.myPlayer, target.whoAmI, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), EnemyDamage.Projectile(PiercingGazeDamage), 0.5f, Main.myPlayer, target.whoAmI, NPC.whoAmI);
                     }
                     aimingDown = !aimingDown;
                 }
@@ -334,7 +361,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         //Phase 2: Piercing laser instead of death lasers
         void Charging()
         {
-            NPC.damage = 80;
+            NPC.damage = EnemyDamage.ScaleContact(DamageCharge); // per-tick toggle off the AI's 0 reset: no net sync needed
             rotationTarget = (NPC.Center - target.Center).ToRotation() + MathHelper.PiOver2;
 
             if (PhaseTwo)
@@ -349,7 +376,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     baseRadius = 0.3f;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), PiercingGazeDamage, 0.5f, Main.myPlayer, target.whoAmI + 1000, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), EnemyDamage.Projectile(PiercingGazeDamage), 0.5f, Main.myPlayer, target.whoAmI + 1000, NPC.whoAmI);
                     }
                 }
             }
@@ -379,7 +406,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         Vector2 projVector = (NPC.rotation + MathHelper.PiOver2).ToRotationVector2();
                         projVector.Normalize();
                         projVector *= 10;
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(100, 0).RotatedBy(NPC.velocity.ToRotation()), projVector * 3, ModContent.ProjectileType<RetDeathLaser>(), DeathLaserDamage, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(100, 0).RotatedBy(NPC.velocity.ToRotation()), projVector * 3, ModContent.ProjectileType<RetDeathLaser>(), EnemyDamage.Projectile(DeathLaserDamage), 0.5f, Main.myPlayer);
                     }
                 }
             }
@@ -440,7 +467,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     baseRadius = 0.3f;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(100, 0).RotatedBy(NPC.velocity.ToRotation()), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), PiercingGazeDamage, 0.5f, Main.myPlayer, target.whoAmI, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(100, 0).RotatedBy(NPC.velocity.ToRotation()), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<RetPiercingLaser>(), EnemyDamage.Projectile(PiercingGazeDamage), 0.5f, Main.myPlayer, target.whoAmI, NPC.whoAmI);
                     }
                     aimingDown = !aimingDown;
                 }
@@ -453,11 +480,11 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         baseRadius = 0.3f;
                         if (MoveTimer % 2 == 0)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), new Vector2(12, 0).RotatedBy(NPC.rotation + -MathHelper.PiOver4 / 2f + MathHelper.PiOver2), ModContent.ProjectileType<RetDeathLaser>(), DeathLaserDamage, 0.5f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), new Vector2(12, 0).RotatedBy(NPC.rotation + -MathHelper.PiOver4 / 2f + MathHelper.PiOver2), ModContent.ProjectileType<RetDeathLaser>(), EnemyDamage.Projectile(DeathLaserDamage), 0.5f, Main.myPlayer);
                         }
                         else
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), new Vector2(12, 0).RotatedBy(NPC.rotation + MathHelper.PiOver4 / 2f + MathHelper.PiOver2), ModContent.ProjectileType<RetDeathLaser>(), DeathLaserDamage, 0.5f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), new Vector2(12, 0).RotatedBy(NPC.rotation + MathHelper.PiOver4 / 2f + MathHelper.PiOver2), ModContent.ProjectileType<RetDeathLaser>(), EnemyDamage.Projectile(DeathLaserDamage), 0.5f, Main.myPlayer);
                         }
                     }
                 }
@@ -490,7 +517,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     baseRadius = 0.3f;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 12) + target.velocity / 2f, ModContent.ProjectileType<RetDeathLaser>(), DeathLaserDamage, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(40, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 12) + target.velocity / 2f, ModContent.ProjectileType<RetDeathLaser>(), EnemyDamage.Projectile(DeathLaserDamage), 0.5f, Main.myPlayer);
                     }
                 }
             }

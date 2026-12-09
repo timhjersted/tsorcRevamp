@@ -25,7 +25,7 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
             NPC.height = 70;
             NPC.aiStyle = 6;
             NPC.timeLeft = 22750;
-            NPC.damage = 26;
+            EnemyDamage.SetContact(NPC, DamageContactIdle);
             NPC.defense = 999999;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
@@ -49,7 +49,12 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.SerrisHead.DespawnHandler"), Color.Cyan, DustID.Firework_Blue);
             }
         }
-        int distortionDamage = 45;
+        // Real Expert damage per hit, before defense. No poise: every hit already costs it a 1000-life chunk and
+        // triggers its invulnerable speed boost (PoiseExcluded), so a stagger would only fight that reaction.
+        const int DamageContactIdle = 52;
+        const int DamageContact = 80;
+        const int DamageContactBoosted = 110;
+        const int distortionDamage = 180;
 
 
         bool tailSpawned = false;
@@ -120,8 +125,8 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 timeLock = true;
                 SoundDelay = 0;
                 NPC.dontTakeDamage = false;
-                NPC.damage = 80;
-                Main.npc[srs].damage = 80;
+                EnemyDamage.SetContact(NPC, DamageContact);
+                Main.npc[srs].damage = EnemyDamage.ScaleContact(DamageContact);
 
                 if (!tailSpawned)
                 {
@@ -156,8 +161,8 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 NPC.position += NPC.velocity * 1.5f;
                 speedBoost = true;
                 SoundDelay++;
-                NPC.damage = 110;
-                Main.npc[srs].damage = 110;
+                EnemyDamage.SetContact(NPC, DamageContactBoosted);
+                Main.npc[srs].damage = EnemyDamage.ScaleContact(DamageContactBoosted);
                 if (SoundDelay > 14)
                 {
                     Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/SpeedBooster") with { Volume = 1f }, NPC.Center);
@@ -192,7 +197,7 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 float angle = (float)Math.Atan2(speedY, speedX);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, speedX, speedY, ModContent.ProjectileType<GravityDistortion>(), distortionDamage, 0f, Main.myPlayer, 0, speed);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, speedX, speedY, ModContent.ProjectileType<GravityDistortion>(), EnemyDamage.Projectile(distortionDamage), 0f, Main.myPlayer, 0, speed);
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item91 with { Volume = 0.7f, Pitch = -0.8f }, NPC.Center);
                 }
             }

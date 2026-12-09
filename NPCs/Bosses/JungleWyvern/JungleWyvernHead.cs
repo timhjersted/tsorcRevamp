@@ -16,13 +16,19 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
 {
     [AutoloadBossHead]
-    class JungleWyvernHead : ModNPC
+    class JungleWyvernHead : ModNPC, IStaggerable
     {
 
         int breathCD = 180;
         bool breath = false;
         int juvenileSpawnTimer = 0;
-        public int CursedFlamesDamage = 23;
+        // Real Expert damage per hit, before defense (ported from raw: projectile x4, contact x2).
+        public const int DamageHeadContact = 170;
+        public const int DamageBodyContact = 130;  // Body, Legs
+        public const int DamageRearContact = 70;   // Body2, Body3, Tail
+        public const int DamageBreath = 92;
+        public const int DamagePoisonFlames = 100;
+        public int CursedFlamesDamage = EnemyDamage.Projectile(DamageBreath);
         public override void SetStaticDefaults()
         {
             //NPCID.Sets.ImmuneToRegularBuffs[Type] = true;
@@ -38,7 +44,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.width = 45;
             NPC.height = 45;
             NPC.timeLeft = 22000;
-            NPC.damage = 85;
+            EnemyDamage.SetContact(NPC, DamageHeadContact);
             NPC.defense = 16;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;
@@ -51,6 +57,216 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.value = 113490;
             NPC.rarity =13;
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.JungleWyvernHead.DespawnHandler"), Color.GreenYellow, DustID.GreenFairy);
+
+            // Poise: the head owns the bar (PoiseProfiles); body hits feed it at half. Its stagger drives its own body.
+            tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            poise.SegmentPoiseShare = 0.5f;
+            poise.StaggerOwnsMovement = true;
+            // Stagger = crash to the ground and lie limp (TickStaggerCrash ends it); this is only the upper bound.
+            poise.StaggerDurationTicks = StaggerMaxFallTicks + StaggerLimpTicks + 30;
+        }
+
+        // ---- Stagger crash (modelled on Seath's) ----
+        // The wings give out, it drops out of the sky, crashes, lies limp with the body draped behind it, then lifts off.
+        // Runs on every machine from PreAI while StaggerTimer > 0.
+        const int StaggerMaxFallTicks = 120;      // give up falling after 2s (no floor below) and go limp in place
+        const int StaggerLimpTicks = 180;         // 3s down on the ground
+        const int StaggerRiseImmunityTicks = 240; // no re-stagger for 4s after it gets back up
+        bool wasStaggered;
+        bool staggerLanded;
+        int staggerFallTicks;
+        int staggerLimpTicks;
+        int staggerFacing = 1;   // latched when the crash starts so the head never flips as its skid stops
+
+        /// <summary>True while the wyvern is down (falling or limp): segments slump and nothing deals contact damage.</summary>
+        internal bool IsStaggerSlumping => wasStaggered && NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0;
+
+        static JungleWyvernHead HeadOf(NPC segment)
+        {
+            int headIndex = segment.realLife >= 0 ? segment.realLife : segment.whoAmI;
+            if (headIndex < 0 || headIndex >= Main.maxNPCs || !Main.npc[headIndex].active)
+            {
+                return null;
+            }
+            return Main.npc[headIndex].ModNPC as JungleWyvernHead;
+        }
+
+        /// <summary>No contact damage from any part of the wyvern while it is down.</summary>
+        internal static bool SegmentIsSlumping(NPC segment) => HeadOf(segment)?.IsStaggerSlumping == true;
+
+        /// <summary>Called from every follower segment's PostAI: drapes it onto the floor while the head is down.</summary>
+        internal static void TryApplyStaggerSlump(NPC segment)
+        {
+            JungleWyvernHead head = HeadOf(segment);
+            if (head == null || !head.IsStaggerSlumping)
+            {
+                return;
+            }
+            BossStagger.SlumpSegment(segment, head.staggerFallTicks + head.staggerLimpTicks);
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !IsStaggerSlumping;
+
+        void TickStaggerCrash(tsorcRevampGlobalNPC poise)
+        {
+            if (!wasStaggered)
+            {
+                staggerFallTicks = 0;
+                staggerLimpTicks = 0;
+                staggerFacing = NPC.velocity.X != 0f ? Math.Sign(NPC.velocity.X) : (NPC.rotation.ToRotationVector2().Y >= 0f ? 1 : -1);
+                // Staggered while buried in terrain: collapse right where it is.
+                staggerLanded = Collision.SolidCollision(NPC.position, NPC.width, NPC.height, true);
+            }
+
+            int facing = staggerFacing;
+            if (!staggerLanded)
+            {
+                // Falling: gravity takes it, keeping a little of its forward drift so the body drapes rather than stacks.
+                staggerFallTicks++;
+                NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * 2.4f, 0.06f);
+                NPC.velocity.Y = Math.Min(NPC.velocity.Y + 0.55f, 15f);
+                NPC.rotation = (float)Math.Atan2(NPC.velocity.Y, NPC.velocity.X) + 1.57f;
+
+                float probeDepth = Math.Max(6f, NPC.velocity.Y + 2f);
+                bool hitFloor = NPC.velocity.Y > 0f
+                    && Collision.SolidCollision(new Vector2(NPC.position.X, NPC.Bottom.Y), NPC.width, (int)probeDepth, true);
+                if (!Main.dedServ && Main.rand.NextBool(2))
+                {
+                    Dust leaf = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(22f, 18f), DustID.GreenFairy,
+                        -NPC.velocity * 0.15f, 100, default, Main.rand.NextFloat(1f, 1.4f));
+                    leaf.noGravity = true;
+                }
+                if (hitFloor || staggerFallTicks >= StaggerMaxFallTicks)
+                {
+                    staggerLanded = true;
+                    if (hitFloor)
+                    {
+                        CrashImpact();
+                    }
+                    if (Main.netMode == NetmodeID.Server)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+                return;
+            }
+
+            // Down: a short skid along the floor, then still, the head rolled onto its side.
+            staggerLimpTicks++;
+            NPC.velocity.X *= 0.86f;
+            NPC.velocity.Y = 0f;
+            if (Math.Abs(NPC.velocity.X) < 0.05f)
+            {
+                NPC.velocity.X = 0f;
+            }
+            float lyingRotation = facing * MathHelper.PiOver2 + facing * 0.18f;
+            NPC.rotation = NPC.rotation.AngleLerp(lyingRotation, 0.12f);
+
+            if (!Main.dedServ)
+            {
+                // Laboured, poisonous breaths from the jaw and daze sparks over the head.
+                if (staggerLimpTicks % 40 == 20)
+                {
+                    Vector2 mouth = NPC.Center + new Vector2(facing * 24f, 4f);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        Dust breathPuff = Dust.NewDustPerfect(mouth, DustID.CursedTorch, new Vector2(facing * Main.rand.NextFloat(0.8f, 2.4f), Main.rand.NextFloat(-1.1f, 0.2f)),
+                            80, default, Main.rand.NextFloat(0.9f, 1.3f));
+                        breathPuff.noGravity = true;
+                    }
+                }
+                BossStagger.DazeDust(NPC, DustID.GreenFairy);
+                // Stirring: the last half-second before it rises, leaves whip up under the wings.
+                if (staggerLimpTicks > StaggerLimpTicks - 30)
+                {
+                    Dust stir = Dust.NewDustPerfect(NPC.Center + new Vector2(Main.rand.NextFloat(-50f, 50f), 14f), DustID.JungleGrass,
+                        new Vector2(0f, -Main.rand.NextFloat(1f, 3f)), 40, default, Main.rand.NextFloat(1.1f, 1.5f));
+                    stir.noGravity = true;
+                }
+            }
+
+            if (staggerLimpTicks >= StaggerLimpTicks)
+            {
+                // Back up: end the stagger now and grant a window before it can be broken again.
+                poise.StaggerTimer = 0;
+                poise.PoiseBreakCooldown = Math.Max(poise.PoiseBreakCooldown, StaggerRiseImmunityTicks);
+                NPC.velocity = new Vector2(facing * 2f, -6f);
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+        }
+
+        void CrashImpact()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+            Terraria.Audio.SoundEngine.PlaySound(SoundID.DD2_OgreGroundPound with { Volume = 1f, Pitch = -0.1f }, NPC.Center);
+            Terraria.Audio.SoundEngine.PlaySound(SoundID.NPCHit7 with { Volume = 0.8f, Pitch = -0.5f }, NPC.Center);
+            UsefulFunctions.ScreenShake(NPC.Center, 8f, 18, 900f);
+
+            Vector2 ground = NPC.Bottom;
+            // Mud and grass thrown out low along the floor both ways.
+            for (int i = 0; i < 46; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                Vector2 velocity = new Vector2(side * Main.rand.NextFloat(2.5f, 9f), -Main.rand.NextFloat(0.5f, 3.5f));
+                int dustType = i % 3 == 0 ? DustID.Mud : DustID.JungleGrass;
+                Dust debris = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-20f, 20f), -4f), dustType, velocity, 0, default, Main.rand.NextFloat(1.1f, 1.6f));
+                debris.noGravity = false;
+            }
+            // Spores and leaves bursting off its hide.
+            for (int i = 0; i < 26; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-6f, 6f), -Main.rand.NextFloat(2f, 7f));
+                int dustType = i % 3 == 0 ? DustID.JungleSpore : DustID.GreenFairy;
+                Dust spore = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(24f, 16f), dustType, velocity, 40, default, Main.rand.NextFloat(0.95f, 1.4f));
+                spore.noGravity = true;
+            }
+            // A cloud of dust rolling out from the impact.
+            for (int i = 0; i < 16; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-3.2f, 3.2f), -Main.rand.NextFloat(0.3f, 1.6f));
+                Dust haze = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-30f, 30f), -10f), DustID.Smoke, velocity, 150, new Color(150, 170, 110), Main.rand.NextFloat(1f, 1.4f));
+                haze.noGravity = true;
+            }
+        }
+
+        /// <summary>True while the wyvern this segment belongs to is staggered (segments hold their fire).</summary>
+        internal static bool HeadStaggered(NPC segment)
+        {
+            int headIndex = segment.realLife >= 0 ? segment.realLife : segment.whoAmI;
+            if (headIndex < 0 || headIndex >= Main.maxNPCs)
+            {
+                return false;
+            }
+            NPC head = Main.npc[headIndex];
+            return head.active && head.ModNPC is JungleWyvernHead && head.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0;
+        }
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger chokes off the breath stream.
+            breath = false;
+            breathCD = 100;
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            if (poise.StaggerTimer <= 0)
+            {
+                wasStaggered = false;
+                return true;
+            }
+            // Staggered: crash to the ground and lie limp; the body drapes behind it (segments' PostAI).
+            TickStaggerCrash(poise);
+            wasStaggered = true;
+            return false;
         }
 
 

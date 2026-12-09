@@ -42,7 +42,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             NPC.width = 50;
             NPC.height = 120;
-            NPC.damage = 46;
+            EnemyDamage.SetContact(NPC, 92); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 8;
             NPC.lifeMax = 4800;
             NPC.HitSound = SoundID.NPCHit1;
@@ -58,24 +58,14 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
         }
 
-        // After the Eye of Cthulhu: tougher, worth more, and every attack hits a little harder.
+        // Real Expert damage per hit, before defense (same whether or not the Eye of Cthulhu is down).
         protected override void InitializeStats()
         {
-            breathDamage = 13;
-            lobDamage = 13;
-            punisherDamage = 14;
-            ringDamage = 17;
-            thrownWeaponDamage = 23; // doubled for hostile projectiles: the same 46 as its own hands
-
-            if (NPC.downedBoss1)
-            {
-                NPC.defense = 18;
-                NPC.value = 90000;
-                breathDamage = 15;
-                lobDamage = 15;
-                punisherDamage = 15;
-                ringDamage = 19;
-            }
+            breathDamage = 52;
+            lobDamage = 52;
+            punisherDamage = 56;
+            ringDamage = 68;
+            thrownWeaponDamage = 92; // the same 92 as its own swings
         }
 
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
@@ -218,7 +208,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             for (int i = 0; i < RingSkulls; i++)
             {
                 float slotAngle = ringRotation + i * angleStep;
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), CastHand, Vector2.Zero, ModContent.ProjectileType<DemonSpiritSkull>(), ringDamage, 0f, Main.myPlayer, NPC.target, slotAngle, ringNumber);
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), CastHand, Vector2.Zero, ModContent.ProjectileType<DemonSpiritSkull>(), EnemyDamage.Projectile(ringDamage), 0f, Main.myPlayer, NPC.target, slotAngle, ringNumber);
             }
         }
 
@@ -227,7 +217,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             Vector2 origin = CastHand;
             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, target.Center, PunisherSkullSpeed, PunisherSkullGravity, true, true);
-            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), punisherDamage, 7f, Main.myPlayer, NPC.target);
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), EnemyDamage.Projectile(punisherDamage), 7f, Main.myPlayer, NPC.target);
         }
 
         public override void BossLoot(ref string name, ref int potionType)

@@ -4,6 +4,7 @@ using Terraria;
 using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
@@ -28,7 +29,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 750;
-            NPC.damage = 70;
+            EnemyDamage.SetContact(NPC, 140); // Real Expert damage per hit, before defense
             NPC.defense = 20;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath10;

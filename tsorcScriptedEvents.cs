@@ -2891,11 +2891,23 @@ namespace tsorcRevamp
             return false;
         }
 
+        // Circular event rings draw only their fog (EventRingFogSystem) while this is false. Square events keep their dust.
+        public const bool ShowCircularRingDust = false;
+
         public static void DrawCircularEvent(Vector2 centerpoint, float radius, int dustID, bool queued = false)
         {
             float sqrtRadius = (float)Math.Sqrt(radius);
 
             bool EoL = (dustID == DustID.RainbowTorch);
+
+            // Swirling fog over the ring, tinted by this dust (Systems/EventRingFogSystem, Effects/EventRingFog.fx).
+            Systems.EventRingFogSystem.ReportRing(centerpoint, radius, dustID, queued);
+
+            // The fog stands in for the dust ring for now. Flip ShowCircularRingDust to bring the dust line back.
+            if (!ShowCircularRingDust)
+            {
+                return;
+            }
 
             int dustPerTick = 20;
             if (queued)

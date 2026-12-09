@@ -2,10 +2,11 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Attraidies
 {
-    public class ShadowDragonHead : ModNPC
+    public class ShadowDragonHead : ModNPC, IStaggerable, IWormStaggerHead
     {
         //private bool initiate;
 
@@ -22,7 +23,8 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.width = 42;
             NPC.height = 42;
             NPC.aiStyle = 6;
-            NPC.damage = 160;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            WormStaggerCrash.Configure(NPC); // head owns the bar, body hits feed it at half; the crash ends itself
             NPC.defense = 20;
             NPC.boss = true;
             NPC.noGravity = true;
@@ -46,6 +48,21 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             };
         }
         public static int[] bodyTypes;
+
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 320;
+
+        WormStaggerCrash crash;
+        // Lazily per instance: ModNPCs are MemberwiseCloned, so an initializer would share one crash across every copy.
+        WormStaggerCrash IWormStaggerHead.Crash => crash ??= new WormStaggerCrash(DustID.PurpleCrystalShard);
+
+        public void OnStagger(NPC npc)
+        {
+            NPC.netUpdate = true;
+        }
+
+        // Staggered: it drops out of the sky, crashes and lies limp with the body draped behind it (WormStaggerSegments).
+        public override bool PreAI() => ((IWormStaggerHead)this).Crash.PreAI(NPC);
         NPCDespawnHandler despawnHandler;
 
 

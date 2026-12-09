@@ -25,7 +25,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Triad
 {
     [AutoloadBossHead]
-    class Cataluminance : ModNPC
+    class Cataluminance : ModNPC, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -36,7 +36,8 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
         public override void SetDefaults()
         {
-            NPC.damage = 50;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 25;
             AnimationType = -1;
             NPC.lifeMax = 120000;
@@ -60,9 +61,50 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
 
 
-        int StarBlastDamage = 32; // 35
-        int FinalStandStarDamage = 27; // 30
-        int TrailDamage = 47; // 50
+        // Real Expert damage per hit, before defense. Contact is off (0) outside the pursuit.
+        const int DamageContact = 50;
+        const int DamagePursuit = 60;
+        const int StarBlastDamage = 128;
+        const int FinalStandStarDamage = 108;
+        const int TrailDamage = 188;
+
+        //This exists because I wanted to make the fight far faster paced than even supersonic wings 1 allows
+        void ApplyFasterThanSight()
+        {
+            for (int i = 0; i < Main.maxPlayers; i++)
+            {
+                if (Main.player[i].active && !Main.player[i].dead)
+                {
+                    Main.player[i].AddBuff(ModContent.BuffType<Buffs.FasterThanSight>(), 5);
+                }
+            }
+        }
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger breaks the current pattern: once it recovers it winds the move down and rotates to the next.
+            MoveTimer = Math.Max(MoveTimer, 840);
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            // Hyper-armored through the transformation, the final stands (all three tiers) and any invulnerable window.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = transformationTimer > 0 || NPC.dontTakeDamage
+                || NPC.life < NPC.lifeMax / 4f || (!transformed && NPC.life < NPC.lifeMax * 2f / 3f);
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the eye loses its lock, lolling and sinking until it refocuses. The fight's speed buff and the
+            // held midnight keep ticking so the stun doesn't strip the player's wings mid-air.
+            ApplyFasterThanSight();
+            Main.dayTime = false;
+            NPC.damage = 0;
+            BossStagger.FlyerReel(NPC, DustID.BlueTorch, 3f);
+            NPC.rotation += MathF.Sin(NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer * 0.1f) * 0.04f;
+            return false;
+        }
 
         //If this is set to anything but -1, the boss will *only* use that attack ID
         int testAttack = -1;
@@ -167,14 +209,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
             Vector2 nextRotationVector = Vector2.Lerp(currentRotation, targetRotation, rotationSpeed);
             NPC.rotation = nextRotationVector.ToRotation();
 
-            //This exists because I wanted to make the fight far faster paced than even supersonic wings 1 allows
-            for (int i = 0; i < Main.maxPlayers; i++)
-            {
-                if (Main.player[i].active && !Main.player[i].dead)
-                {
-                    Main.player[i].AddBuff(ModContent.BuffType<Buffs.FasterThanSight>(), 5);
-                }
-            }
+            ApplyFasterThanSight();
 
             if (!HandleRealLife())
             {
@@ -350,7 +385,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     baseRadius = .4f;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 1);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 1);
                     }
                 }
             }
@@ -362,7 +397,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     baseRadius = .3f;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 0);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 0);
                     }
                 }
             }
@@ -377,7 +412,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         //Chase the player rapidly and smoothly, leaving a damaging trail in its wake that obstructs movement
         void Pursuit()
         {
-            NPC.damage = 60;
+            NPC.damage = EnemyDamage.ScaleContact(DamagePursuit); // per-tick toggle off the AI's 0 reset: no net sync needed
             baseFade = 0.0f;
             baseRadius = .5f;
             rotationTarget = NPC.velocity.ToRotation() - MathHelper.PiOver2;
@@ -385,7 +420,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
 
             if (MoveTimer == 1 && Main.netMode != NetmodeID.MultiplayerClient)
             {
-                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, NPC.velocity, ModContent.ProjectileType<CataluminanceTrail>(), TrailDamage, 0, Main.myPlayer, 1, NPC.whoAmI);
+                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, NPC.velocity, ModContent.ProjectileType<CataluminanceTrail>(), EnemyDamage.Projectile(TrailDamage), 0, Main.myPlayer, 1, NPC.whoAmI);
             }
             float homingStrength = 0.17f;
             if (PhaseTwo)
@@ -432,11 +467,11 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         //Stars fired upward for effect
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -60), new Vector2(Main.rand.NextFloat(-20, 20), -37).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 5);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -60), new Vector2(Main.rand.NextFloat(-20, 20), -37).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 5);
 
                         //Stars rain down
                         Vector2 spawnPos = target.Center + new Vector2(Main.rand.NextFloat(-2000, 2000), -700);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, new Vector2(0, 7).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 4);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, new Vector2(0, 7).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 4);
                     }
                 }
             }
@@ -447,11 +482,11 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     //Stars fired upward for effect
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -60), new Vector2(Main.rand.NextFloat(-20, 20), -37).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 3);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -60), new Vector2(Main.rand.NextFloat(-20, 20), -37).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 3);
 
                     //Stars rain down
                     Vector2 spawnPos = target.Center + new Vector2(Main.rand.NextFloat(-2500, 2500), -700);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, new Vector2(0, 7).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 2);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, new Vector2(0, 7).RotatedBy(angle), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 2);
                 }
             }
         }
@@ -519,7 +554,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
 
             if (finalStandTimer == 61 && Main.netMode != NetmodeID.MultiplayerClient)
             {
-                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, NPC.velocity, ModContent.ProjectileType<CataluminanceTrail>(), TrailDamage, 0, Main.myPlayer, 2, NPC.whoAmI);
+                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, NPC.velocity, ModContent.ProjectileType<CataluminanceTrail>(), EnemyDamage.Projectile(TrailDamage), 0, Main.myPlayer, 2, NPC.whoAmI);
             }
 
             UsefulFunctions.SmoothHoming(NPC, target.Center, 0.2f, 20, bufferZone: false);
@@ -585,7 +620,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
             {
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, Vector2.Zero, ModContent.ProjectileType<CataluminanceTrail>(), TrailDamage, 0, Main.myPlayer, 5);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, Vector2.Zero, ModContent.ProjectileType<CataluminanceTrail>(), EnemyDamage.Projectile(TrailDamage), 0, Main.myPlayer, 5);
                 }
             }
 
@@ -618,7 +653,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), StarBlastDamage, 0.5f, Main.myPlayer, 10);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(StarBlastDamage), 0.5f, Main.myPlayer, 10);
                     }
                 }
                 if (finalStandTimer % 20 == 0)
@@ -628,7 +663,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         for (int i = 0; i < 4; i++)
                         {
                             Vector2 firingVector = new Vector2(6, 0).RotatedBy(fireRotation + (MathHelper.PiOver2 * i));
-                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 6);
+                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 6);
                         }
                     }
                     baseFade = 0f;
@@ -641,7 +676,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         for (int i = 0; i < 4; i++)
                         {
                             Vector2 firingVector = new Vector2(6, 0).RotatedBy(-fireRotation + (MathHelper.PiOver2 * i));
-                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 7);
+                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 7);
                         }
                     }
                     baseFade = 0f;
@@ -656,16 +691,16 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 firingVector = new Vector2(6, 0).RotatedBy(MathHelper.PiOver2 * Math.Sin(fireRotation));
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 8);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 9);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 8);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 9);
                         firingVector.X *= -1;
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 8);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 9);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, -firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 8);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, -firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 9);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 8);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 9);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, -firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 8);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, -firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 9);
                         firingVector.Y *= -1;
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 8);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), FinalStandStarDamage, 0, Main.myPlayer, 9);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 8);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), crystalPoint, firingVector, ModContent.ProjectileType<HomingStar>(), EnemyDamage.Projectile(FinalStandStarDamage), 0, Main.myPlayer, 9);
                     }
                     baseFade = 0f;
                     fireRotation += 0.5f;

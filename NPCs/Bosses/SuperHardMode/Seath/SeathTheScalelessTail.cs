@@ -63,8 +63,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             int[] bodyTypes = new int[] { ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessLegs>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessLegs>(), ModContent.NPCType<SeathTheScalelessBody>(), ModContent.NPCType<SeathTheScalelessBody2>(), ModContent.NPCType<SeathTheScalelessBody3>() };
             // -4f addon (40px spacing) pulls the tail tip snug into the second Body3 segment with zero gap on curves.
             tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<SeathTheScalelessHead>(), bodyTypes, ModContent.NPCType<SeathTheScalelessTail>(), 17, -4f, 10f, 0.17f, true, false);
+            SeathTheScalelessHead.TryApplyStaggerSlump(NPC);
             SeathTheScalelessHead.TryApplyTailWhipPose(NPC);
         }
+        // Lying stunned after a stagger crash: the body is harmless.
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !SeathTheScalelessHead.SegmentIsSlumping(NPC);
         public override bool CheckActive()
         {
             return false;

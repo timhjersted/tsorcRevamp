@@ -5106,7 +5106,7 @@ Mods: {
 				// Tooltip: ""
 				// PageHeader: — Page {0} of {1}: {2} —
 				// Turn: Right-click to turn the page
-				// TurnAndToggle: Right-click to turn the page · Left-click to toggle Recommended Controls
+				// TurnAndToggle: Right-click to turn the page · [c/78DC78:Left-click to toggle Recommended Controls]
 				// TurnAndToggleDamageNumbers: Right-click to turn the page · Left-click to toggle enemy damage numbers
 				// TurnAndToggleMinimalMinimap: Right-click to turn the page · Left-click to toggle the Minimal Mini-Map
 				// StateOn: On
@@ -5133,9 +5133,15 @@ Mods: {
 				// Heading3: Controls
 				/* Page3:
 					'''
-					Recommended Controls rebinds several keys at once to a layout built for this mod.
+					Recommended Controls rebinds several keys at once to a layout built for this mod:
+					Quick Heal / Estus Flask: R
+					Quick Mana / Cerulean Tear: F
+					Inventory: Q
+					Dodge Roll: Left Shift
+					Auto Select: Left Alt
+					Quick Mount: G
+					2nd Slot: Right Click
 					The dodge roll and other mod-specific actions can be rebound via Settings: Controls.
-					Your Estus Flask is bound to Quick Heal, and the Cerulean Tear to Quick Mana.
 					''' */
 				// Heading4: The 2nd Slot
 				/* Page4:
@@ -7223,7 +7229,7 @@ Mods: {
 				Tooltip:
 					'''
 					一柄被遗忘的接壤尘世的神兵，用来破除一些魔法护障
-					[c/ffbf00:对巫师王造成 2 倍伤害并击碎巫师王和亚尔特留斯的防御护盾]
+					[c/ffbf00:对巫师王造成 2 倍伤害并击碎巫师王的防御护盾]
 					'''
 			}
 
@@ -7507,7 +7513,7 @@ Mods: {
 				Tooltip:
 					'''
 					一把无形的剑，承载了强大的魔法
-					[c/ffbf00:驱散亚尔特留斯和巫师王的防御护盾]
+					[c/ffbf00:驱散巫师王的防御护盾]
 					黑夜揭示了它与深渊的联系...
 					有几率把灵液传染给被它刺穿的人
 					'''
@@ -13438,9 +13444,7 @@ Mods: {
 			Artorias: {
 				DisplayName: 亚尔特留斯
 				DespawnHandler: 亚尔特留斯胜利了...
-				Protection: 亚尔特留斯被魔法屏障所保护，萨满长老知道如何打破它！
 				Open: 亚尔特留斯扩大了深渊！
-				BarrowBladeHint: 只有传说中的刀刃才能打破护盾！
 				Immune: 免疫！
 			}
 
@@ -14611,11 +14615,11 @@ Mods: {
 					'''
 				AdvModeSHMQuote4:
 					'''
-					关于[c/ffbf00:亚尔特留斯]和另一个在这些土地上游荡被称为[c/383838:巫师王]的黑暗生物，
+					关于一个在这些土地上游荡被称为[c/383838:巫师王]的黑暗生物，
 					有一件事你应该知道，
-					[c/383838:巫师王]和[c/ffbf00:亚尔特留斯]都受到黑暗魔法的保护，使他们几乎无敌，但我听说
+					[c/383838:巫师王]受到黑暗魔法的保护，使他几乎无敌，但我听说
 					[c/cffffa:火焰恶魔马瑞丽斯]和某些传说在天空中漫游的[c/cffffa:幻影]携带着凶猛的魔法之刃。
-					名为[c/fcff00:巴罗之刃] 的武器或许足以粉碎他们的防护屏障...
+					名为[c/fcff00:巴罗之刃] 的武器或许足以粉碎他的防护屏障...
 					'''
 				/* RemixAdvModeSHMQuoteCHAOS:
 					'''
@@ -14649,9 +14653,9 @@ Mods: {
 					'''
 				SandboxSHMQuote4:
 					'''
-					传说[c/383838：巫师王]和[c/ffbf00:亚尔特留斯]都受到黑暗魔法的保护，但我听说
+					传说[c/383838:巫师王]受到黑暗魔法的保护，但我听说
 					[c/cffffa:火焰恶魔马瑞丽斯]和某些传说在天空中漫游的[c/cffffa:幻影]携带着凶猛的魔法之刃。
-					这样强大的武器或许足以粉碎他们的防护屏障...
+					这样强大的武器或许足以粉碎他的防护屏障...
 					'''
 
 				TownNPCMood: {

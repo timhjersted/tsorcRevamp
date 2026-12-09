@@ -710,6 +710,27 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             }
         }
 
+        /// <summary>
+        /// The teleport burst's prismatic space-distortion rift, held open around the eye instead of
+        /// expanding and dissolving. The shader's Progress is kept inside its pre-dissolve range
+        /// (dissolve only starts biting past ~0.6), so the rift stays solid while it is wanted.
+        /// </summary>
+        /// <param name="buildUp">0..1 over the windup; the rift swells and brightens with it.</param>
+        /// <param name="opacityScale">Lets dash afterimages reuse this at lower strength.</param>
+        internal static void DrawEvilEyeChargeRift(Vector2 center, float buildUp, bool enraged, float opacityScale = 1f)
+        {
+            LoadAssets();
+            buildUp = MathHelper.Clamp(buildUp, 0f, 1f);
+            // Faster flicker as it nears release, so the last moments before the dash read as unstable.
+            float pulse = (float)System.Math.Sin(Main.GlobalTimeWrappedHourly * MathHelper.Lerp(6f, 16f, buildUp));
+            float size = MathHelper.Lerp(150f, 270f, buildUp) + pulse * 10f;
+            float progress = MathHelper.Lerp(0.12f, 0.38f, buildUp) + pulse * 0.025f;
+            float opacity = MathHelper.Lerp(0.35f, 1f, buildUp) * opacityScale;
+            Color mid = enraged ? Color.Lerp(CurseMid, Color.OrangeRed, 0.35f) : CurseMid;
+            Draw(evilEyeTeleport, "EvilEyeTeleportRift", perlinTiled, swirlyNoise,
+                center, Vector2.One * size, 0f, CurseDark, mid, CurseCore, opacity, progress, 1f, 1f);
+        }
+
         internal static void DrawEvilEyeNova(Vector2 center, float progress, bool enragedTransition)
         {
             LoadAssets();

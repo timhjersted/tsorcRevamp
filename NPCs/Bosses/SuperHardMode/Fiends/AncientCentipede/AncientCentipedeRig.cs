@@ -59,6 +59,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
         static readonly Queue<string> rasterOrder = new();
         internal readonly Definition Data;
         internal readonly Vector2[] Positions;
+        /// <summary>Set by the centipede before PoseAttack: RearClaw sweeps backward (player behind) instead of raking forward.</summary>
+        internal bool BackKick;
         internal readonly float[] Angles;
         internal readonly int[] Projections;
         readonly int[] drawOrder;
@@ -92,10 +94,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 
         internal static void Unload()
         {
+            // Unload runs on a worker thread; FNA only allows texture disposal on the main thread.
+            var textures = new List<Texture2D>();
             foreach (Raster raster in rasters.Values)
             {
-                raster.Texture.Dispose();
+                textures.Add(raster.Texture);
             }
+            Main.QueueMainThreadAction(() =>
+            {
+                foreach (Texture2D texture in textures)
+                {
+                    texture?.Dispose();
+                }
+            });
             rasters.Clear();
             rasterOrder.Clear();
             sources.Clear();
@@ -264,6 +275,38 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 int limbIndex = ((int)move - (int)AncientCentipede.Move.FrontClaw) * 2;
                 Limb limb = Data.Limbs[limbIndex];
                 Vector2 neutral = Positions[limb.Upper + 2];
+                if (move == AncientCentipede.Move.RearClaw && BackKick)
+                {
+                    // Back-angled hind kick: tuck the foot forward under the belly, then sweep it 160 degrees
+                    // around the hip, down through vertical and out behind/above the body. Rig space: -X is forward,
+                    // +Y is down, so 90 degrees is straight down and 0 degrees points straight back.
+                    Vector2 hip = Point(limb.Parent, new Vector2(limb.Attach[0], limb.Attach[1]));
+                    float reach = new Vector2(limb.UpperVector[0], limb.UpperVector[1]).Length() + new Vector2(limb.LowerVector[0], limb.LowerVector[1]).Length();
+                    Vector2 neutralOffset = neutral - hip;
+                    float neutralAngle = MathF.Atan2(neutralOffset.Y, neutralOffset.X);
+                    float neutralRadius = neutralOffset.Length();
+                    float tuckAngle = MathHelper.ToRadians(130f);
+                    float kickAngle = tuckAngle - MathHelper.ToRadians(160f);
+                    float tuckRadius = reach * 0.62f;
+                    float kickRadius = reach * 0.97f;
+
+                    float angle = MathHelper.Lerp(neutralAngle, tuckAngle, preload);
+                    float radius = MathHelper.Lerp(neutralRadius, tuckRadius, preload);
+                    if (clock >= tell)
+                    {
+                        // Ease-out so the sweep snaps hard off the tuck and decelerates at full extension.
+                        float sweep = 1f - MathF.Pow(1f - release, 2.6f);
+                        angle = MathHelper.Lerp(tuckAngle, kickAngle, sweep);
+                        radius = MathHelper.Lerp(tuckRadius, kickRadius, MathF.Sin(sweep * MathHelper.PiOver2));
+                    }
+                    if (returnAmount > 0f)
+                    {
+                        angle = MathHelper.Lerp(kickAngle, neutralAngle, returnAmount);
+                        radius = MathHelper.Lerp(kickRadius, neutralRadius, returnAmount);
+                    }
+                    SetLimb(limb, hip + angle.ToRotationVector2() * radius);
+                    return;
+                }
                 Vector2 raised = neutral + new Vector2(70f, -90f) * preload;
                 Vector2 rake = raised + new Vector2(-180f, 56f) * MathHelper.SmoothStep(0f, 1f, release);
                 SetLimb(limb, Vector2.Lerp(rake, neutral, returnAmount));
@@ -343,13 +386,27 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             if (clock < tell)
             {
                 float raw = MathHelper.Clamp(clock / (float)Math.Max(1, tell), 0f, 1f);
-                // Fast snap upward into a looming apex hang so the player clearly reads the raised front body.
-                float raise = 1f - MathF.Pow(1f - raw, 2.4f);
-                frontLiftBlend = raise;
+                // Heavy, deliberate rise over the first 62% of the tell, then a trembling apex hang that keeps
+                // creeping higher (a final "cock back") so the drop is clearly telegraphed.
+                const float riseShare = 0.62f;
+                float raise;
+                float tremble = 0f;
+                if (raw < riseShare)
+                {
+                    raise = 0.9f * MathHelper.SmoothStep(0f, 1f, raw / riseShare);
+                }
+                else
+                {
+                    float hang = (raw - riseShare) / (1f - riseShare);
+                    raise = 0.9f + 0.1f * MathHelper.SmoothStep(0f, 1f, hang);
+                    tremble = MathF.Sin(clock * 1.9f) * 2.2f * hang;
+                }
+                frontLiftBlend = Math.Min(1f, raise);
                 headPitch = -24f * raise;
                 for (int index = 0; index < 10; index++)
                 {
                     active[index] = Vector2.Lerp(baseFront[index], reared[index], raise);
+                    active[index].X += tremble * (10 - index) / 10f;
                 }
             }
             else if (clock <= tell + strike)

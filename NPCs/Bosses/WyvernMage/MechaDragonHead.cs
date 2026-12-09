@@ -16,7 +16,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
     [AutoloadBossHead]
-    class MechaDragonHead : ModNPC
+    class MechaDragonHead : ModNPC, IStaggerable, IWormStaggerHead
     {
 
         public override void SetStaticDefaults()
@@ -36,7 +36,8 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.width = 45;
             NPC.height = 45;
             NPC.timeLeft = 22750;
-            NPC.damage = 175;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            WormStaggerCrash.Configure(NPC); // head owns the bar, body hits feed it at half; the crash ends itself
             NPC.defense = 6;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath10;
@@ -62,7 +63,24 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
         int breathCD = 150;
         bool breath = false;
-        int breathDamage = 30;
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 350;
+        const int breathDamage = 120;
+
+        // Lazily per instance: ModNPCs are MemberwiseCloned, so an initializer would share one crash across every copy.
+        WormStaggerCrash crash;
+        WormStaggerCrash IWormStaggerHead.Crash => crash ??= new WormStaggerCrash(DustID.IceTorch);
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger chokes off the frost breath.
+            breath = false;
+            breathCD = 150;
+            NPC.netUpdate = true;
+        }
+
+        // Staggered: it drops out of the sky, crashes and lies limp with the body draped behind it (WormStaggerSegments).
+        public override bool PreAI() => ((IWormStaggerHead)this).Crash.PreAI(NPC);
         public static int[] bodyTypes;
 
         /**public override bool? DrawHealthBar(byte hbPosition, ref float scale, ref Vector2 position)
@@ -127,7 +145,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                     spawnOffset *= 80; //Multiply it so it has a length of 16. The length determines how far offset the projectile will be, 16 units = 1 tile
 
                     //float rotation = (float)Math.Atan2(NPC.Center.Y - Main.player[NPC.target].Center.Y, NPC.Center.X - Main.player[NPC.target].Center.X);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (int)(NPC.Center.X + spawnOffset.X), (int)(NPC.Center.Y + spawnOffset.Y), NPC.velocity.X * 2f + (float)Main.rand.Next(-2, 3), NPC.velocity.Y * 2f + (float)Main.rand.Next(-2, 3), ModContent.ProjectileType<FrozenDragonsBreath>(), breathDamage, 1.2f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (int)(NPC.Center.X + spawnOffset.X), (int)(NPC.Center.Y + spawnOffset.Y), NPC.velocity.X * 2f + (float)Main.rand.Next(-2, 3), NPC.velocity.Y * 2f + (float)Main.rand.Next(-2, 3), ModContent.ProjectileType<FrozenDragonsBreath>(), EnemyDamage.Projectile(breathDamage), 1.2f, Main.myPlayer);
 
 
 

@@ -26,6 +26,14 @@ namespace tsorcRevamp.Content.Projectiles.VFX
         public const float BladeHeadFadeStart = 0.985f;
         public const float PlayerBladeHeadFadeStart = 0.9999f;
         public const float PlayerBladeOpacity = 0.5f;
+        // NPC blade slashes (Artorias): a longer fade so the arc dissolves instead of popping off, a softer
+        // taper on the leading edge at the blade, dimmer overall, and a core tinted toward the slash colour
+        // rather than pure white.
+        public const int NPCBladeFadeTicks = 16;
+        public const float NPCBladeHeadFadeStart = 0.93f;
+        public const float NPCBladeOpacity = 0.6f;
+        public const float NPCBladeCoreWhiteness = 0.45f;
+        private int BladeFadeTicksFor => NPCDriven ? NPCBladeFadeTicks : BladeFadeTicks;
         private bool bladeSourceDriven;
         private float bladeBandHalfWidth;
         private bool bladeRotationInitialized;
@@ -172,7 +180,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                 // End at the cut, rather than waiting through its windup/settle projectile's
                 // remaining lifetime. The same shader fade/erosion as Moonlight runs over six ticks.
                 reachedEnd = true;
-                Projectile.timeLeft = Math.Min(Projectile.timeLeft, BladeFadeTicks);
+                Projectile.timeLeft = Math.Min(Projectile.timeLeft, BladeFadeTicksFor);
                 trailCurrentLength = CalculateLength();
                 return;
             }
@@ -198,7 +206,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             }
             else
             {
-                Projectile.timeLeft = BladeFadeTicks + 1;
+                Projectile.timeLeft = BladeFadeTicksFor + 1;
             }
 
             // VertexStrip puts V=1 along rotation - Pi/2. Point that edge outwards
@@ -276,7 +284,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             {
                 if (!initializedSlash)
                 {
-                    Projectile.timeLeft = Math.Max(1, (int)Projectile.ai[2]) + BladeFadeTicks;
+                    Projectile.timeLeft = Math.Max(1, (int)Projectile.ai[2]) + BladeFadeTicksFor;
                     Initialize();
                     initializedSlash = true;
                 }
@@ -289,7 +297,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                 }
                 else
                 {
-                    Projectile.timeLeft = Math.Min(Projectile.timeLeft, BladeFadeTicks);
+                    Projectile.timeLeft = Math.Min(Projectile.timeLeft, BladeFadeTicksFor);
                 }
 
                 // NPC blade sampling happens in the additive draw pass, after the current
@@ -472,6 +480,11 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                 headFadeStart = PlayerBladeHeadFadeStart;
             }
 
+            if (NPCDriven)
+            {
+                headFadeStart = NPCBladeHeadFadeStart;
+            }
+
             effect.Parameters["HeadFadeStart"].SetValue(headFadeStart);
 
             float innerFade = LegacyInnerFade;
@@ -488,7 +501,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
 
             if (bladeSourceDriven)
             {
-                fadeTicks = BladeFadeTicks;
+                fadeTicks = BladeFadeTicksFor;
             }
 
             trailIntensity = MathHelper.Clamp(Projectile.timeLeft / fadeTicks, 0f, 1f);
@@ -502,8 +515,23 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                 lightingColor = Color.Lerp(lightingColor, Color.White, 0.42f);
             }
 
-            Vector4 centerColor = Color.White.MultiplyRGB(lightingColor).ToVector4();
+            Color coreColor = Color.White;
+
+            if (NPCDriven)
+            {
+                coreColor = Color.Lerp(slashColor, Color.White, NPCBladeCoreWhiteness);
+            }
+
+            Vector4 centerColor = coreColor.MultiplyRGB(lightingColor).ToVector4();
             Vector4 edgeColor = slashColor.MultiplyRGB(lightingColor).ToVector4();
+            if (NPCDriven)
+            {
+                // Additive, like the player path below: scaling RGB dims the light the arc adds.
+                Vector4 opacity = new(NPCBladeOpacity, NPCBladeOpacity, NPCBladeOpacity, 1f);
+                centerColor *= opacity;
+                edgeColor *= opacity;
+            }
+
             if (PlayerBladeDriven)
             {
                 // Additive blending already multiplies by source alpha. Scale RGB once

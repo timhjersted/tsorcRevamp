@@ -186,10 +186,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override int MeleeComboInterStepLingerTicks => 15;
         // The sword holds its finished pose this long into a recovery before dropping to carry (was 30).
         protected override int MeleeRecoveryLingerTicks => 14;
-        // Hyper armor on every attack state, tells included (the base commits only post-flash strikes). Combo pauses are
-        // covered in CustomizeMeleeCombo; Artorias.AI adds his bespoke states and then carves the one exception back
-        // out: an attack's opening tell from neutral, up to the flash. Recoveries stay staggerable as punish windows.
-        protected override bool HyperArmorDuringTelegraph => true;
+        // Tells are NOT committed: every telegraph builds full poise, with zero knockback (NoFlinchDuringAttacks, SetDefaults).
+        // Strikes, combo pauses (CustomizeMeleeCombo) and his bespoke states (Artorias.AI) are committed and build a
+        // quarter poise (CommittedPoiseFactor). Neutral and recoveries flinch lightly and build full poise.
+        protected override bool HyperArmorDuringTelegraph => false;
         // Ground Pound resolves on real ground contact instead of a tick countdown: this enables the
         // predictive downswing (UpdateLeapSlamPose projects the landing a few frames ahead so the
         // blade arrives flat as the feet touch) and the OnLeapSlamLanded hook below.
@@ -706,10 +706,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // leap: a shockwave-style impact under the wielder the moment the slam actually touches down. It hangs off
         // OnLeapSlamLanded rather than DoComboMeleeHit because that hook only runs on a real landing - a leap that times out
         // airborne (blocked, or the player ran out of reach) ends with no ground effect instead of detonating one in open sky.
-        // Ground Pound alone also throws up the curse-cloud eruption. Both raise the persistent landing column.
+        // Ground Pound alone also throws up the curse-cloud eruption. The impact is a cosmetic quick fracture: the
+        // persistent damaging column is reserved for Skyward Lunge, whose glowing blade telegraphs it.
         protected override void OnLeapSlamLanded(MeleeComboStep step)
         {
-            SpawnLandingImpactVFX(NPC.Bottom, LandingColumnWidth, LandingColumnHeight, column: true);
+            SpawnLandingImpactVFX(NPC.Bottom, LeapSlamFractureWidth, LeapSlamFractureHeight);
 
             bool groundPound = ActiveMeleeComboName == GroundPoundName;
             if (groundPound && Main.netMode != NetmodeID.MultiplayerClient)
@@ -737,7 +738,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             base.OnLeapSlamLanded(step);
         }
 
-        // Leap landings: the persistent column stretches its 200px input to 404px above the floor, with a 22px lower
+        const float LeapSlamFractureWidth = 140f;
+        const float LeapSlamFractureHeight = 110f;
+
+        // Skyward Lunge landing: the persistent column stretches its 200px input to 404px above the floor, with a 22px lower
         // fade. Its ~87px-wide core deals 120 Expert damage until the last 24t fade; the base stays the same size.
         protected const float LandingColumnWidth = 180f;
         protected const float LandingColumnHeight = 200f;
@@ -1259,6 +1263,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // him well behind them with time to set up the repeat. 8t ramp so a close target gets a readable launch.
         protected override float PierceOvershootPastTarget => 400f;
         protected override int   PierceDashAccelTicks     => 8;
+        // Plants and skids to a stop over the last 16t (~140px at 16 px/t) instead of gliding at full speed to the end
+        // and drifting through the next telegraph/recovery like he's on ice.
+        protected override int   PierceDashBrakeTicks     => 16;
         // Opens with a Forward Flip Slash whose slam cripples + spreads curse smoke, then the stab dash (see FlipSlashOpensPierce).
         protected override bool  PierceOpensWithFlipSlash => true;
         protected override int   PierceTelegraphTicks => 60;
@@ -1440,8 +1447,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override float TendrilMaxRange          => 500f;
         protected override int   TendrilChance            => 100;
         protected override int   TendrilCooldownAfterUse  => 480;
-        // Base 24t + 20t. Past the 30t flash lead (OpeningTellFlashLeadTicks) this also opens a 14t staggerable window at
-        // the start of the tell when it is picked from neutral, like his other openers; the last 30t stay armoured.
+        // Base 24t + 20t. Like every tell, all 44t build poise (no knockback).
         protected override int   TendrilTelegraphTicks    => 44;
         // Finishing swing: -35° post -> 135° straight down (170° envelope; 10° wider at the end, the Flip Slash
         // strike's end pose) so ~146° stays live past the 30% disarm. in 10 / out 22, k 7.5 -> 27°/t: his slowest-
@@ -1487,12 +1493,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         private int _swordSlashSequence; // bumped per fresh thrust; feeds VoidSlashVFX's per-thrust noise phase
         private bool _swordSlashWasActive;
         NPCDespawnHandler despawnHandler;
-
-        // Only a fabled blade can pierce Artorias's protective shield: the Barrow Blade
-        // (via its projectile, since the item itself only damages through it) or the
-        // Forgotten Gaia Sword, or the DispelShadow debuff those weapons apply.
-        bool defenseBroken = false;
-        int textCooldown;
 
         // Fixed-center arena boundary: captured at spawn and contracts during phase pressure events.
         // Crossing into the visible exterior inflicts one RingEdgeDamage pulse per
@@ -1570,6 +1570,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.Artorias.DespawnHandler"), Color.Gold, DustID.GoldFlame);
 
             tsorcRevampGlobalNPC artoriasGlobalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            // Stagger split: no flinch through any attack state (tells included), full poise on tells,
+            // a quarter on committed strikes. Flinch weight is his PoiseProfiles entry (GlobalNPC).
+            artoriasGlobalNPC.NoFlinchDuringAttacks = true;
+            artoriasGlobalNPC.CommittedPoiseFactor = 0.25f;
             artoriasGlobalNPC.Agility = 0.4f; // frequent proactive dodges (see EvadesProjectiles below)
             artoriasGlobalNPC.CanTeleport = true;
             artoriasGlobalNPC.TeleportStyle = NPCs.TeleportStyle.Aggressive;
@@ -1627,12 +1631,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.netUpdate = true;
         }
 
-        // Hyper-armor bookkeeping (end of AI): the phase seen last tick, and whether the current state is the opening tell
-        // of an attack started from neutral. The lead mirrors PuppetNPC.CheckAndFireFlash's 30-tick flash lead.
-        const int OpeningTellFlashLeadTicks = 30;
-        AttackPhase _lastTickPhase = AttackPhase.Idle;
-        bool _inOpeningTell;
-
         public override void AI()
         {
             despawnHandler.TargetAndDespawn(NPC.whoAmI);
@@ -1663,15 +1661,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             base.AI();
             UpdateSwordSlashSequence();
             TickProjectileSwordTelegraphs();
+            TickSkywardLungeBladeDust();
 
             // The puppet body and hand-drawn greatsword both sample the normal light map, so this
             // shared white light keeps the whole silhouette readable when the abyss-space scene is up.
             Lighting.AddLight(NPC.Center, Color.White.ToVector3() * 1.5f);
-
-            if (NPC.HasBuff(ModContent.BuffType<Buffs.DispelShadow>()))
-            {
-                defenseBroken = true;
-            }
 
             TickAbyssRing();
             TickRingCollapse();
@@ -1681,22 +1675,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             TickAerialTriggers();
 
             // ── Hyper armor ──────────────────────────────────────────────────────────────────────
-            // Every attack state is armoured EXCEPT the opening tell of an attack started from neutral, up to its flash.
-            // Runs after base.AI() (which already published this tick's flags) and TickAerialTriggers, so this tick's
-            // phase changes are visible; hits between ticks read the result.
+            // Runs after base.AI() (which already published this tick's flags from PuppetNPC's lists: telegraphs are
+            // AttackTelegraphing, strikes AttackCommitted) and TickAerialTriggers, so this tick's phase changes are
+            // visible; hits between ticks read the result. Knockback is off for both (NoFlinchDuringAttacks); poise is
+            // full on a tell and a quarter on a committed state (CommittedPoiseFactor).
 
-            // Opening tell = the first state entered straight from Idle / CasualStroll / ClosingDistance. Any other
-            // transition (a combo pause, the step after a dodgeback, a dodge-punish or aerial chain) ends it.
-            if (Phase != _lastTickPhase)
-            {
-                bool cameFromNeutral = _lastTickPhase == AttackPhase.Idle || _lastTickPhase == AttackPhase.CasualStroll
-                    || _lastTickPhase == AttackPhase.ClosingDistance;
-                _inOpeningTell = cameFromNeutral;
-                _lastTickPhase = Phase;
-            }
-
-            // Armour the attack states PuppetNPC's commit lists don't cover: the i-framed dodgebacks, the sword-launch
-            // hop (armoured even as an opener) and every aerial stage but the landing beat.
+            // Commit the attack states PuppetNPC's lists don't cover: the i-framed dodgebacks, the sword-launch hop and
+            // every aerial stage but the landing beat.
             tsorcRevampGlobalNPC attackFlags = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             bool aerialAttacking = Phase == AttackPhase.Custom && _aerialStage != AerialStage.None
                 && _aerialStage != AerialStage.Landing;
@@ -1708,23 +1693,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 attackFlags.AttackTelegraphing = false;
             }
 
-            // Pre-flash window. The base flash fires once 30 ticks of a telegraph remain (CheckAndFireFlash), or on the
-            // first tick of a shorter one, so a tell of 30t or less is armoured throughout. Artorias's bespoke tells have
-            // no flash and use the same 30t lead. The uppercut's run and the Skyward Lunge jump have no fixed end (the
-            // jump ends on reaching its apex, not a timer), so all of either counts; the 30t apex pause that follows the
-            // jump is entirely inside the lead and stays armoured throughout - the jump itself is now the punishable
-            // opener window instead. Telegraphs that only ever follow another state (JumpSlashRise, TendrilReach, ...)
-            // are not listed: they can never be an opening tell.
-            bool openingTelegraph = Phase == AttackPhase.MeleeTelegraph || Phase == AttackPhase.StabTelegraph
-                || Phase == AttackPhase.MeleeComboTelegraph || Phase == AttackPhase.PierceTelegraph
-                || Phase == AttackPhase.AbyssSlashTelegraph || Phase == AttackPhase.TendrilTelegraph
-                || Phase == AttackPhase.AbyssShardTelegraph || Phase == AttackPhase.BoomerangSwingTelegraph
-                || Phase == AttackPhase.SpiralFanSwingTelegraph;
-            bool telegraphPreFlash = openingTelegraph && PhaseTimer > OpeningTellFlashLeadTicks;
-            bool uppercutRunTell = _aerialStage == AerialStage.UppercutRun;
-            bool skywardJumpTell = _aerialStage == AerialStage.SkywardJump;
-            bool aerialTellPreFlash = Phase == AttackPhase.Custom && (uppercutRunTell || skywardJumpTell);
-            if (_inOpeningTell && (telegraphPreFlash || aerialTellPreFlash))
+            // The aerial attacks' tells: the uppercut's run-in and the Skyward Lunge jump read as telegraphs, so they
+            // build full poise like the ground tells instead of the committed quarter.
+            bool aerialTell = Phase == AttackPhase.Custom
+                && (_aerialStage == AerialStage.UppercutRun || _aerialStage == AerialStage.SkywardJump);
+            if (aerialTell)
             {
                 attackFlags.AttackCommitted = false;
                 attackFlags.AttackTelegraphing = true;
@@ -1771,8 +1744,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 }
                 else if (grounded)
                 {
-                    SpawnLandingImpactVFX(NPC.Bottom, JumpSlashImpactWidth, JumpSlashImpactHeight, EnemyDamage.Projectile(JumpSlashImpactDamage),
-                        column: true);
+                    // A damaging quick fracture, not the column (Skyward Lunge only).
+                    SpawnLandingImpactVFX(NPC.Bottom, JumpSlashImpactWidth, JumpSlashImpactHeight, EnemyDamage.Projectile(JumpSlashImpactDamage));
                     _jumpSlashImpactPending = false;
                 }
             }
@@ -1796,6 +1769,58 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             DrawTendrilHandVFX();
             base.PostDraw(spriteBatch, screenPos, drawColor);
             DrawPierceUnblockableWeaponAura(spriteBatch);
+            DrawSkywardLungeWeaponAura(spriteBatch);
+        }
+
+        // Skyward Lunge is the only move that lands in the damaging abyss column, so its blade carries a purple
+        // glow (plus extra dust, TickSkywardLungeBladeDust) from the jump until touchdown. Normal slams never do.
+        bool SkywardLungeBladeTellActive => _lastAerialWasLunge
+            && (_aerialStage == AerialStage.SkywardJump || _aerialStage == AerialStage.SkywardAim
+                || _aerialStage == AerialStage.SkywardDash || _aerialStage == AerialStage.SkywardFall
+                || _aerialStage == AerialStage.SkywardArc || _aerialStage == AerialStage.Strike
+                || _aerialStage == AerialStage.Falling);
+
+        static readonly Vector3 SkywardTellGlow = new Vector3(0.62f, 0.16f, 1f);
+        static readonly Vector3 SkywardTellCore = new Vector3(0.92f, 0.80f, 1f);
+
+        void DrawSkywardLungeWeaponAura(SpriteBatch spriteBatch)
+        {
+            if (!SkywardLungeBladeTellActive
+                || DebugHeldItemType < 0 || DebugHeldItemType >= TextureAssets.Item.Length)
+            {
+                return;
+            }
+
+            Texture2D weapon = TextureAssets.Item[DebugHeldItemType].Value;
+            SpriteEffects effects = DebugDirection == -1
+                ? SpriteEffects.FlipHorizontally
+                : SpriteEffects.None;
+            AttackTelegraphDraw.DrawUnblockableWeaponAura(
+                spriteBatch, weapon, DebugHandPos - Main.screenPosition, null,
+                MathHelper.ToRadians(DebugDrawRotationDeg), DebugOrigin,
+                NPC.scale * MeleeWeaponDrawScale, effects, SkywardTellGlow, SkywardTellCore);
+            Lighting.AddLight(DebugHandPos, new Vector3(0.45f, 0.12f, 0.75f));
+        }
+
+        void TickSkywardLungeBladeDust()
+        {
+            if (Main.dedServ || !SkywardLungeBladeTellActive)
+            {
+                return;
+            }
+
+            Vector2 hand = PuppetHandPosition;
+            Vector2 tip = PuppetWeaponTipPosition(ArtoriasSwordArcRadius);
+            for (int i = 0; i < 2; i++)
+            {
+                Vector2 position = Vector2.Lerp(hand, tip, Main.rand.NextFloat(0.3f, 1f))
+                    + Main.rand.NextVector2Circular(4f, 4f);
+                bool white = Main.rand.NextBool(5);
+                Dust dust = Dust.NewDustPerfect(position, white ? DustID.SilverFlame : DustID.ShadowbeamStaff,
+                    Main.rand.NextVector2Circular(0.8f, 0.8f) - NPC.velocity * 0.08f, 100,
+                    white ? new Color(232, 222, 255) : new Color(160, 56, 236), Main.rand.NextFloat(0.85f, 1.25f));
+                dust.noGravity = true;
+            }
         }
 
         void DrawArtoriasAttackVFX()
@@ -3025,7 +3050,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         enum AerialStage { None, UppercutRun, UppercutRise, SkywardJump, SkywardAim, SkywardDash, SkywardFall, SkywardArc, Strike, Falling, Landing }
 
         const int AerialTargetAirborneTicks = 30;
-        const int AerialCooldownTicks = 360;
+        const int AerialCooldownTicks = 600;
+        // After an uppercut, the next aerial is a lunge only this often; otherwise another uppercut. A lunge is
+        // always followed by an uppercut (when reachable), so lunges never come back to back.
+        const int LungeAfterUppercutChance = 50;
         const int AerialOpenerChance = 6;
         const float AerialMaxRange = 600f;
         // Keeps the base Custom case from timing the phase out; every stage ends itself explicitly.
@@ -3229,7 +3257,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 return;
             }
 
-            // Alternate the two moves, except the uppercut can't reach a target more than 20 tiles above him. After a
+            // Pick between the two moves (below), except the uppercut can't reach a target more than 20 tiles above him. After a
             // Miasma Upswing the target is usually on the ground, where an uppercut (a jump up to meet them) is pointless:
             // it needs the target at least UppercutMinRise above, else it's the lunge.
             float riseNeeded = NPC.Center.Y - target.Center.Y;
@@ -3239,10 +3267,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 uppercutReachable = uppercutReachable && riseNeeded >= UppercutMinRise;
             }
 
+            // Uppercut whenever it can reach, except that after an uppercut a coin flip may still pick the lunge.
             bool useLunge = true;
-            if (_lastAerialWasLunge && uppercutReachable)
+            if (uppercutReachable)
             {
-                useLunge = false;
+                useLunge = !_lastAerialWasLunge && Main.rand.Next(100) < LungeAfterUppercutChance;
             }
 
             _lastAerialWasLunge = useLunge;
@@ -4349,11 +4378,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             base.SendExtraAI(writer);
             writer.Write((short)_phantomOwnerIdleTimer);
-            if (NPC.HasBuff(ModContent.BuffType<Buffs.DispelShadow>()))
-            {
-                defenseBroken = true;
-            }
-            writer.Write(defenseBroken);
             writer.Write(_ringCenter.X);
             writer.Write(_ringCenter.Y);
             writer.Write(_abyssSurgeTimer);
@@ -4389,12 +4413,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             base.ReceiveExtraAI(reader);
             _phantomOwnerIdleTimer = reader.ReadInt16();
-            bool receivedBrokenDef = reader.ReadBoolean();
-            if (receivedBrokenDef)
-            {
-                defenseBroken = true;
-                NPC.defense = 0;
-            }
             _ringCenter = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             _abyssSurgeTimer = reader.ReadInt32();
             _currentRingRadius = reader.ReadSingle();
@@ -4459,51 +4477,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             else if (strikeEndRotation == AirUnderhandEndRotation)
             {
                 _strikeCurve = AirUnderhandCurve;
-            }
-        }
-
-        public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
-        {
-            //item.type == ModContent.ItemType<Items.Weapons.Melee.Shortswords.BarrowBlade>() doesn't work since Barrow Blade only damages with its projectile now, put that into its projectile below
-            if (item.type == ModContent.ItemType<ForgottenGaiaSword>())
-            {
-                defenseBroken = true;
-            }
-            if (!defenseBroken)
-            {
-                if (textCooldown == 0)
-                {
-                    UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Artorias.BarrowBladeHint"));
-                    textCooldown = 5;
-                }
-                else
-                {
-                    textCooldown--;
-                }
-                CombatText.NewText(new Rectangle((int)NPC.Center.X, (int)NPC.Bottom.Y, 10, 10), Color.Crimson, LangUtils.GetTextValue("NPCs.Artorias.Immune"), true, false);
-                modifiers.SetMaxDamage(1);
-            }
-        }
-
-        public override void ModifyHitByProjectile(Projectile projectile, ref NPC.HitModifiers modifiers)
-        {
-            if (projectile.type == ModContent.ProjectileType<BarrowBladeProjectile>())
-            {
-                defenseBroken = true;
-            }
-            if (!defenseBroken)
-            {
-                if (textCooldown == 0)
-                {
-                    UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Artorias.BarrowBladeHint"));
-                    textCooldown = 5;
-                }
-                else
-                {
-                    textCooldown--;
-                }
-                CombatText.NewText(new Rectangle((int)NPC.Center.X, (int)NPC.Bottom.Y, 10, 10), Color.Crimson, LangUtils.GetTextValue("NPCs.Artorias.Immune"), true, false);
-                modifiers.SetMaxDamage(1);
             }
         }
 

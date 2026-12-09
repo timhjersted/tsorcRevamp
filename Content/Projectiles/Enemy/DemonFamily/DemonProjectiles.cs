@@ -743,6 +743,100 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
             float fade = MathHelper.Clamp(Projectile.timeLeft / (float)FadeTicks, 0f, 1f);
             Lighting.AddLight(Projectile.Center, DemonElement.LightColor(tier) * fade * sizeScale);
             DemonElement.SpawnTrail(tier, Projectile.Center, Projectile.velocity, trailRadius, bodyCount, fade);
+            if (IsHeavy)
+            {
+                SpawnPunisherFlight(tier, fade);
+            }
+        }
+
+        bool punisherFlared;
+
+        // The punisher's extra weight, client only: a launch flare, a spinning flame corona, embers raining off
+        // the bottom, sparks sprayed off the leading face and a thick smoke tail. All on top of the normal trail.
+        void SpawnPunisherFlight(DemonTier tier, float fade)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int flameDust = DemonElement.FlameDust(tier);
+            Vector2 forward = Projectile.velocity.SafeNormalize(Vector2.UnitY);
+            if (!punisherFlared)
+            {
+                punisherFlared = true;
+                DemonElement.SpawnBurst(tier, Projectile.Center, 36, 4.2f);
+                for (int i = 0; i < 18; i++)
+                {
+                    Vector2 jet = forward.RotatedByRandom(0.45f) * Main.rand.NextFloat(4f, 10f);
+                    Dust flare = Dust.NewDustPerfect(Projectile.Center, flameDust, jet, 40, default, Main.rand.NextFloat(1.4f, 2f));
+                    flare.noGravity = true;
+                    flare.noLight = flameDust == DustID.Wraith;
+                }
+            }
+
+            // Corona: three motes riding a ring that spins round the ball, thrown off tangentially.
+            float spin = (float)Main.timeForVisualEffects * 0.22f + Projectile.identity;
+            for (int i = 0; i < 3; i++)
+            {
+                Vector2 rim = (spin + MathHelper.TwoPi * i / 3f).ToRotationVector2();
+                Vector2 spot = Projectile.Center + rim * Main.rand.NextFloat(16f, 22f);
+                Vector2 tangent = new Vector2(-rim.Y, rim.X) * Main.rand.NextFloat(1.4f, 2.6f) - Projectile.velocity * 0.1f;
+                Dust corona = Dust.NewDustPerfect(spot, flameDust, tangent, 40, default, Main.rand.NextFloat(1.3f, 1.85f) * fade);
+                corona.noGravity = true;
+                corona.noLight = flameDust == DustID.Wraith;
+            }
+
+            // Leading face: bright sparks sprayed forward and outward, so the ball looks like it is pushing through the air.
+            for (int i = 0; i < 2; i++)
+            {
+                Vector2 spray = forward.RotatedBy(Main.rand.NextFloat(-1.1f, 1.1f)) * Main.rand.NextFloat(2.5f, 5f) + Projectile.velocity * 0.4f;
+                DemonElement.SpawnSpark(tier, Projectile.Center + forward * 14f, spray, 1.25f * fade);
+            }
+
+            // Ember rain: heavier motes that drop off the underside and fall.
+            if (Projectile.timeLeft % 2 == 0)
+            {
+                Dust ember = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(14f, 14f), flameDust,
+                    Projectile.velocity * 0.15f + new Vector2(Main.rand.NextFloat(-0.8f, 0.8f), 1.2f), 30, default, Main.rand.NextFloat(1.1f, 1.45f) * fade);
+                ember.noGravity = false;
+                ember.noLight = flameDust == DustID.Wraith;
+            }
+
+            // Smoke tail: tinted, growing puffs every tick.
+            DemonElement.SpawnHaze(tier, Projectile.Center - Projectile.velocity * 0.6f + Main.rand.NextVector2Circular(10f, 10f), -Projectile.velocity * 0.08f);
+        }
+
+        // The punisher's landing: a big burst, a flat shock ring skimming out along the ground and a rising flame plume.
+        void SpawnPunisherImpact(DemonTier tier)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int flameDust = DemonElement.FlameDust(tier);
+            for (int i = 0; i < 40; i++)
+            {
+                float angle = MathHelper.TwoPi * i / 40f;
+                Vector2 ring = new Vector2(MathF.Cos(angle) * 11f, MathF.Sin(angle) * 3.2f);
+                Dust shock = Dust.NewDustPerfect(Projectile.Center + ring, flameDust, ring * Main.rand.NextFloat(0.85f, 1.1f), 35, default, Main.rand.NextFloat(1.5f, 2.1f));
+                shock.noGravity = true;
+                shock.noLight = flameDust == DustID.Wraith;
+            }
+
+            for (int i = 0; i < 28; i++)
+            {
+                Vector2 rise = new Vector2(Main.rand.NextFloat(-1.6f, 1.6f), -Main.rand.NextFloat(3f, 9f));
+                Dust plume = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(16f, 6f), flameDust, rise, 40, default, Main.rand.NextFloat(1.4f, 2f));
+                plume.noGravity = true;
+                plume.noLight = flameDust == DustID.Wraith;
+            }
+
+            for (int i = 0; i < 14; i++)
+            {
+                DemonElement.SpawnHaze(tier, Projectile.Center + Main.rand.NextVector2Circular(24f, 12f), new Vector2(Main.rand.NextFloat(-1.8f, 1.8f), -Main.rand.NextFloat(0.6f, 2.2f)));
+            }
         }
 
         // The ball itself: DemonFireball.fx on a noise quad, nose along the velocity (+Y of the quad leads, so -90°),
@@ -859,10 +953,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
 
             if (IsHeavy)
             {
-                bodyCount = 46;
-                burstSpeed = 7.5f;
+                bodyCount = 80;
+                burstSpeed = 8.5f;
                 volume = 0.85f;
                 pitch = -0.5f;
+                SpawnPunisherImpact(Tier);
             }
             else if (IsSplash)
             {

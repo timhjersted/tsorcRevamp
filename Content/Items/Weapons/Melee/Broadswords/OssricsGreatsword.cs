@@ -42,7 +42,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Broadswords
             Item.scale = 0.65f;
 
             Item.damage = 58;
-            Item.knockBack = 6f;
+            Item.knockBack = 12f; // greatsword: heavy knockback (also its poise damage)
 
             Item.rare = ItemRarityID.Orange;
             Item.value = PriceByRarity.Orange_3;

@@ -23,6 +23,8 @@ using tsorcRevamp.Content.Items.Weapons.Melee.Axes;
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords;
 using tsorcRevamp.Content.Items.Weapons.Melee.Halberds;
 using tsorcRevamp.Content.Items.Weapons.Melee.Shortswords.SerpentsFang;
+using tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear;
+using tsorcRevamp.Content.Items.Weapons.Enemy;
 using tsorcRevamp.Content.Items.Weapons.Ranged.Bows;
 using tsorcRevamp.Content.Items.Weapons.Ranged.Bows.SerpentsCoil;
 using tsorcRevamp.Content.Items.Weapons.Summon;
@@ -729,6 +731,20 @@ namespace tsorcRevamp.Systems
                     NativeLevel = MaxPreShmLevel,
                     MaxLevel = MaxShmLevel,
                     DamageByLevel = new[] { 250, 320, 370, 430, 495, 575 }
+                },
+                [ModContent.ItemType<OrnsteinSpearItem>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 230, 290, 335, 390, 450, 520 }
+                },
+                [ModContent.ItemType<SmoughGreatHammer>()] = new WeaponReinforcementEntry
+                {
+                    IsRadiant = true,
+                    NativeLevel = MaxPreShmLevel,
+                    MaxLevel = MaxShmLevel,
+                    DamageByLevel = new[] { 390, 495, 575, 665, 770, 895 }
                 },
                 [ModContent.ItemType<SerpentsFangItem>()] = new WeaponReinforcementEntry
                 {

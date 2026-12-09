@@ -421,6 +421,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected NPCDespawnHandler despawnHandler;
 
         // Raw spawn damage per projectile family; a tier sets these in InitializeStats (world-flag dependent).
+        // Real Expert damage per hit, before defense; every spawn passes it through EnemyDamage.Projectile.
         protected int breathDamage;
         protected int lobDamage;
         protected int punisherDamage;
@@ -2532,7 +2533,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         float distFromDemon = Math.Abs(pillarX - NPC.Center.X);
                         float delayTicks = MathHelper.Clamp(46f + distFromDemon * 0.045f, 46f, 102f);
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), pillarSpawn, Vector2.Zero,
-                            ModContent.ProjectileType<DemonFlamePillar>(), lobDamage, 0f, Main.myPlayer, delayTicks);
+                            ModContent.ProjectileType<DemonFlamePillar>(), EnemyDamage.Projectile(lobDamage), 0f, Main.myPlayer, delayTicks);
                     }
                 }
 
@@ -2650,7 +2651,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         float aimRadians = MathHelper.ToRadians(spearThrustAimDegrees);
                         Vector2 waveVelocity = new Vector2((float)Math.Cos(aimRadians) * weaponFacing, -(float)Math.Sin(aimRadians)) * 15f;
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), tipSpot, waveVelocity,
-                            ModContent.ProjectileType<DemonSpearWave>(), lobDamage, 0f, Main.myPlayer, DemonSpearWave.ModeLanceWave);
+                            ModContent.ProjectileType<DemonSpearWave>(), EnemyDamage.Projectile(lobDamage), 0f, Main.myPlayer, DemonSpearWave.ModeLanceWave);
                     }
                 }
             }
@@ -3310,7 +3311,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             float flightTicks = MathHelper.Clamp((int)(Vector2.Distance(start, plant) / throwSpeed), minFlightTicks, maxFlightTicks);
 
             int index = Projectile.NewProjectile(NPC.GetSource_FromAI(), start, Vector2.Zero, ModContent.ProjectileType<DemonThrownWeapon>(),
-                thrownWeaponDamage, 5f, Main.myPlayer, NPC.whoAmI, (float)Tier, flightTicks);
+                EnemyDamage.Projectile(thrownWeaponDamage), 5f, Main.myPlayer, NPC.whoAmI, (float)Tier, flightTicks);
             if (index < 0 || index >= Main.maxProjectiles)
             {
                 return;
@@ -3894,9 +3895,9 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
                     // Dual low floor-hugging cursed shockwaves rolling left and right from the crater.
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), slamFloor - new Vector2(20f, 18f), Vector2.Zero,
-                        ModContent.ProjectileType<DemonSpearWave>(), lobDamage, 0f, Main.myPlayer, DemonSpearWave.ModeGroundWave, -1f);
+                        ModContent.ProjectileType<DemonSpearWave>(), EnemyDamage.Projectile(lobDamage), 0f, Main.myPlayer, DemonSpearWave.ModeGroundWave, -1f);
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), slamFloor + new Vector2(20f, -18f), Vector2.Zero,
-                        ModContent.ProjectileType<DemonSpearWave>(), lobDamage, 0f, Main.myPlayer, DemonSpearWave.ModeGroundWave, 1f);
+                        ModContent.ProjectileType<DemonSpearWave>(), EnemyDamage.Projectile(lobDamage), 0f, Main.myPlayer, DemonSpearWave.ModeGroundWave, 1f);
                 }
 
                 return;
@@ -4189,7 +4190,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             if (State == DemonAttack.SpearCross && specialStage == 1 && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), contact - new Vector2(0f, 38f), Vector2.Zero,
-                    ModContent.ProjectileType<DemonBlightBurst>(), lobDamage, 0f, Main.myPlayer);
+                    ModContent.ProjectileType<DemonBlightBurst>(), EnemyDamage.Projectile(lobDamage), 0f, Main.myPlayer);
             }
 
             if (Main.dedServ)
@@ -5202,7 +5203,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         breathMode = DemonBreath.LongSweepMode;
                     }
 
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, projectileType, breathDamage, 0f, Main.myPlayer, (float)Tier, breathMode);
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, projectileType, EnemyDamage.Projectile(breathDamage), 0f, Main.myPlayer, (float)Tier, breathMode);
                 }
 
                 return;
@@ -5441,7 +5442,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             velocity.X = (landing.X - origin.X) / flightTicks;
             velocity.Y = (landing.Y - origin.Y - gravityDrop) / flightTicks;
 
-            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonFireball>(), damage, 0f, Main.myPlayer, (float)Tier, mode, ai2);
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonFireball>(), EnemyDamage.Projectile(damage), 0f, Main.myPlayer, (float)Tier, mode, ai2);
         }
 
         // The commit cue: a tier-coloured flash at the spot the attack comes from. Only spell commits play the magic chime.

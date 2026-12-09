@@ -727,6 +727,25 @@ namespace tsorcRevamp.NPCs.Enemies{
                 // Aim from the iris, not NPC.Center, so the telegraph line is both anchored to and
                 // aimed from the eye itself.
                 Vector2 irisWorld = IrisWorld;
+
+                // Prismatic space-distortion rift (the same shader as its teleport burst) held open
+                // around the eye: swells through the windup, then streaks along behind it as fading
+                // afterimages during the dash. Drawn first so the aim line and sprite sit on top.
+                if (activeCharge)
+                {
+                    for (int k = NPC.oldPos.Length - 1; k >= 1; k -= 2)
+                    {
+                        Vector2 oldCenter = NPC.oldPos[k] + NPC.Size * 0.5f;
+                        float fade = 1f - (float)k / NPC.oldPos.Length;
+                        EnemyVFX.DrawEvilEyeChargeRift(oldCenter, 1f, enraged, fade * 0.55f);
+                    }
+                    EnemyVFX.DrawEvilEyeChargeRift(NPC.Center, 1f - chargeProgress * 0.4f, enraged);
+                }
+                else
+                {
+                    EnemyVFX.DrawEvilEyeChargeRift(NPC.Center, chargeProgress, enraged);
+                }
+
                 Vector2 chargeAim = activeCharge
                     ? dashDirection
                     : Main.player[NPC.target].Center - irisWorld;

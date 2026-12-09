@@ -31,7 +31,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 1750;
-            NPC.damage = 35;
+            global::tsorcRevamp.Utilities.EnemyDamage.SetContact(NPC, JungleWyvernHead.DamageRearContact);
             NPC.defense = 0;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;
@@ -81,6 +81,13 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             int mainDust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y + 10), NPC.width, NPC.height, 62, 0, 0, 100, default, 1.0f);
             Main.dust[mainDust].noGravity = true;
         }
+        public override void PostAI()
+        {
+            JungleWyvernHead.TryApplyStaggerSlump(NPC); // drape onto the floor while the head is down
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !JungleWyvernHead.SegmentIsSlumping(NPC);
+
         public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
         {
             modifiers.FinalDamage *= 2;

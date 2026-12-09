@@ -16,11 +16,19 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
         private enum Phase
         {
             Setup,
+            Charge,
             Hop,
             Fall,
             Impact
         }
 
+        // Holding right click for two seconds arms the shockwave. A swing is 42 ticks, so the charge plus the slam costs about
+        // 3.4 swings of time; the charged plant pays that back with 25% on top. An early release is the plain slam with no wave.
+        private const int FullChargeTicks = 120;
+        private const float ChargedDirectHitMultiplier = 4.25f;
+        private const float PlainDirectHitMultiplier = 1.6f;
+        private const float WaveMultiplier = 2f;
+        private const int RaiseTicks = 8;
         private const int HopTicks = 9;
         private const int FallTimeout = 105;
         private const int PlantTicks = 4;
@@ -35,7 +43,9 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
         private Phase CurrentPhase => (Phase)(int)Projectile.ai[0];
         private int Age => (int)Projectile.ai[1];
         private bool IsOwner => Projectile.owner == Main.myPlayer;
+        // ai[2] carries the facing in its sign and the full charge in its magnitude (2), so both reach every peer together.
         private int Facing => Projectile.ai[2] < 0f ? -1 : 1;
+        private bool Charged => Math.Abs(Projectile.ai[2]) >= 2f;
         private bool DirectHitActive => CurrentPhase == Phase.Impact && Age <= PlantTicks;
         private bool WaveActive => CurrentPhase == Phase.Impact && Age > PlantTicks;
 
@@ -46,6 +56,7 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
         private bool leftWaveAlive;
         private bool rightWaveAlive;
         private bool playedImpact;
+        private bool playedFullCharge;
         private bool poseReady;
         private Vector2 drawPosition;
         private Vector2 drawOrigin;
@@ -110,15 +121,36 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                     }
 
                     Projectile.ai[2] = facing;
-                    player.RemoveAllGrapplingHooks();
-                    if (floorDistance <= 2f && player.velocity.Y >= 0f)
+                    ChangePhase(Phase.Charge);
+                }
+                else if (CurrentPhase == Phase.Charge)
+                {
+                    // Hammer cocked overhead: face the cursor and shuffle at most at a slow walk while the charge builds.
+                    int facing = Main.MouseWorld.X < player.Center.X ? -1 : 1;
+                    if (facing != Facing)
                     {
-                        player.velocity = new Vector2(2.8f * facing, -6f);
-                        ChangePhase(Phase.Hop);
+                        Projectile.ai[2] = -Projectile.ai[2];
+                        Projectile.netUpdate = true;
                     }
-                    else
+
+                    player.velocity.X = MathHelper.Clamp(player.velocity.X, -1.6f, 1.6f);
+                    if (!player.controlUseTile)
                     {
-                        ChangePhase(Phase.Fall);
+                        if (Age >= FullChargeTicks)
+                        {
+                            Projectile.ai[2] = 2f * Facing;
+                        }
+
+                        player.RemoveAllGrapplingHooks();
+                        if (floorDistance <= 2f && player.velocity.Y >= 0f)
+                        {
+                            player.velocity = new Vector2(2.8f * Facing, -6f);
+                            ChangePhase(Phase.Hop);
+                        }
+                        else
+                        {
+                            ChangePhase(Phase.Fall);
+                        }
                     }
                 }
                 else if (CurrentPhase == Phase.Hop && (Age >= HopTicks || (Age >= 2 && player.velocity.Y >= 0f)))
@@ -136,7 +168,7 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                         {
                             Vector2 ahead = feet + new Vector2(distance * Facing, 0f);
                             if (TryFloor(ahead, out Vector2 aheadFloor)
-                                && Collision.CanHitLine(feet - new Vector2(0f, 12f), 1, 1, aheadFloor - new Vector2(0f, 12f), 1, 1))
+                                && ClearPath(feet - new Vector2(0f, 12f), aheadFloor - new Vector2(0f, 12f)))
                             {
                                 impactPoint = aheadFloor;
                                 break;
@@ -166,7 +198,9 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                 }
             }
 
-            if (CurrentPhase == Phase.Impact && Age > PlantTicks + WaveTicks)
+            // A plain slam only needs the plant and the hammer's rise. A charged one stays until both crests have run out.
+            int impactTicks = Charged ? PlantTicks + WaveTicks : PlantTicks + 14;
+            if (CurrentPhase == Phase.Impact && Age > impactTicks)
             {
                 Projectile.Kill();
                 return;
@@ -188,12 +222,13 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                 playedImpact = true;
                 leftWave = impactPoint;
                 rightWave = impactPoint;
-                leftWaveAlive = true;
-                rightWaveAlive = true;
+                leftWaveAlive = Charged;
+                rightWaveAlive = Charged;
                 if (!Main.dedServ)
                 {
                     SoundEngine.PlaySound(SoundID.DD2_MonkStaffGroundImpact with { Volume = 0.85f, Pitch = -0.35f }, impactPoint);
-                    for (int i = 0; i < 20; i++)
+                    int rubble = Charged ? 34 : 20;
+                    for (int i = 0; i < rubble; i++)
                     {
                         Vector2 scatter = new Vector2(Main.rand.NextFloat(-5f, 5f), Main.rand.NextFloat(-5f, -1f));
                         Dust.NewDustPerfect(impactPoint - Vector2.UnitY * 3f, DustID.Stone, scatter, 40, default, 1.1f);
@@ -204,6 +239,18 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                         Vector2 scatter = Main.rand.NextVector2Circular(6f, 3f) - Vector2.UnitY * 3f;
                         Dust spark = Dust.NewDustPerfect(impactPoint - Vector2.UnitY * 4f, DustID.GoldFlame, scatter, 50);
                         spark.noGravity = true;
+                    }
+
+                    if (Charged)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.7f, Pitch = -0.5f }, impactPoint);
+                        Main.instance.CameraModifiers.Add(new Terraria.Graphics.CameraModifiers.PunchCameraModifier(
+                            impactPoint, Vector2.UnitY, 6f, 8f, 16, 900f, "SmoughHammerSlam"));
+                        for (int i = 0; i < 6; i++)
+                        {
+                            Vector2 cloudVelocity = new Vector2(Main.rand.NextFloat(-2.2f, 2.2f), Main.rand.NextFloat(-1.4f, -0.3f));
+                            SpawnDustCloud(impactPoint + new Vector2(Main.rand.NextFloat(-20f, 20f), -10f), cloudVelocity, 1.1f);
+                        }
                     }
                 }
             }
@@ -218,9 +265,15 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
             }
 
             float angle = RaisedAngle;
-            if (CurrentPhase == Phase.Hop)
+            if (CurrentPhase == Phase.Setup || CurrentPhase == Phase.Charge)
             {
-                angle = MathHelper.SmoothStep(-0.65f, RaisedAngle, MathHelper.Clamp(Age / 6f, 0f, 1f));
+                // Cock the hammer overhead, then tremble harder as the charge nears full.
+                angle = MathHelper.SmoothStep(-0.65f, RaisedAngle, MathHelper.Clamp(Age / (float)RaiseTicks, 0f, 1f));
+                if (CurrentPhase == Phase.Charge && Age > RaiseTicks)
+                {
+                    float strain = MathHelper.Clamp(Age / (float)FullChargeTicks, 0f, 1f);
+                    angle += MathF.Sin(Age * 1.7f) * 0.035f * strain;
+                }
             }
             else if (CurrentPhase == Phase.Fall)
             {
@@ -265,6 +318,68 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
 
             drawRotation = axis.ToRotation() - nativeAxis.ToRotation();
             poseReady = true;
+
+            if (CurrentPhase == Phase.Charge && !Main.dedServ)
+            {
+                Vector2 head = hand + axis * nativeAxis.Length();
+                float charge = MathHelper.Clamp(Age / (float)FullChargeTicks, 0f, 1f);
+                if (Main.rand.NextFloat() < 0.35f + charge * 0.5f)
+                {
+                    Vector2 gather = head + Main.rand.NextVector2CircularEdge(26f, 26f);
+                    Dust mote = Dust.NewDustPerfect(gather, DustID.GoldFlame, (head - gather) * 0.16f, 80, default, 0.7f + charge * 0.5f);
+                    mote.noGravity = true;
+                }
+
+                Lighting.AddLight(head, 0.75f * charge, 0.5f * charge, 0.12f * charge);
+                if (!playedFullCharge && Age >= FullChargeTicks)
+                {
+                    playedFullCharge = true;
+                    SoundEngine.PlaySound(SoundID.MaxMana with { Pitch = -0.4f }, head);
+                    SoundEngine.PlaySound(SoundID.Item45 with { Volume = 0.6f, Pitch = -0.6f }, head);
+                    for (int i = 0; i < 20; i++)
+                    {
+                        Dust spark = Dust.NewDustPerfect(head, DustID.GoldFlame, Main.rand.NextVector2Circular(4f, 4f), 40, default, 1.3f);
+                        spark.noGravity = true;
+                    }
+                }
+                else if (playedFullCharge && Main.rand.NextBool(3))
+                {
+                    // Fully armed: a steady glow at the head so the player knows releasing now sends the shockwave.
+                    Dust glow = Dust.NewDustPerfect(head + Main.rand.NextVector2Circular(10f, 10f), DustID.GoldFlame, Vector2.UnitY * -0.6f, 60, default, 1.2f);
+                    glow.noGravity = true;
+                }
+            }
+        }
+
+        private void SpawnDustCloud(Vector2 position, Vector2 velocity, float scale)
+        {
+            int goreType = Main.rand.Next(GoreID.Smoke1, GoreID.Smoke3 + 1);
+            Gore cloud = Gore.NewGoreDirect(Projectile.GetSource_FromThis(), position - new Vector2(16f), velocity, goreType, scale);
+            cloud.alpha = 90;
+        }
+
+        // Collision.CanHitLine also rejects the tile rows above and below a horizontal line, so a line within a tile of the
+        // floor always reads as blocked. That silently killed both crests on their first step. Only test the line's own tiles.
+        private static bool ClearPath(Vector2 start, Vector2 end)
+        {
+            float length = Vector2.Distance(start, end);
+            int samples = Math.Max(1, (int)MathF.Ceiling(length / 4f));
+            for (int i = 0; i <= samples; i++)
+            {
+                Point tilePoint = Vector2.Lerp(start, end, i / (float)samples).ToTileCoordinates();
+                if (!WorldGen.InWorld(tilePoint.X, tilePoint.Y))
+                {
+                    return false;
+                }
+
+                Tile tile = Main.tile[tilePoint.X, tilePoint.Y];
+                if (tile.HasUnactuatedTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType])
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void ChangePhase(Phase phase)
@@ -322,7 +437,7 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
 
             Vector2 wanted = edge + new Vector2(direction * WaveSpeed, 0f);
             alive = TryFloor(wanted, out Vector2 floor)
-                && Collision.CanHitLine(edge - Vector2.UnitY * 8f, 1, 1, floor - Vector2.UnitY * 8f, 1, 1);
+                && ClearPath(edge - Vector2.UnitY * 8f, floor - Vector2.UnitY * 8f);
             if (!Main.dedServ && waveSteps >= Age - PlantTicks)
             {
                 Vector2 dustBase = edge;
@@ -340,6 +455,12 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
                     Dust spark = Dust.NewDustPerfect(position, DustID.GoldFlame, velocity, 75, default, 0.7f + fade * 0.35f);
                     spark.noGravity = true;
                 }
+
+                if (waveSteps % 3 == 1)
+                {
+                    Vector2 cloudVelocity = new Vector2(direction * Main.rand.NextFloat(0.3f, 1.1f), Main.rand.NextFloat(-0.9f, -0.2f));
+                    SpawnDustCloud(dustBase - new Vector2(0f, 8f), cloudVelocity, 0.55f + fade * 0.4f);
+                }
             }
 
             if (alive)
@@ -355,7 +476,7 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
             {
                 Rectangle head = Utils.CenteredRectangle(impactPoint - new Vector2(0f, 18f), new Vector2(46f, 42f));
                 return head.Intersects(targetHitbox)
-                    && Collision.CanHitLine(impactPoint - new Vector2(0f, 16f), 1, 1, target, 1, 1);
+                    && ClearPath(impactPoint - new Vector2(0f, 16f), target);
             }
 
             if (!WaveActive)
@@ -369,20 +490,20 @@ namespace tsorcRevamp.Content.Projectiles.Melee.Hammers
 
         private static bool WaveHits(Vector2 edge, Rectangle targetHitbox, Vector2 target)
         {
-            Vector2 crest = edge - new Vector2(0f, 12f);
-            Rectangle wave = Utils.CenteredRectangle(crest, new Vector2(21f, 24f));
-            return wave.Intersects(targetHitbox) && Collision.CanHitLine(crest, 1, 1, target, 1, 1);
+            Vector2 crest = edge - new Vector2(0f, 18f);
+            Rectangle wave = Utils.CenteredRectangle(crest, new Vector2(26f, 36f));
+            return wave.Intersects(targetHitbox) && ClearPath(crest, target);
         }
 
         public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
         {
             if (DirectHitActive)
             {
-                modifiers.SourceDamage *= 1.6f;
+                modifiers.SourceDamage *= Charged ? ChargedDirectHitMultiplier : PlainDirectHitMultiplier;
             }
             else
             {
-                modifiers.SourceDamage *= 0.65f;
+                modifiers.SourceDamage *= WaveMultiplier;
                 modifiers.Knockback *= 0.6f;
             }
 

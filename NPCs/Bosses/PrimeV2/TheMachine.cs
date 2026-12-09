@@ -23,7 +23,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.PrimeV2
 {
     [AutoloadBossHead]
-    class TheMachine : BossBase
+    class TheMachine : BossBase, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -41,7 +41,8 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
             //The rest are unique to this specific boss, and we have to set here:
             NPC.width = 100;
             NPC.height = 100;
-            NPC.damage = 80;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // pinned to its anchor: no knockback slide
             NPC.defense = 999999;
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.NPCDeath6;
@@ -57,6 +58,73 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
             attackTransitionDuration = 60;
             phaseTransitionDuration = 120;
             deathAnimationDuration = 210;
+        }
+
+        // Real Expert damage per hit, before defense. The arms deal the fight's damage from their own NPCs.
+        const int DamageContact = 160;
+        const int DamageFirestorm = 200;
+
+        // One poise meter for the whole machine. The core owns it; hits on any arm feed it (GlobalNPC.SubmitHitReport).
+        // When it breaks, the core and every arm freeze where they are and vent steam (MachineArmStagger) until it ends.
+        public void OnStagger(NPC npc)
+        {
+            NPC.netUpdate = true;
+            if (Main.dedServ)
+            {
+                return;
+            }
+            SoundEngine.PlaySound(SoundID.Item34 with { Volume = 0.8f, Pitch = -0.4f }, NPC.Center);
+            BossStagger.SteamBurst(NPC);
+            foreach (NPC arm in Arms())
+            {
+                BossStagger.SteamBurst(arm);
+            }
+        }
+
+        public override bool PreAI()
+        {
+            // Intro, phase transitions and the death sequence are hyper-armored; the attacks themselves are not.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = inIntro || aiPaused || dying;
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            NPC.velocity = Vector2.Zero;
+            BossStagger.SteamVent(NPC);
+            return false;
+        }
+
+        internal static bool IsArm(int type) =>
+            type == ModContent.NPCType<PrimeBeam>() || type == ModContent.NPCType<PrimeIon>() ||
+            type == ModContent.NPCType<PrimeBuzzsaw>() || type == ModContent.NPCType<PrimeGatling>() ||
+            type == ModContent.NPCType<PrimeSiege>() || type == ModContent.NPCType<PrimeWelder>();
+
+        /// <summary>The core an arm belongs to (its ai[1]), or null for anything that isn't a live Machine arm.</summary>
+        internal static NPC ArmHost(NPC arm)
+        {
+            if (!IsArm(arm.type))
+            {
+                return null;
+            }
+            int host = (int)arm.ai[1];
+            if (host < 0 || host >= Main.maxNPCs)
+            {
+                return null;
+            }
+            NPC core = Main.npc[host];
+            return core.active && core.type == ModContent.NPCType<TheMachine>() ? core : null;
+        }
+
+        IEnumerable<NPC> Arms()
+        {
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC other = Main.npc[i];
+                if (other.active && ArmHost(other) == NPC)
+                {
+                    yield return other;
+                }
+            }
         }
 
         public static int torchID;
@@ -88,7 +156,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
             //Remember: Contact damage is doubled, and projectile damage is multiplied by 4!
             DamageNumbers = new Dictionary<string, int>
             {
-                ["Flamethrower"] = 65,
+                ["Flamethrower"] = 260, // real Expert per hit (move currently disabled)
             };
         }
 
@@ -373,8 +441,8 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
                     Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + Main.rand.NextVector2CircularEdge(100, 100), Vector2.Zero, ModContent.ProjectileType<LightRay>(), 0, 0, Main.myPlayer, 3, UsefulFunctions.ColorToFloat(Main.DiscoColor));
                     Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + Main.rand.NextVector2CircularEdge(100, 100), Vector2.Zero, ModContent.ProjectileType<LightRay>(), 0, 0, Main.myPlayer, 3, UsefulFunctions.ColorToFloat(Main.DiscoColor));
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2Circular(5, 5), ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 0, 80);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), 50, 0, Main.myPlayer, 1);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), 50, 0, Main.myPlayer, 2);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 1);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 2);
                 }
                 finalStand = true;
                 NPC.defense = 0;
@@ -761,7 +829,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2Circular(5, 5), ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 1100, 80);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), 50, 0, Main.myPlayer, 0);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 0);
                 }
             }
         }

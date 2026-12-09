@@ -20,7 +20,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
 {
     [AutoloadBossHead]
-    class WyvernMageShadow : ModNPC
+    class WyvernMageShadow : ModNPC, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -39,6 +39,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             AnimationType = 29;
             NPC.aiStyle = 0;
             NPC.damage = 0;
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // hovers: sags in the air (PreAI) instead of the ground root
             NPC.defense = 60;
             NPC.height = 56;
             NPC.scale = 1.05f;
@@ -57,8 +58,31 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.WyvernMageShadow.DespawnHandler"), Color.DarkCyan, DustID.Demonite);
             nextWarpPoint = Main.rand.NextVector2CircularEdge(320, 320);
         }
-        int RedProjDamage = 56;
-        int lightningDamage = 65;
+        // Real Expert damage per hit, before defense (every spell shares it). No contact damage.
+        const int RedProjDamage = 224;
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger breaks his concentration: the volley and any pending lightning fizzle, and he blinks away
+            // shortly after he recovers.
+            ShotCount = 7;
+            lightningDelayTimer = -1;
+            TeleportTimer = Math.Max(TeleportTimer, teleportCooldown - 30);
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            // Hyper-armored through the dragon-death transition and the death throes.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = deathTimer > 0 || (phaseTransitionTimer > 0 && phaseTransitionTimer < 360);
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the spell breaks and he slumps in the air, sinking until he gathers himself.
+            BossStagger.FlyerReel(NPC, DustID.RedTorch, 2.5f);
+            return false;
+        }
         int holdTimer = 0;
         int desperationTimer = 0;
         int lightningDelayTimer = -1;
@@ -243,7 +267,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         {
                             spawnVec = spawnVec.RotatedBy(MathHelper.PiOver2);
                             Vector2 aimVec = -Vector2.Normalize(spawnVec);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<RedLightning>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -285,7 +309,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         Vector2 projVelocity = UsefulFunctions.Aim(startPos, Main.player[NPC.target].Center, speed);
                         projVelocity = projVelocity.RotatedBy(startRotation + MathHelper.ToRadians(30) * ShotCount);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<RedMagicProj>(), RedProjDamage, 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                     }
                     OrbTimer = 0;
                     ShotCount++;
@@ -300,7 +324,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                             spawnPos.Y += -550;
                             spawnPos.X += Main.rand.Next(-50, 50);
                             Vector2 projVel = UsefulFunctions.Aim(spawnPos, Main.player[NPC.target].Center, 1);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<SmallRedLightning>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<SmallRedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -315,13 +339,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         if (dragonAlive)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<SmallRedLightning>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<SmallRedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                         else
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), RedProjDamage, 0f, Main.myPlayer, 1);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), RedProjDamage, 0f, Main.myPlayer);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), RedProjDamage, 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
                         }
                     }
                 }
@@ -337,7 +361,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                             Vector2 spawnPos = Main.player[NPC.target].Center;
                             spawnPos.Y += -600;
                             spawnPos.X += -800 + (250 * i);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FireRainProj>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FireRainProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -347,7 +371,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     {
                         Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -362,7 +386,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     {
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<TaintedIcicle>(), RedProjDamage, 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<TaintedIcicle>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
                         }
                     }
 
@@ -373,7 +397,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), RedProjDamage, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }

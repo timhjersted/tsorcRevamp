@@ -10,6 +10,7 @@ using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.Utilities;
 using tsorcRevamp.Content.Projectiles.Enemy.Triad;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
 
@@ -313,7 +314,41 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             {
                 Projectile.spriteDirection = 1;
             }
-            Trail(DustID.Shadowflame);
+            ThickTrail();
+        }
+
+        void ThickTrail()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+            // A full-bodied shadowflame wake (the shared Trail is a single thin line).
+            Vector2 back = -Projectile.velocity.SafeNormalize(Vector2.UnitX);
+            for (int index = 0; index < 7; index++)
+            {
+                Vector2 position = Projectile.Center - Projectile.velocity * ((index + Main.rand.NextFloat()) / 7f) + Main.rand.NextVector2Circular(11f, 11f);
+                int dustType = DustID.Shadowflame;
+                if (index % 3 == 2)
+                {
+                    dustType = DustID.ShadowbeamStaff;
+                }
+                Dust body = Dust.NewDustPerfect(position, dustType, back * Main.rand.NextFloat(0.6f, 1.8f) + Main.rand.NextVector2Circular(0.6f, 0.6f),
+                    40, default, Main.rand.NextFloat(1.35f, 1.9f));
+                body.noGravity = true;
+            }
+            Dust spark = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(8f, 8f), DustID.AncientLight,
+                back * 1.4f, 15, new Color(215, 170, 255), Main.rand.NextFloat(0.7f, 1.0f));
+            spark.noGravity = true;
+            if (Age % 2 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(Projectile.Center - Projectile.velocity * 0.5f, DustID.Smoke, back * 0.6f,
+                    150, new Color(80, 45, 110), 0.85f);
+                haze.fadeIn = 1.4f;
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
+            Lighting.AddLight(Projectile.Center, 0.45f, 0.2f, 0.6f);
         }
     }
 
@@ -379,7 +414,40 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                 Projectile.damage = 0;
                 Projectile.timeLeft = Math.Min(Projectile.timeLeft, 20);
             }
+            bool splitShard = Projectile.ai[2] >= 16f;
             Projectile.Opacity = MathHelper.Clamp(age / 12f, 0f, 1f);
+            if (splitShard)
+            {
+                // Comet shards appear already lit so the split reads as one object breaking apart, not vanishing.
+                Projectile.Opacity = MathHelper.Clamp(0.65f + age / 12f, 0f, 1f);
+            }
+            if (!Main.dedServ && splitShard && age == 1)
+            {
+                // Birth jet: a flare thrown along the lane this shard is about to fly.
+                Vector2 lane = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+                for (int index = 0; index < 14; index++)
+                {
+                    int dustType = DustID.Torch;
+                    if (index % 2 == 1)
+                    {
+                        dustType = DustID.IchorTorch;
+                    }
+                    Dust jet = Dust.NewDustPerfect(Projectile.Center + lane * Main.rand.NextFloat(4f, 30f), dustType,
+                        lane * Main.rand.NextFloat(3f, 9f) + Main.rand.NextVector2Circular(0.8f, 0.8f), 30, default, Main.rand.NextFloat(1.3f, 1.9f));
+                    jet.noGravity = true;
+                }
+            }
+            if (!Main.dedServ && splitShard && age <= Projectile.ai[2])
+            {
+                // While a shard waits to launch it smoulders and leans toward its lane.
+                Vector2 lane = Projectile.velocity.SafeNormalize(Vector2.UnitX);
+                for (int index = 0; index < 3; index++)
+                {
+                    Dust smoulder = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(12f, 12f), DustID.Torch,
+                        lane * Main.rand.NextFloat(0.8f, 2.2f) + new Vector2(0f, -0.6f), 35, default, Main.rand.NextFloat(1.1f, 1.5f));
+                    smoulder.noGravity = true;
+                }
+            }
             if (!Main.dedServ)
             {
                 for (int index = 0; index < 4; index++)
@@ -407,6 +475,38 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
         }
 
         public override bool ShouldUpdatePosition() => age > Projectile.ai[2];
+
+        public override void PostDraw(Color lightColor)
+        {
+            // Lance head and flame shaft over the gold ribbon trail; fades with the trail's death window.
+            float fade = Projectile.Opacity * MathHelper.Clamp((Projectile.timeLeft - 40f) / 20f, 0f, 1f);
+            if (expired)
+            {
+                fade *= 0.5f;
+            }
+            if (fade <= 0.02f || Projectile.velocity.LengthSquared() < 0.01f)
+            {
+                return;
+            }
+            float shaft = 0f;
+            if (ShouldUpdatePosition())
+            {
+                shaft = MathHelper.Clamp((age - Projectile.ai[2]) / 8f, 0f, 1f);
+            }
+            float seed = (Projectile.identity % 97) * 0.37f;
+            if (Projectile.ai[2] >= 16f)
+            {
+                // Comet split shard: a miniature of the Cinder Comet's own shader (swirling core + streaming wake),
+                // so the shards read as burning pieces of the comet rather than lances. Dust above stays on top.
+                float flicker = 0.42f + 0.1f * MathF.Sin((age + seed * 20f) * 0.3f);
+                float wake = shaft * MathHelper.Clamp(Projectile.velocity.Length() / 9f, 0.35f, 1f);
+                float size = MathHelper.Lerp(0.34f, 0.42f, shaft);
+                LichIchorVessel.DrawCinderShader(Main.spriteBatch, Projectile.Center - Main.screenPosition, Projectile.velocity.ToRotation(),
+                    size, flicker, fade, wake, seed);
+                return;
+            }
+            LichIchorVessel.DrawFireLance(Main.spriteBatch, Projectile.Center - Main.screenPosition, Projectile.velocity.ToRotation(), fade, shaft, seed);
+        }
         public override void SetEffectParameters(Effect effect)
         {
             base.SetEffectParameters(effect);
@@ -1180,6 +1280,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
             string assetPath = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/StoneSpike0" + (VariantIndex + 1);
             Texture2D texture = ModContent.Request<Texture2D>(assetPath).Value;
+            if (texture.Height < 2)
+            {
+                // AsyncLoad hands back a 1x1 placeholder on first use; clamping to it threw every first fissure.
+                return false;
+            }
 
             float rise;
             float shakeX = 0f;
@@ -1400,7 +1505,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/CeilingCrag";
         float gravity;
+        int hold = -1;
         bool[] hitPlayers;
+
+        // ai[2]: landing height; negative = a chained slab dropped alongside other attacks.
+        public bool Chained => Projectile.ai[2] < 0f;
+        float LandingY => Math.Abs(Projectile.ai[2]);
+        bool Holding => hold < 0 || Age <= hold;
 
         public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
         {
@@ -1409,7 +1520,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
         public override bool CanHitPlayer(Player target)
         {
-            return hitPlayers == null || !hitPlayers[target.whoAmI];
+            return (hitPlayers == null || !hitPlayers[target.whoAmI]) && !Holding;
+        }
+
+        public override bool? CanDamage()
+        {
+            if (Holding)
+            {
+                return false;
+            }
+            return base.CanDamage();
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
@@ -1425,27 +1545,44 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             Projectile.width = 288;
             Projectile.height = 134;
             Projectile.penetrate = -1;
-            Projectile.timeLeft = 200;
+            Projectile.timeLeft = 300;
         }
 
         public override void SendExtraAI(BinaryWriter writer)
         {
             base.SendExtraAI(writer);
             writer.Write(gravity);
+            writer.Write(hold);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
             base.ReceiveExtraAI(reader);
             gravity = reader.ReadSingle();
+            hold = reader.ReadInt32();
         }
 
         public override void AI()
         {
-            if (Age == 1 && Owner != null)
+            if (hold < 0)
             {
-                float duration = Math.Max(24f, Projectile.ai[2]);
-                gravity = 2f * Math.Max(0f, Owner.Mark.Y - Projectile.Bottom.Y) / (duration * (duration + 1f));
+                // The spawn velocity.X encodes the telegraph hold; the slab itself never drifts sideways.
+                hold = Math.Max(0, (int)Projectile.velocity.X);
+                Projectile.velocity = Vector2.Zero;
+            }
+
+            if (Age <= hold)
+            {
+                Projectile.velocity = Vector2.Zero;
+                HoldTelegraph();
+                return;
+            }
+
+            if (Age == hold + 1 && Owner != null)
+            {
+                float fall = Math.Max(1f, LandingY - Projectile.Bottom.Y);
+                float duration = Math.Max(24f, MathF.Sqrt(fall / 0.14f));
+                gravity = 2f * fall / (duration * (duration + 1f));
                 Projectile.netUpdate = true;
 
                 if (!Main.dedServ)
@@ -1455,7 +1592,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             }
 
             Projectile.velocity.Y += gravity;
-            if (Owner != null && Projectile.Bottom.Y >= Owner.Mark.Y)
+            if (Owner != null && Projectile.Bottom.Y >= LandingY)
             {
                 Projectile.Kill();
             }
@@ -1490,6 +1627,78 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                     wake.noLight = true;
                 }
             }
+        }
+
+        void HoldTelegraph()
+        {
+            if (Main.dedServ || hold <= 0)
+            {
+                return;
+            }
+            float progress = Age / (float)hold;
+            Vector2 seam = Projectile.Top;
+            Vector2 ground = new(Projectile.Center.X, LandingY);
+            if (Age == 1)
+            {
+                SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.7f, Pitch = -0.45f }, seam);
+            }
+            Lighting.AddLight(ground, 0.6f * progress, 0.3f * progress, 0.08f * progress);
+
+            // Pebbles shower down from the cracking seam, thickening as the slab breaks loose.
+            int pebbles = 3 + (int)(progress * 5f);
+            for (int index = 0; index < pebbles; index++)
+            {
+                int dustType = DustID.Stone;
+                if (index % 3 == 0)
+                {
+                    dustType = DustID.Dirt;
+                }
+                Dust pebble = Dust.NewDustPerfect(seam + new Vector2(Main.rand.NextFloat(-136f, 136f), Main.rand.NextFloat(4f, 56f)),
+                    dustType, new Vector2(Main.rand.NextFloat(-0.7f, 0.7f), Main.rand.NextFloat(3.5f, 8f)), 35, default, Main.rand.NextFloat(1.0f, 1.45f));
+                pebble.noGravity = false;
+            }
+
+            // Ground warning strip: molten sparks and grit rising where the slab will land.
+            for (int index = 0; index < 5; index++)
+            {
+                Dust grit = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-148f, 148f), -2f), DustID.Stone,
+                    new Vector2(0f, Main.rand.NextFloat(-2.6f, -1.2f)), 30, default, Main.rand.NextFloat(1.05f, 1.4f));
+                grit.noGravity = true;
+            }
+            for (int index = 0; index < 2 + (int)(progress * 3f); index++)
+            {
+                Dust warn = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-140f, 140f), -2f), DustID.Torch,
+                    new Vector2(0f, Main.rand.NextFloat(-4.2f, -1.6f)), 35, default, Main.rand.NextFloat(1.1f, 1.5f));
+                warn.noGravity = true;
+            }
+            if (Age % 2 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(seam + new Vector2(Main.rand.NextFloat(-120f, 120f), 10f), DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-0.8f, 0.8f), 1.1f), 150, new Color(84, 68, 62), 0.85f);
+                haze.fadeIn = 1.45f;
+                haze.noGravity = true;
+                haze.noLight = true;
+            }
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            if (!Holding)
+            {
+                return true;
+            }
+            if (hold <= 0)
+            {
+                return false;
+            }
+            // Same read as the cast's own telegraph: the slab ghosts in and shudders before it drops.
+            Texture2D slab = TextureAssets.Projectile[Type].Value;
+            float progress = Age / (float)hold;
+            float opacity = MathHelper.Lerp(0.35f, 0.92f, progress);
+            float shake = progress * 3.5f;
+            Vector2 jitter = new(Main.rand.NextFloat(-shake, shake), Main.rand.NextFloat(-shake * 0.5f, shake * 0.5f));
+            Main.EntitySpriteDraw(slab, Projectile.position + jitter - Main.screenPosition, null, lightColor * opacity, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+            return false;
         }
 
         public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
@@ -1884,8 +2093,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
         }
     }
 
-    public class LichIchorVessel : ModNPC
+    public class LichIchorVessel : ModNPC, global::tsorcRevamp.NPCs.IDebugAttackLabel
     {
+        public string DebugAttackLabel
+        {
+            get
+            {
+                float age = NPC.ai[3];
+                if (age <= ChargeTicks)
+                {
+                    return "Cinder Comet (Igniting)";
+                }
+                if (age < HuntEndTick)
+                {
+                    return "Cinder Comet (Homing)";
+                }
+                if (age < DetonateTick)
+                {
+                    return "Cinder Comet (Swelling - Split Imminent)";
+                }
+                return "Cinder Comet (Burst)";
+            }
+        }
+
         public const int ChargeTicks = 34;
         public const int HuntEndTick = 180;
         public const int DetonateTick = 204;
@@ -1950,7 +2180,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             NPC.width = 48;
             NPC.height = 48;
             NPC.lifeMax = 140;
-            NPC.damage = 55;
+            EnemyDamage.SetContact(NPC, EarthFiendLich.DamageCometContact);
             NPC.noGravity = true;
             NPC.noTileCollide = true;
             NPC.knockBackResist = 0f;
@@ -2034,17 +2264,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                     Lighting.AddLight(NPC.Center, 0.95f * chargeProgress, 0.42f * chargeProgress, 0.12f * chargeProgress);
                     float pullRadius = MathHelper.Lerp(56f, 18f, chargeProgress);
 
-                    for (int index = 0; index < 2; index++)
+                    for (int index = 0; index < 6; index++)
                     {
                         Vector2 offset = Main.rand.NextVector2CircularEdge(pullRadius, pullRadius);
                         Vector2 pullVelocity = -offset * 0.12f;
                         int dustType = DustID.Torch;
-                        if (index == 1)
+                        if (index % 2 == 1)
                         {
                             dustType = DustID.OrangeTorch;
                         }
 
-                        Dust mote = Dust.NewDustPerfect(NPC.Center + offset, dustType, pullVelocity, 40, default, Main.rand.NextFloat(1.05f, 1.45f));
+                        Dust mote = Dust.NewDustPerfect(NPC.Center + offset, dustType, pullVelocity, 40, default, Main.rand.NextFloat(1.1f, 1.6f));
                         mote.noGravity = true;
                     }
 
@@ -2169,12 +2399,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                     float swell = (age - HuntEndTick) / (float)(DetonateTick - HuntEndTick);
                     Lighting.AddLight(NPC.Center, 1.25f + swell * 0.35f, 0.65f + swell * 0.25f, 0.22f + swell * 0.20f);
 
-                    for (int index = 0; index < 3; index++)
+                    for (int index = 0; index < 6; index++)
                     {
                         float pullRadius = MathHelper.Lerp(68f, 14f, swell);
                         Vector2 offset = Main.rand.NextVector2CircularEdge(pullRadius, pullRadius);
                         int dustType = DustID.Torch;
-                        if (index == 2)
+                        if (index % 3 == 2)
                         {
                             dustType = DustID.AncientLight;
                         }
@@ -2192,7 +2422,30 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                 SoundEngine.PlaySound(SoundID.Item14 with { Pitch = -0.1f, Volume = 0.9f }, NPC.Center);
                 SoundEngine.PlaySound(SoundID.Item74 with { Pitch = 0.15f, Volume = 0.85f }, NPC.Center);
                 UsefulFunctions.ScreenShake(NPC.Center, 8f, 16, 5f, 1400f, "LichCinderDetonate");
-                SpawnDetonationBurst(NPC.Center, 1.0f);
+                // The comet bursts open rather than blinking out: a heavy cinder blast plus an expanding fire ring.
+                SpawnDetonationBurst(NPC.Center, 2.4f);
+                for (int index = 0; index < 48; index++)
+                {
+                    Vector2 direction = (index * MathHelper.TwoPi / 48f).ToRotationVector2();
+                    int dustType = DustID.Torch;
+                    if (index % 3 == 1)
+                    {
+                        dustType = DustID.OrangeTorch;
+                    }
+                    else if (index % 3 == 2)
+                    {
+                        dustType = DustID.IchorTorch;
+                    }
+                    Dust ring = Dust.NewDustPerfect(NPC.Center + direction * 18f, dustType, direction * Main.rand.NextFloat(7f, 10.5f), 25, default, Main.rand.NextFloat(1.5f, 2.1f));
+                    ring.noGravity = true;
+                }
+                for (int index = 0; index < 20; index++)
+                {
+                    Dust flash = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(20f, 20f), DustID.AncientLight,
+                        Main.rand.NextVector2Circular(3f, 3f), 0, new Color(255, 240, 180), Main.rand.NextFloat(1.2f, 1.7f));
+                    flash.noGravity = true;
+                }
+                Lighting.AddLight(NPC.Center, 2.2f, 1.2f, 0.4f);
             }
 
             if (authority)
@@ -2216,7 +2469,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                         NPC.Center,
                         velocity,
                         ModContent.ProjectileType<LichIchorFragment>(),
-                        55,
+                        EnemyDamage.Projectile(EarthFiendLich.DamageCometShard),
                         0f,
                         Main.myPlayer,
                         NPC.ai[0],
@@ -2394,6 +2647,62 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             }
         }
 
+        static Effect lanceEffect;
+
+        /// <summary>Fire Lance look from the dedicated LichFireLance shader: one quad laid along travel with a
+        /// leaf-bladed spearhead over a rippling flame shaft that streams back toward the tail.
+        /// The projectile centre sits on the widest part of the blade; shaft (0-1) grows the flame tail in.</summary>
+        internal static void DrawFireLance(SpriteBatch spriteBatch, Vector2 drawPosition, float angle, float opacity, float shaft, float seed)
+        {
+            if (Main.dedServ || opacity <= 0.01f)
+            {
+                return;
+            }
+            lanceEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/LichFireLance", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            primaryNoise ??= ModContent.Request<Texture2D>("tsorcRevamp/Textures/Noise/Turbulence_05-512x512", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            Texture2D detailNoise = tsorcRevamp.NoiseSplotchy;
+            if (lanceEffect == null || primaryNoise == null || detailNoise == null)
+            {
+                return;
+            }
+
+            // Quad length grows from a stubby spearhead (shaft 0) to the full 232px lance; the head keeps its size
+            // because the quad is anchored at the blade and the tail is what extends.
+            float length = MathHelper.Lerp(110f, 232f, MathHelper.Clamp(shaft, 0f, 1f));
+            const float width = 44f;
+            float headFromTail = 232f * 0.18f; // distance from the blade's widest point to the tip, in px
+            float originAlong = 1f - headFromTail / length;
+
+            lanceEffect.Parameters["DarkColor"].SetValue(new Vector3(0.20f, 0.05f, 0.03f));
+            lanceEffect.Parameters["MidColor"].SetValue(new Vector3(1.00f, 0.46f, 0.08f));
+            lanceEffect.Parameters["CoreColor"].SetValue(new Vector3(1.00f, 0.95f, 0.70f));
+            lanceEffect.Parameters["Opacity"].SetValue(opacity);
+            lanceEffect.Parameters["Time"].SetValue((float)Main.timeForVisualEffects * 0.045f);
+            lanceEffect.Parameters["Seed"].SetValue(seed);
+            lanceEffect.Parameters["PixelGrid"].SetValue(new Vector4(length / 2f, width / 2f, 2f / length, 2f / width));
+
+            GraphicsDevice device = Main.graphics.GraphicsDevice;
+            spriteBatch.End();
+            try
+            {
+                device.Textures[1] = detailNoise;
+                device.SamplerStates[1] = SamplerState.PointWrap;
+                spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.PointWrap,
+                    DepthStencilState.None, RasterizerState.CullNone, lanceEffect, Main.GameViewMatrix.TransformationMatrix);
+                Vector2 scale = new(length / primaryNoise.Width, width / primaryNoise.Height);
+                Vector2 origin = new(primaryNoise.Width * originAlong, primaryNoise.Height * 0.5f);
+                spriteBatch.Draw(primaryNoise, drawPosition, null, Color.White, angle, origin, scale, SpriteEffects.None, 0f);
+                spriteBatch.End();
+            }
+            finally
+            {
+                device.Textures[1] = null;
+                device.SamplerStates[1] = SamplerState.LinearClamp;
+                spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, Main.DefaultSamplerState,
+                    DepthStencilState.None, Main.Rasterizer, null, Main.GameViewMatrix.TransformationMatrix);
+            }
+        }
+
         public override bool CanHitPlayer(Player target, ref int cooldownSlot)
         {
             return Owner != null && NPC.ai[3] > ChargeTicks && NPC.ai[3] < DetonateTick;
@@ -2441,14 +2750,77 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             NPC.StrikeInstantKill();
         }
 
-        public override void OnKill()
+        // Shooting the comet down early denies the 6-way detonation burst; no retaliatory shotgun fragments.
+        // The visual lives in HitEffect (runs on every client) rather than OnKill (server/singleplayer only).
+        public override void HitEffect(NPC.HitInfo hit)
         {
-            if (!Main.dedServ)
+            if (Main.dedServ)
             {
-                SoundEngine.PlaySound(SoundID.Shatter with { Pitch = 0.2f, Volume = 0.75f }, NPC.Center);
-                SpawnDetonationBurst(NPC.Center, 0.72f);
+                return;
             }
-            // Shooting the comet down early denies the 6-way detonation burst; no retaliatory shotgun fragments.
+
+            if (NPC.life > 0)
+            {
+                // Each hit knocks a spray of cinders off the comet.
+                for (int index = 0; index < 10; index++)
+                {
+                    Vector2 velocity = Main.rand.NextVector2Circular(4.5f, 4.5f);
+                    Dust chip = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(14f, 14f), index % 2 == 0 ? DustID.Torch : DustID.IchorTorch,
+                        velocity, 35, default, Main.rand.NextFloat(1.1f, 1.5f));
+                    chip.noGravity = true;
+                }
+                return;
+            }
+
+            SpawnShotDownBurst(NPC.Center);
+        }
+
+        /// <summary>The comet shot out of the air: it cracks, flares and collapses into falling cinders and ash.
+        /// Pure dust - no projectiles, nothing that can hurt. Distinct from the detonation (no 6-way ring, no shards).</summary>
+        internal static void SpawnShotDownBurst(Vector2 center)
+        {
+            SoundEngine.PlaySound(SoundID.Shatter with { Pitch = 0.2f, Volume = 0.8f }, center);
+            SoundEngine.PlaySound(SoundID.Item74 with { Pitch = -0.3f, Volume = 0.55f }, center);
+            SpawnDetonationBurst(center, 1.5f);
+
+            // White-gold flash at the core.
+            for (int index = 0; index < 18; index++)
+            {
+                Dust flash = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(12f, 12f), DustID.AncientLight,
+                    Main.rand.NextVector2Circular(2.5f, 2.5f), 0, new Color(255, 240, 180), Main.rand.NextFloat(1.2f, 1.7f));
+                flash.noGravity = true;
+            }
+
+            // Cracked shell: a jagged ring of flame flung outward.
+            for (int index = 0; index < 32; index++)
+            {
+                float angle = MathHelper.TwoPi * index / 32f + Main.rand.NextFloat(-0.08f, 0.08f);
+                Vector2 velocity = angle.ToRotationVector2() * Main.rand.NextFloat(5f, 8.5f);
+                Dust shell = Dust.NewDustPerfect(center + velocity * 2f, index % 3 == 0 ? DustID.IchorTorch : DustID.Torch,
+                    velocity, 30, default, Main.rand.NextFloat(1.4f, 2f));
+                shell.noGravity = true;
+            }
+
+            // Dying cinders that arc up and rain down under gravity.
+            for (int index = 0; index < 26; index++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-4f, 4f), -Main.rand.NextFloat(1.5f, 5.5f));
+                Dust cinder = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(10f, 10f), DustID.Torch,
+                    velocity, 40, default, Main.rand.NextFloat(1.1f, 1.5f));
+                cinder.noGravity = false;
+            }
+
+            // Ash cloud left hanging where it was.
+            for (int index = 0; index < 12; index++)
+            {
+                Dust ash = Dust.NewDustPerfect(center + Main.rand.NextVector2Circular(18f, 18f), DustID.Smoke,
+                    Main.rand.NextVector2Circular(1.6f, 1.6f), 150, new Color(70, 46, 44), Main.rand.NextFloat(0.8f, 1f));
+                ash.fadeIn = Main.rand.NextFloat(1.5f, 1.9f);
+                ash.noGravity = true;
+                ash.noLight = true;
+            }
+
+            Lighting.AddLight(center, 1.8f, 1f, 0.35f);
         }
     }
 }

@@ -54,6 +54,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             internal float[] Angles;
             internal int[] Frames;
             internal bool AimingStaff;
+            internal float GripSlide;
             internal Color Tint;
             internal int Age;
             internal int MaxAge;
@@ -70,6 +71,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         readonly int[] castOrder;
         bool aimingStaff;
         readonly Dictionary<string, int> indices = new();
+
+        // Staff texture: head tip y=18, butt tip y=174, authored grip (pivot) y=66.
+        public const float StaffHeadY = 18f;
+        public const float StaffButtY = 174f;
+        public const float StaffPivotY = 66f;
+        // Casting grip 20% from the head; melee grip 20% from the butt for a long reach.
+        public const float CastGripSlide = StaffHeadY + (StaffButtY - StaffHeadY) * 0.2f - StaffPivotY;
+        public const float MeleeGripSlide = StaffButtY - (StaffButtY - StaffHeadY) * 0.2f - StaffPivotY;
+
+        // How far the hand sits from the authored pivot along the staff, toward the butt (texture px).
+        // Not reset by Evaluate: the owner sets it every tick.
+        internal float GripSlide = CastGripSlide;
 
         internal EarthFiendLichRig(Mod mod, Definition input = null)
         {
@@ -133,10 +146,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         internal static void Unload()
         {
+            // Unload runs on a worker thread; FNA only allows texture disposal on the main thread.
+            var textures = new List<Texture2D>();
             foreach (Raster raster in rasters.Values)
             {
-                raster.Texture.Dispose();
+                textures.Add(raster.Texture);
             }
+            Main.QueueMainThreadAction(() =>
+            {
+                foreach (Texture2D texture in textures)
+                {
+                    texture?.Dispose();
+                }
+            });
             rasters.Clear();
             sourcePixels.Clear();
             definition = null;
@@ -196,6 +218,23 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     offsetY = 0f;
                 }
+                // Stagger hunch: the torso (root, pivot at the hips) leans forward (-X is forward, so a negative angle),
+                // the head drops further, and the legs and robe skirt counter-rotate so they keep hanging straight.
+                if (Hunch > 0.001f)
+                {
+                    if (part.Name == "Torso")
+                    {
+                        localAngle -= Hunch;
+                    }
+                    else if (part.Name == "Head")
+                    {
+                        localAngle -= HeadDroop;
+                    }
+                    else if (part.Parent == 0 && (leg || part.Name.StartsWith("Robe") || part.Name == "InnerRobeLining"))
+                    {
+                        localAngle += Hunch;
+                    }
+                }
                 Vector2 placed = new(part.Attach[0], part.Attach[1]);
                 float angle = part.Rest + localAngle;
                 if (part.Parent >= 0)
@@ -216,6 +255,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             int index = indices[name];
             Part part = data.Parts[index];
             Vector2 offset = point - new Vector2(part.Pivot[0], part.Pivot[1]);
+            if (index == indices["Staff"])
+            {
+                offset.Y -= GripSlide;
+            }
             Vector2 placed = positions[index] + offset.RotatedBy(MathHelper.ToRadians(angles[index]));
             placed -= new Vector2(data.Ground[0], data.Ground[1]);
             if (facing > 0)
@@ -242,7 +285,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             int lower = indices["FarForearm"];
             int hand = indices["FarGripHand"];
             int staff = indices["Staff"];
-            Vector2 wrist = Vector2.Lerp(positions[hand], new Vector2(data.Ground[0] - 34f, data.Ground[1] - 108f), amount);
+            // Keep the butt on the floor whatever the grip: hand height = distance from grip to butt.
+            float gripToButt = StaffButtY - (StaffPivotY + GripSlide);
+            Vector2 wrist = Vector2.Lerp(positions[hand], new Vector2(data.Ground[0] - 34f, data.Ground[1] - gripToButt), amount);
             Vector2 delta = wrist - positions[upper];
             float distance = MathHelper.Clamp(delta.Length(), 1f, 63f);
             Vector2 tangent = delta.SafeNormalize(Vector2.UnitY);
@@ -291,6 +336,57 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Vector2 offset = new(part.Attach[0] - parent.Pivot[0], part.Attach[1] - parent.Pivot[1]);
                 positions[index] = positions[part.Parent] + offset.RotatedBy(MathHelper.ToRadians(angles[part.Parent]));
                 angles[index] = angles[arm] + part.Rest;
+            }
+        }
+
+        /// <summary>Degrees the torso leans forward at the hips, and the extra head drop, applied inside Evaluate.
+        /// Set before Evaluate each frame (0 = off).</summary>
+        internal float Hunch;
+        internal float HeadDroop;
+
+        /// <summary>Stagger: both arms hang heavy, the staff arm sags low and forward and the staff tips down toward the
+        /// ground. Call after Evaluate (with Hunch set) so the shoulders already follow the lean.</summary>
+        internal void PoseStagger(float amount)
+        {
+            if (amount <= 0.001f)
+            {
+                return;
+            }
+            foreach (string side in new[] { "Near", "Far" })
+            {
+                int upper = indices[side + "UpperArm"];
+                int lower = indices[side + "Forearm"];
+                int hand = indices[side == "Far" ? "FarGripHand" : "NearOpenHand"];
+                Vector2 shoulder = positions[upper];
+                // Far (staff) hand hangs low in front; the near hand dangles just ahead of the body.
+                Vector2 wanted = shoulder + (side == "Far" ? new Vector2(-18f, 58f) : new Vector2(-9f, 57f));
+                Vector2 wrist = Vector2.Lerp(positions[hand], wanted, amount);
+                Vector2 delta = wrist - shoulder;
+                float distance = MathHelper.Clamp(delta.Length(), 1f, 63f);
+                Vector2 direction = delta.SafeNormalize(Vector2.UnitY);
+                float bend = MathF.Sqrt(32f * 32f - distance * distance / 4f);
+                Vector2 elbow = shoulder + direction * distance / 2f + new Vector2(direction.Y, -direction.X) * bend;
+                positions[lower] = elbow;
+                positions[hand] = shoulder + direction * distance;
+                angles[upper] = MathHelper.ToDegrees((elbow - shoulder).ToRotation()) - 90f;
+                angles[lower] = MathHelper.ToDegrees((positions[hand] - elbow).ToRotation()) - 90f;
+                if (side == "Near")
+                {
+                    angles[hand] = angles[lower];
+                }
+            }
+            // Staff tipped forward and down, head toward the floor in front of him.
+            AimStaff(-128f, amount);
+            for (int index = 0; index < data.Parts.Length; index++)
+            {
+                Part part = data.Parts[index];
+                if (part.Name.Contains("Sleeve"))
+                {
+                    Part parent = data.Parts[part.Parent];
+                    Vector2 offset = new(part.Attach[0] - parent.Pivot[0], part.Attach[1] - parent.Pivot[1]);
+                    positions[index] = positions[part.Parent] + offset.RotatedBy(MathHelper.ToRadians(angles[part.Parent]));
+                    angles[index] = angles[part.Parent] + part.Rest;
+                }
             }
         }
 
@@ -372,6 +468,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Angles = (float[])angles.Clone(),
                 Frames = (int[])frames.Clone(),
                 AimingStaff = aimingStaff,
+                GripSlide = GripSlide,
                 Tint = tint,
                 Age = 0,
                 MaxAge = maxAge
@@ -380,16 +477,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         internal void DrawAfterimage(SpriteBatch batch, Snapshot snapshot, Color color)
         {
-            DrawPose(batch, snapshot.Feet, snapshot.Facing, color, snapshot.Positions, snapshot.Angles, snapshot.Frames, snapshot.AimingStaff, 0f, 0f, true);
+            DrawPose(batch, snapshot.Feet, snapshot.Facing, color, snapshot.Positions, snapshot.Angles, snapshot.Frames, snapshot.AimingStaff, snapshot.GripSlide, 0f, 0f, true);
         }
 
         internal void Draw(SpriteBatch batch, Vector2 feet, int facing, Color color, float hitFlash = 0f, float phaseGlow = 0f)
         {
-            DrawPose(batch, feet, facing, color, positions, angles, frames, aimingStaff, hitFlash, phaseGlow, false);
+            DrawPose(batch, feet, facing, color, positions, angles, frames, aimingStaff, GripSlide, hitFlash, phaseGlow, false);
         }
 
         void DrawPose(SpriteBatch batch, Vector2 feet, int facing, Color color, Vector2[] posePositions,
-            float[] poseAngles, int[] poseFrames, bool poseAimingStaff, float hitFlash, float phaseGlow, bool ghost)
+            float[] poseAngles, int[] poseFrames, bool poseAimingStaff, float gripSlide, float hitFlash, float phaseGlow, bool ghost)
         {
             if (Main.dedServ)
             {
@@ -420,8 +517,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 if (part.Name == "Staff")
                 {
                     angle = ((int)MathF.Floor(poseAngles[handIndex] + 0.5f) % 360 + 360) % 360;
-                    anchor = hand;
                     relative = new Vector2(-16f, 0f).RotatedBy(MathHelper.ToRadians(angle));
+                    // Slide the staff through the hand; the cached raster stays keyed by angle only.
+                    anchor = hand + new Vector2(0f, -gripSlide).RotatedBy(MathHelper.ToRadians(angle));
+                    anchor.X = MathF.Floor(anchor.X / 2f + 0.5f) * 2f;
+                    anchor.Y = MathF.Floor(anchor.Y / 2f + 0.5f) * 2f;
                 }
 
                 string key = index + ":" + poseFrames[index] + ":" + angle;

@@ -14,7 +14,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear
         public override int ProjectileID => ModContent.ProjectileType<OrnsteinSpearProj>();
         public override int Width => 96;
         public override int Height => 96;
-        public override int BaseDmg => 64;
+        public override int BaseDmg => 230;
         public override int BaseCritChance => 0;
         public override float BaseKnockback => 6f;
         public override int UseAnimationTime => 24;

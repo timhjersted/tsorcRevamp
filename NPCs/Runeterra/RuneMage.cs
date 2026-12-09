@@ -72,6 +72,25 @@ class RuneMage : ModNPC
     public bool AppliedOnSpawn;
     public bool ShouldDrawWorldRune = true;
     public bool ShouldDrawScrollAnimation;
+
+    public override bool PreAI()
+    {
+        tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+        if (AiState < (float)ActionState.Phase1)
+        {
+            // No stagger before the fight: hits during the patrol and warnings only provoke him.
+            poise.Poise = 0f;
+            return true;
+        }
+        if (poise.StaggerTimer > 0)
+        {
+            // Staggered: the AI holds while the poise system roots him.
+            BossStagger.DazeDust(NPC, DustID.MagicMirror);
+            return false;
+        }
+        return true;
+    }
+
     public override void AI()
     {
         NPC.TargetClosest(false);

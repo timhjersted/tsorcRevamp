@@ -58,8 +58,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private const float CrystalFlingSpeed = 18f;
         private const float FinalCrystalFlingSpeed = 28f;
         private const int FracturingArmorDurationTicks = 60 * 60;
-        private const int StaggerDroopTicks = 50;
+        private const int StaggerMaxFallTicks = 120; // give up falling after 2s (no floor below) and go limp in place
+        private const int StaggerLimpTicks = 180;    // 3s lying limp on the ground
+        private const int StaggerRiseImmunityTicks = 240; // no re-stagger for 4s after he gets back up
+        private const int StaggerDroopTicks = StaggerMaxFallTicks + StaggerLimpTicks + 30; // upper bound; TickStaggerCrash ends it
         private const int StaggerRecoveryTicks = 60;
+        // Stagger tuning: body, leg and tail hits feed the head's poise bar at this share (head hits count in full),
+        // and hits during committed attacks build this fraction of normal poise (Requiem always stays at 0).
+        private const float SegmentPoiseShare = 0.5f;
+        private const float CommittedPoiseFactor = 1f;
         private const int PrismThreadIntervalTicks = 360; // 6 seconds between final-crystal Prism Thread pulses
         private const int PrismThreadFirstDelayTicks = 90;
         private const int HorizontalShardCooldownTicks = 12 * 60; // 12-second overlapping horizontal ice shard volley above 50% HP
@@ -153,6 +160,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private const int TailCrescentRecoveryTicks = 60;
         private const int TailWhipSegmentCount = 5;
         private const int TailWhipPivotSlot = 6;
+        private const float TailWhipMaxBendPerJoint = 0.17453292f; // 10 degrees max bend between adjacent tail links
+        private const float TailWhipMaxBendTipJoint = 0.2617994f; // 15 degrees for the last few, more flexible tip links
+        private const int TailWhipTipJointCount = 2;
         private const float TailCrescentTriggerMaxRange = 1150f;
         private const float TailCrescentRearHalfArcRad = 1.4835298f; // 85 degrees off rear tail axis = rear 170-deg hemisphere
         private const float TailCrescentOrbitRadiusX = 440f;
@@ -410,9 +420,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             NPC.rarity = 40;
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.SeathTheScalelessHead.DespawnHandler"), Color.Cyan, DustID.BlueFairy);
 
-            // 50-tick staggered head droop when poise breaks during a breath or prism-beam charge.
+            // Stagger = crash to the ground and lie limp (see TickStaggerCrash); this is only the upper bound.
             tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             globalNPC.StaggerDurationTicks = StaggerDroopTicks;
+            // Every segment builds stagger: head hits count in full, body/leg/tail hits at this share.
+            globalNPC.SegmentPoiseShare = SegmentPoiseShare;
+            globalNPC.StaggerOwnsMovement = true; // TickStaggerCrash drives the fall, skid and lift-off
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -494,6 +507,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
         public override bool CanHitPlayer(Player target, ref int cooldownSlot)
         {
+            // Crashed and limp after a stagger: a free punish window, not a hazard.
+            if (IsStaggerSlumping)
+            {
+                return false;
+            }
+
             // During the unblockable Ram Dive, SeathRamDiveHitbox delivers the shield-bypassing hit so raw contact cannot be blocked instead.
             if (IsUnblockableRamDive)
             {
@@ -703,8 +722,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             bool anyCrystalStanding = NPC.AnyNPCs(primordialCrystalType);
             NPC.dontTakeDamage = anyCrystalStanding;
 
-            // Poise contract: only the head has a PoiseProfile; poise builds ONLY during the Breath
-            // and Prism Beam charges when not crystal-immune (and Requiem's exhausted droop has no hyper-armor).
+            // Poise contract: the head owns the bar; body segments feed it at SegmentPoiseShare. The attack flags stay as
+            // they were (other systems read them), but Seath takes no knockback anyway, so his "hyper-armor" is softened:
+            // committed hits still build full poise (CommittedPoiseFactor 1). Only Moonlight Requiem keeps true
+            // hyper-armor until its exhausted droop. Crystal immunity (dontTakeDamage) still blocks everything.
             tsorcRevampGlobalNPC globalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             globalNPC.AttackTelegraphing = false;
             globalNPC.AttackCommitted = true;
@@ -712,6 +733,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             bool inBreathCharge = State == SeathState.Breath && stateTimer < ActiveBreathTellTicks;
             bool inPrismCharge = State == SeathState.PrismBeam && stateTimer < PrismBeamAimLockTick;
             bool inRequiemExhausted = State == SeathState.Requiem && subPhase == RequiemPhaseExhausted;
+            globalNPC.CommittedPoiseFactor = State == SeathState.Requiem ? 0f : CommittedPoiseFactor;
 
             if ((inBreathCharge || inPrismCharge) && !anyCrystalStanding)
             {
@@ -732,36 +754,32 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
             globalNPC.SetActiveAttackDefenseTraits(NPC, activeDefenseTraits);
 
-            // Stagger droop (50 ticks): drift slowly downward nose-first so the worm body trails cleanly without stacking.
+            // Stagger: the wings give out, he drops out of the sky, crashes into the ground and lies limp for
+            // LimpTicks (the body slumps onto the floor behind him via TryApplyStaggerSlump), then lifts off again.
             if (globalNPC.StaggerTimer > 0)
             {
-                float droopX = NPC.spriteDirection < 0 ? 2.6f : -2.6f;
-                Vector2 droopVelocity = new Vector2(droopX, 2.2f);
-                NPC.velocity = Vector2.Lerp(NPC.velocity, droopVelocity, 0.14f);
-                NPC.rotation = NPC.velocity.ToRotation() + MathHelper.PiOver2;
-
+                TickStaggerCrash(globalNPC);
+                wasStaggered = true;
+                return;
+            }
+            if (wasStaggered)
+            {
+                wasStaggered = false;
+                staggerFallTicks = 0;
+                staggerLimpTicks = 0;
+                staggerLanded = false;
                 if (!Main.dedServ)
                 {
-                    Dust shard = Dust.NewDustPerfect(
-                        NPC.Center + Main.rand.NextVector2Circular(24f, 20f),
-                        DustID.BlueCrystalShard,
-                        new Vector2(Main.rand.NextFloat(-1.2f, 1.2f), Main.rand.NextFloat(1.5f, 3.5f)),
-                        35,
-                        default,
-                        Main.rand.NextFloat(0.85f, 1.25f));
-                    shard.noGravity = false;
-
-                    Dust frost = Dust.NewDustPerfect(
-                        NPC.Center + Main.rand.NextVector2Circular(22f, 18f),
-                        DustID.Frost,
-                        new Vector2(0f, 1.6f),
-                        45,
-                        default,
-                        Main.rand.NextFloat(0.85f, 1.25f));
-                    frost.noGravity = true;
+                    // Lift-off: a heavy wingbeat blasts frost off the ground.
+                    SoundEngine.PlaySound(SoundID.Item32 with { Volume = 0.9f, Pitch = -0.4f }, NPC.Center);
+                    for (int i = 0; i < 36; i++)
+                    {
+                        Vector2 velocity = new Vector2(Main.rand.NextFloat(-7f, 7f), Main.rand.NextFloat(-2.5f, 0.5f));
+                        int dustType = i % 3 == 0 ? DustID.IceTorch : DustID.Frost;
+                        Dust gust = Dust.NewDustPerfect(NPC.Center + new Vector2(Main.rand.NextFloat(-40f, 40f), 10f), dustType, velocity, 40, default, Main.rand.NextFloat(1.1f, 1.6f));
+                        gust.noGravity = true;
+                    }
                 }
-
-                return;
             }
 
             // Update health phase and spawn crystal gates on the server only.
@@ -3008,6 +3026,220 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
         // Overrides AIWorm on the final 5 tail segments (Body, Body2, Body3, Body3, Tail) during TailCrescent so the tail
         // physically coils for 90 ticks, cracks 180 degrees across the rear arc, and uncurls cleanly back into trailing flight.
+        // ---- Stagger crash -------------------------------------------------------------------------------------
+        // Runs on every machine from the head's AI while StaggerTimer > 0. Fall -> crash -> limp -> the timer is ended
+        // here (StaggerDurationTicks is only an upper bound), and the normal state machine resumes in Recovery.
+        bool wasStaggered;
+        bool staggerLanded;
+        int staggerFallTicks;
+        int staggerLimpTicks;
+
+        /// <summary>True while the head is down on the ground: segments slump and nothing deals contact damage.</summary>
+        internal bool IsStaggerSlumping => wasStaggered && NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0;
+
+        void TickStaggerCrash(tsorcRevampGlobalNPC globalNPC)
+        {
+            if (!wasStaggered)
+            {
+                staggerFallTicks = 0;
+                staggerLimpTicks = 0;
+                // Staggered while buried in terrain: collapse right where he is.
+                staggerLanded = Collision.SolidCollision(NPC.position, NPC.width, NPC.height, true);
+            }
+
+            int facing = NPC.spriteDirection < 0 ? 1 : -1;
+            if (!staggerLanded)
+            {
+                // Falling: wings out, gravity takes him, a little forward drift so the body drapes rather than stacks.
+                staggerFallTicks++;
+                NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, facing * 2.4f, 0.06f);
+                NPC.velocity.Y = Math.Min(NPC.velocity.Y + 0.55f, 15f);
+                NPC.rotation = NPC.velocity.ToRotation() + MathHelper.PiOver2;
+
+                float probeDepth = Math.Max(6f, NPC.velocity.Y + 2f);
+                bool hitFloor = NPC.velocity.Y > 0f
+                    && Collision.SolidCollision(new Vector2(NPC.position.X, NPC.Bottom.Y), NPC.width, (int)probeDepth, true);
+                if (!Main.dedServ)
+                {
+                    Dust shard = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(24f, 20f), DustID.BlueCrystalShard,
+                        new Vector2(Main.rand.NextFloat(-1.2f, 1.2f), Main.rand.NextFloat(-3f, -1f)), 35, default, Main.rand.NextFloat(0.85f, 1.25f));
+                    shard.noGravity = false;
+                    Dust frost = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(22f, 18f), DustID.Frost,
+                        -NPC.velocity * 0.15f, 45, default, Main.rand.NextFloat(0.95f, 1.35f));
+                    frost.noGravity = true;
+                }
+                if (hitFloor || staggerFallTicks >= StaggerMaxFallTicks)
+                {
+                    staggerLanded = true;
+                    if (hitFloor)
+                    {
+                        CrashImpact();
+                    }
+                    if (Main.netMode == NetmodeID.Server)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+                return;
+            }
+
+            // Down: a short skid along the floor, then completely still. The head rolls onto its side.
+            staggerLimpTicks++;
+            NPC.velocity.X *= 0.86f;
+            NPC.velocity.Y = 0f;
+            if (Math.Abs(NPC.velocity.X) < 0.05f)
+            {
+                NPC.velocity.X = 0f;
+            }
+            float lyingRotation = facing * MathHelper.PiOver2 + facing * 0.18f;
+            NPC.rotation = NPC.rotation.AngleLerp(lyingRotation, 0.12f);
+
+            if (!Main.dedServ)
+            {
+                // Laboured frost breaths from the mouth, and the odd shard sloughing off.
+                if (staggerLimpTicks % 40 == 20)
+                {
+                    Vector2 mouth = NPC.Center + new Vector2(facing * 26f, 4f);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        Dust breath = Dust.NewDustPerfect(mouth, DustID.Frost, new Vector2(facing * Main.rand.NextFloat(0.8f, 2.6f), Main.rand.NextFloat(-1.1f, 0.2f)),
+                            60, default, Main.rand.NextFloat(0.9f, 1.3f));
+                        breath.noGravity = true;
+                    }
+                    Dust puff = Dust.NewDustPerfect(mouth, DustID.Smoke, new Vector2(facing * 0.8f, -0.4f), 150, new Color(185, 222, 255), 0.7f);
+                    puff.fadeIn = 1.4f;
+                    puff.noGravity = true;
+                }
+                if (Main.rand.NextBool(6))
+                {
+                    Dust shard = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(22f, 14f), DustID.BlueCrystalShard,
+                        new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), -0.4f), 35, default, Main.rand.NextFloat(0.8f, 1.1f));
+                    shard.noGravity = false;
+                }
+                // Stirring: the last half-second before he rises, frost gathers under the wings.
+                if (staggerLimpTicks > StaggerLimpTicks - 30)
+                {
+                    Dust stir = Dust.NewDustPerfect(NPC.Center + new Vector2(Main.rand.NextFloat(-50f, 50f), 14f), DustID.IceTorch,
+                        new Vector2(0f, -Main.rand.NextFloat(1f, 3f)), 40, default, Main.rand.NextFloat(1.1f, 1.5f));
+                    stir.noGravity = true;
+                }
+            }
+
+            if (staggerLimpTicks >= StaggerLimpTicks)
+            {
+                // Back up: end the stagger now and grant a short window before he can be broken again.
+                globalNPC.StaggerTimer = 0;
+                globalNPC.PoiseBreakCooldown = Math.Max(globalNPC.PoiseBreakCooldown, StaggerRiseImmunityTicks);
+                NPC.velocity = new Vector2(facing * 2f, -6f);
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+        }
+
+        void CrashImpact()
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            SoundEngine.PlaySound(SoundID.DD2_OgreGroundPound with { Volume = 1f, Pitch = -0.2f }, NPC.Center);
+            SoundEngine.PlaySound(SoundID.Item27 with { Volume = 0.8f, Pitch = -0.6f }, NPC.Center);
+            UsefulFunctions.ScreenShake(NPC.Center, 9f, 20, 900f);
+
+            Vector2 ground = NPC.Bottom;
+            // Ground ring: snow and stone thrown out low along the floor both ways.
+            for (int i = 0; i < 46; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                Vector2 velocity = new Vector2(side * Main.rand.NextFloat(2.5f, 9f), -Main.rand.NextFloat(0.5f, 3.5f));
+                int dustType = i % 3 == 0 ? DustID.Stone : DustID.Snow;
+                Dust debris = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-20f, 20f), -4f), dustType, velocity, 0, default, Main.rand.NextFloat(1.1f, 1.6f));
+                debris.noGravity = false;
+            }
+            // Crystal shards bursting off his hide.
+            for (int i = 0; i < 30; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-6f, 6f), -Main.rand.NextFloat(2f, 8f));
+                int dustType = i % 3 == 0 ? DustID.AncientLight : DustID.BlueCrystalShard;
+                Dust shard = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(24f, 16f), dustType, velocity, 20, default, Main.rand.NextFloat(0.95f, 1.4f));
+                shard.noGravity = dustType == DustID.AncientLight;
+            }
+            // Frost cloud rolling out from the impact.
+            for (int i = 0; i < 18; i++)
+            {
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-3.2f, 3.2f), -Main.rand.NextFloat(0.3f, 1.6f));
+                Dust haze = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-30f, 30f), -10f), DustID.Cloud, velocity, 150, new Color(185, 225, 255), Main.rand.NextFloat(0.7f, 0.95f));
+                haze.fadeIn = Main.rand.NextFloat(1.4f, 1.8f);
+                haze.noGravity = true;
+            }
+        }
+
+        /// <summary>Called by every follower segment after AIWorm: while Seath is down, the segment sags under gravity onto
+        /// the floor below it. AIWorm re-links it to its leader next tick, so the chain drapes down behind the head.</summary>
+        public static void TryApplyStaggerSlump(NPC segment)
+        {
+            int headIndex = segment.realLife;
+            if (headIndex < 0 || headIndex >= Main.maxNPCs)
+            {
+                return;
+            }
+            NPC headNPC = Main.npc[headIndex];
+            if (!headNPC.active || headNPC.ModNPC is not SeathTheScalelessHead seath || !seath.IsStaggerSlumping)
+            {
+                return;
+            }
+
+            int downTicks = seath.staggerFallTicks + seath.staggerLimpTicks;
+            float sag = MathHelper.Clamp(2f + downTicks * 0.3f, 2f, 12f);
+            float restY = FindFloorY(segment.Center, 50) - segment.height * 0.45f;
+            if (segment.Center.Y < restY)
+            {
+                segment.Center = new Vector2(segment.Center.X, Math.Min(segment.Center.Y + sag, restY));
+            }
+            segment.velocity = Vector2.Zero;
+
+            int leaderIndex = (int)segment.ai[1];
+            if (leaderIndex >= 0 && leaderIndex < Main.maxNPCs && Main.npc[leaderIndex].active)
+            {
+                Vector2 toLeader = Main.npc[leaderIndex].Center - segment.Center;
+                if (toLeader.LengthSquared() > 1f)
+                {
+                    segment.rotation = toLeader.ToRotation() + MathHelper.PiOver2;
+                }
+            }
+        }
+
+        /// <summary>No contact damage from any part of Seath while he lies stunned.</summary>
+        public static bool SegmentIsSlumping(NPC segment)
+        {
+            int headIndex = segment.realLife;
+            return headIndex >= 0 && headIndex < Main.maxNPCs && Main.npc[headIndex].active
+                && Main.npc[headIndex].ModNPC is SeathTheScalelessHead seath && seath.IsStaggerSlumping;
+        }
+
+        /// <summary>World Y of the first floor (solid or platform top) below a point, scanning up to maxTiles down.</summary>
+        static float FindFloorY(Vector2 from, int maxTiles)
+        {
+            int x = (int)(from.X / 16f);
+            int startY = (int)(from.Y / 16f);
+            if (x < 0 || x >= Main.maxTilesX)
+            {
+                return from.Y + maxTiles * 16f;
+            }
+            for (int y = Math.Max(0, startY); y < Math.Min(Main.maxTilesY, startY + maxTiles); y++)
+            {
+                Tile tile = Main.tile[x, y];
+                if (tile.HasTile && !tile.IsActuated && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                {
+                    return y * 16f;
+                }
+            }
+            return from.Y + maxTiles * 16f;
+        }
+
         public static void TryApplyTailWhipPose(NPC segment)
         {
             int headIndex = segment.realLife;
@@ -3141,6 +3373,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             int body3Type = ModContent.NPCType<SeathTheScalelessBody3>();
             int tailType = ModContent.NPCType<SeathTheScalelessTail>();
             Vector2 prevCenter = pivot.Center;
+            // Each joint (pivot->first link, then link->link) may only bend TailWhipMaxBendPerJoint off the previous link.
+            float prevLinkAngle = rearBaseAngle;
 
             for (int k = 0; k < activeTailCount; k++)
             {
@@ -3151,7 +3385,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                     linkDistance = 40f;
                 }
 
-                float linkAngle = MathHelper.WrapAngle(rootAngle + curlPerLink * k);
+                float desiredAngle = rootAngle + curlPerLink * k;
+                float maxBend = k >= activeTailCount - TailWhipTipJointCount ? TailWhipMaxBendTipJoint : TailWhipMaxBendPerJoint;
+                float jointBend = MathHelper.Clamp(MathHelper.WrapAngle(desiredAngle - prevLinkAngle), -maxBend, maxBend);
+                float linkAngle = MathHelper.WrapAngle(prevLinkAngle + jointBend);
+                prevLinkAngle = linkAngle;
                 Vector2 linkDir = linkAngle.ToRotationVector2();
                 Vector2 nextCenter = prevCenter + linkDir * linkDistance;
 

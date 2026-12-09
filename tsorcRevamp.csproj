@@ -22,6 +22,8 @@
 		<!-- Standalone developer-data tools have their own projects and are not mod content. -->
 		<Compile Remove="Scripts\GenerateDevData\**\*.cs" />
 		<Compile Remove="tsorcDocs\**" />
+		<!-- Agent skills and offline tools (shader compiler/preview) are their own repo and projects. -->
+		<Compile Remove="tsorcAgents\**" />
 	</ItemGroup>
 
 </Project>

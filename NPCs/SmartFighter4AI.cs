@@ -653,7 +653,41 @@ namespace tsorcRevamp.NPCs
                     // because any rebuild re-picks the short direct route that already failed. Staleness stays
                     // bounded by ExecuteStep's own StepTimer (<=3s), which bad-edges the target and reroutes.
                     bool executingStep = nav.Plan != null && nav.PlanIndex < nav.Plan.Count;
-                    if (!nav.IsCommitted && !executingStep && grounded && nav.ReplanCooldown == 0 && ShouldReplan(nav, npc, player))
+                    bool sharedFloorReached = false;
+                    if (executingStep && grounded && !npc.noTileCollide && !npc.noGravity)
+                    {
+                        int feetRow = GetFeetTileY(npc);
+                        bool routeHasDetour = nav.PlanIndex < nav.Plan.Count - 1
+                            || nav.Plan[nav.PlanIndex].Kind != StepKind.Walk
+                            || nav.Plan[nav.PlanIndex].TargetY != feetRow;
+                        int playerFeetRow = (int)((player.Bottom.Y - 1f) / TileF);
+                        if (routeHasDetour && player.velocity.Y == 0f && playerFeetRow == feetRow)
+                        {
+                            int fighterColumn = (int)(npc.Center.X / TileF);
+                            int playerColumn = (int)(player.Center.X / TileF);
+                            int searchRadius = Math.Min(globalNPC.NavSearchRadius, ScanRadiusX);
+                            sharedFloorReached = Math.Abs(playerColumn - fighterColumn) <= searchRadius;
+
+                            // Retire a stale detour before it can launch a drop. Require the same continuous
+                            // walkable span so a wall or gap between equally high platforms still permits detours.
+                            int firstColumn = Math.Min(fighterColumn, playerColumn);
+                            int lastColumn = Math.Max(fighterColumn, playerColumn);
+                            for (int column = firstColumn; sharedFloorReached && column <= lastColumn; column++)
+                            {
+                                sharedFloorReached = IsStandableTile(column, feetRow + 1)
+                                    && HasBodyClearanceAtRow(column, feetRow);
+                            }
+                        }
+                    }
+
+                    if (sharedFloorReached)
+                    {
+                        ReleaseRopeTraversal(npc);
+                        Replan(nav, npc, player, topSpeed);
+                        nav.ReplanCooldown = ReplanCooldown;
+                        nav.LastReplanResult += " shared-floor";
+                    }
+                    else if (!nav.IsCommitted && !executingStep && grounded && nav.ReplanCooldown == 0 && ShouldReplan(nav, npc, player))
                     {
                         Replan(nav, npc, player, topSpeed);
                         nav.ReplanCooldown = ReplanCooldown;
@@ -762,7 +796,7 @@ namespace tsorcRevamp.NPCs
                             // drop off the ledge be the way down. Without this, TryLocalTerrain's cliff-halt
                             // brakes the NPC at the edge forever (the "frozen on a ledge above me, won't drop
                             // to chase" exploit). Bounded by GetDropDepth so it won't dive a bottomless pit.
-                            bool playerBelow = player.Center.Y > npc.Center.Y + 24f;
+                            bool playerBelow = player.Bottom.Y > npc.Bottom.Y + 24f;
                             int frontXc = GetFrontTileX(npc, dir);
                             int feetYc = GetFeetTileY(npc);
                             int dropDepth = GetDropDepth(frontXc, feetYc, MaxDropDepth);
@@ -5405,7 +5439,8 @@ namespace tsorcRevamp.NPCs
                     + $" vel=({npc.velocity.X:F2},{npc.velocity.Y:F2})"
                     + $" dir={npc.direction} spr={npc.spriteDirection} faceP={facePlayer}"
                     + $" ai2={npc.ai[2]:F1} frameY={npc.frame.Y} wrongAimFace={wrongAimFace}"
-                    + $" g={grounded} cx={npc.collideX} cy={npc.collideY}"
+                    + $" g={grounded} cx={npc.collideX} cy={npc.collideY} wet={npc.wet}"
+                    + $" feetY={GetFeetTileY(npc)} playerFeetY={(int)((player.Bottom.Y - 1f) / TileF)}"
                     + $" pass=({npc.noTileCollide},{npc.noGravity}) los={los}"
                     + $" plan={planStr}"
                     + $" stepT={nav.StepTimer} commit={nav.CommitFrames} air={nav.AirCommitDirX}/{nav.AirCommitTimer}"

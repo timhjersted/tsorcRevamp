@@ -13,7 +13,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
     {
 
         public int Timer = -1000;
-        public int PoisonFlamesDamage = 25; //should this be so high? (was 45)
+        public int PoisonFlamesDamage = global::tsorcRevamp.Utilities.EnemyDamage.Projectile(JungleWyvernHead.DamagePoisonFlames);
         public override void SetStaticDefaults()
         {
             NPCID.Sets.NPCBestiaryDrawModifiers value = new NPCID.Sets.NPCBestiaryDrawModifiers()
@@ -32,7 +32,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 1750;
-            NPC.damage = 65;
+            global::tsorcRevamp.Utilities.EnemyDamage.SetContact(NPC, JungleWyvernHead.DamageBodyContact);
             NPC.defense = 12;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;
@@ -91,7 +91,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
                 int dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y + 10), NPC.width, NPC.height, 62, 0, 0, 100, Color.White, 2.0f);
                 Main.dust[dust].noGravity = true;
             }
-            if (Timer >= 300)
+            if (Timer >= 300 && !JungleWyvernHead.HeadStaggered(NPC))
             {
                 NPC.netUpdate = true;
                 float num48 = 1f;
@@ -108,6 +108,13 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
                 Timer = -200 - Main.rand.Next(200);
             }
         }
+        public override void PostAI()
+        {
+            JungleWyvernHead.TryApplyStaggerSlump(NPC); // drape onto the floor while the head is down
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !JungleWyvernHead.SegmentIsSlumping(NPC);
+
         public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
         {
             modifiers.FinalDamage *= 2;

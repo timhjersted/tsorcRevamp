@@ -433,10 +433,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
     }
 
     /// <summary>
-    /// Brimstone Rain flame, in the Red Knight's Destined Death palette. Spawned by the server at its drop point with
+    /// Brimstone Rain flame: ordinary orange fire (EnemySpellBlaze sheet). Spawned by the server at its drop point with
     /// ai[0] = ticks to wait before its marker (staggers the volley into a pattern). Then <see cref="MarkerTicks"/> of
-    /// crimson dust converging on the drop point (the spawn telegraph), then it falls at <see cref="FallSpeed"/> until a
-    /// tile or a player ends it in a small Destined Death burst. A hit applies <see cref="DestinedDeath"/>.
+    /// fire dust converging on the drop point (the spawn telegraph), then it falls at <see cref="FallSpeed"/> until a
+    /// tile or a player ends it in a small fire burst. A hit sets the player On Fire! (Hellfire, BuffID.OnFire3).
     /// </summary>
     public class TaurusBrimstoneFlame : ModProjectile
     {
@@ -446,15 +446,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         private const int FadeTicks = 15;
         private const int FrameCount = 5;
         private const int TicksPerFrame = 5;
-        public const int DestinedDeathTicks = DestinedDeath.DefaultDurationTicks;
+        public const int OnFireTicks = 4 * 60;
 
-        // Red Knight Destined Death palette (RedKnightAttackProjectiles): crimson body, black soot, hot sparks.
-        public static readonly Color CrimsonBody = new Color(214, 22, 42);
-        public static readonly Color BlackSoot = new Color(16, 3, 8);
-        public static readonly Color HotSpark = new Color(255, 176, 96);
+        // Ordinary fire palette: orange body, dark soot, hot yellow sparks.
+        public static readonly Color FireBody = new Color(255, 130, 30);
+        public static readonly Color Soot = new Color(40, 30, 26);
+        public static readonly Color HotSpark = new Color(255, 220, 120);
 
-        // Intentional texture share: the DestinedDeathBlaze sheet is already Destined Death-coloured.
-        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(DestinedDeathBlaze));
+        // Intentional texture share: the EnemySpellBlaze 5-frame growing-curl sheet (86x82 frames), plain orange fire.
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EnemySpellBlaze));
 
         private int WaitTicks => (int)Projectile.ai[0];
         private float Age => Projectile.localAI[0];
@@ -513,35 +513,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 }
             }
 
-            Projectile.frameCounter++;
-            if (Projectile.frameCounter >= TicksPerFrame)
-            {
-                Projectile.frameCounter = 0;
-                Projectile.frame = (Projectile.frame + 1) % FrameCount;
-            }
-
             if (Projectile.timeLeft <= FadeTicks)
             {
                 Projectile.alpha = (int)MathHelper.Lerp(255f, 0f, Projectile.timeLeft / (float)FadeTicks);
             }
 
-            Lighting.AddLight(Projectile.Center, new Vector3(0.84f, 0.09f, 0.16f) * 0.6f);
+            Lighting.AddLight(Projectile.Center, new Vector3(1f, 0.5f, 0.12f) * 0.6f);
 
-            if (!Main.dedServ && Main.rand.NextBool(2))
+            if (!Main.dedServ)
             {
-                bool soot = Main.rand.NextBool(4);
-                int dustType = DustID.RedTorch;
-                Color tint = CrimsonBody;
-                if (soot)
-                {
-                    dustType = DustID.Shadowflame;
-                    tint = BlackSoot;
-                }
-
-                Dust trail = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(6f, 6f), dustType,
-                    new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), -Main.rand.NextFloat(0.5f, 1.5f)), 60, tint,
-                    Main.rand.NextFloat(1f, 1.4f));
-                trail.noGravity = true;
+                EmitFallDust();
             }
 
             if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -562,9 +543,41 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             }
         }
 
+        /// <summary>Travel dust (attack-quality-pass §1 floors): 2 body motes/tick interpolated along this tick's fall step
+        /// (5px/t → 2.5px gap), a hot glint every tick, and a slow soot haze every 3rd tick that lingers behind the fall.</summary>
+        private void EmitFallDust()
+        {
+            Vector2 step = Projectile.velocity;
+            for (int i = 0; i < 2; i++)
+            {
+                bool soot = Main.rand.NextBool(4);
+                int dustType = soot ? DustID.Smoke : DustID.Torch;
+                Color tint = soot ? Soot : FireBody;
+                Vector2 along = Projectile.Center - step * (i / 2f);
+                Dust body = Dust.NewDustPerfect(along + Main.rand.NextVector2Circular(7f, 7f), dustType,
+                    new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), -Main.rand.NextFloat(0.6f, 1.6f)), 40, tint,
+                    Main.rand.NextFloat(1.0f, 1.4f));
+                body.noGravity = true;
+            }
+
+            Dust glint = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(5f, 5f), DustID.Torch,
+                new Vector2(Main.rand.NextFloat(-1.2f, 1.2f), -Main.rand.NextFloat(0.8f, 2.2f)), 20, HotSpark,
+                Main.rand.NextFloat(0.55f, 0.9f));
+            glint.noGravity = true;
+
+            if (Projectile.localAI[0] % 3 == 0)
+            {
+                Dust haze = Dust.NewDustPerfect(Projectile.Center + Main.rand.NextVector2Circular(8f, 8f), DustID.Smoke,
+                    new Vector2(Main.rand.NextFloat(-0.3f, 0.3f), -Main.rand.NextFloat(0.3f, 0.8f)), 150,
+                    new Color(60, 48, 40), Main.rand.NextFloat(0.6f, 0.8f));
+                haze.noGravity = true;
+                haze.fadeIn = Main.rand.NextFloat(1.3f, 1.6f);
+            }
+        }
+
         private void EmitMarkerDust(float markerProgress)
         {
-            // Crimson motes spiral in to the drop point, tightening as the flame is about to appear.
+            // Fire motes spiral in to the drop point, tightening as the flame is about to appear.
             float ringRadius = MathHelper.Lerp(44f, 6f, markerProgress);
             for (int i = 0; i < 2; i++)
             {
@@ -572,12 +585,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 Vector2 offset = angle.ToRotationVector2() * ringRadius;
                 Vector2 inward = -offset * 0.08f;
                 bool soot = Main.rand.NextBool(4);
-                int dustType = DustID.RedTorch;
-                Color tint = CrimsonBody;
+                int dustType = DustID.Torch;
+                Color tint = FireBody;
                 if (soot)
                 {
-                    dustType = DustID.Shadowflame;
-                    tint = BlackSoot;
+                    dustType = DustID.Smoke;
+                    tint = Soot;
                 }
 
                 Dust mote = Dust.NewDustPerfect(Projectile.Center + offset, dustType, inward, 50, tint,
@@ -585,14 +598,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 mote.noGravity = true;
             }
 
-            Lighting.AddLight(Projectile.Center, new Vector3(0.84f, 0.09f, 0.16f) * 0.4f * markerProgress);
+            Lighting.AddLight(Projectile.Center, new Vector3(1f, 0.5f, 0.12f) * 0.4f * markerProgress);
         }
 
         public override bool OnTileCollide(Vector2 oldVelocity) => true;
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
         {
-            target.AddBuff(ModContent.BuffType<DestinedDeath>(), DestinedDeathTicks);
+            target.AddBuff(BuffID.OnFire3, OnFireTicks);
         }
 
         public override void OnKill(int timeLeft)
@@ -602,17 +615,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 return;
             }
 
-            // Scaled-down Red Knight fireball burst: crimson body, every 4th mote black soot, plus hot sparks.
+            // Small fire burst: orange body, every 4th mote soot, plus hot sparks.
             SoundEngine.PlaySound(SoundID.Item45 with { Volume = 0.45f, Pitch = -0.1f }, Projectile.Center);
             for (int i = 0; i < 24; i++)
             {
                 bool soot = i % 4 == 0;
-                int dustType = DustID.RedTorch;
-                Color tint = CrimsonBody;
+                int dustType = DustID.Torch;
+                Color tint = FireBody;
                 if (soot)
                 {
-                    dustType = DustID.Shadowflame;
-                    tint = BlackSoot;
+                    dustType = DustID.Smoke;
+                    tint = Soot;
                 }
 
                 Dust body = Dust.NewDustPerfect(Projectile.Center, dustType, Main.rand.NextVector2Circular(3.5f, 3.5f),
@@ -637,13 +650,99 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
 
             Texture2D texture = TextureAssets.Projectile[Type].Value;
             int frameHeight = texture.Height / FrameCount;
-            Rectangle frame = new Rectangle(0, frameHeight * Projectile.frame, texture.Width, frameHeight);
-            Vector2 origin = frame.Size() * 0.5f;
-            // Emissive fire: drawn at full brightness, faded only by the end-of-life alpha.
-            Color drawColor = Color.White * (1f - Projectile.alpha / 255f);
-            Vector2 drawPosition = Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY);
-            Main.EntitySpriteDraw(texture, drawPosition, frame, drawColor, 0f, origin, 0.75f, SpriteEffects.None, 0);
+            Vector2 origin = new Vector2(texture.Width, frameHeight) * 0.5f;
+            Vector2 center = Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY);
+            float fade = 1f - Projectile.alpha / 255f;
+            int fallAge = (int)(Age - WaitTicks - MarkerTicks);
+
+            // Oldest tongue first, so newly ignited flames draw on top of the ones burning out.
+            for (int order = 0; order < TongueCount; order++)
+            {
+                int k = order;
+                int lifeTick = fallAge + k * TongueStaggerTicks;
+                int age = lifeTick % TongueLifeTicks;
+                int generation = lifeTick / TongueLifeTicks;
+                if (fallAge - age < 0)
+                {
+                    continue; // not ignited yet: tongues light one every TongueStaggerTicks after the drop starts
+                }
+
+                DrawTongue(texture, frameHeight, origin, center, k, generation, age / (float)TongueLifeTicks, fade);
+            }
+
+            // Steady hot core so the cluster never reads hollow between births.
+            Rectangle coreFrame = new Rectangle(0, frameHeight * 2, texture.Width, frameHeight);
+            float coreSpin = fallAge * 0.21f;
+            Main.EntitySpriteDraw(texture, center, coreFrame, Color.White * fade, coreSpin, origin, 0.42f,
+                SpriteEffects.None, 0);
+            Main.EntitySpriteDraw(texture, center, coreFrame, new Color(255, 200, 90, 0) * (0.55f * fade), coreSpin,
+                origin, 0.5f, SpriteEffects.None, 0);
             return false;
+        }
+
+        // Flame tongues: a fixed ring of sub-flames, each on its own looping lifecycle. A tongue is born small, grows
+        // through the sheet's 5 growth frames while spinning and drifting up off the falling body, darkens toward soot,
+        // then fades out as the next one ignites. Fully deterministic from the synced age + Projectile.identity, so every
+        // client draws the same fire with no extra sync, and it runs from the first falling tick until the projectile dies.
+        private const int TongueCount = 5;
+        private const int TongueLifeTicks = 30;
+        private const int TongueStaggerTicks = TongueLifeTicks / TongueCount; // a new flame every 6 ticks
+
+        private void DrawTongue(Texture2D texture, int frameHeight, Vector2 origin, Vector2 center, int index,
+            int generation, float life, float fade)
+        {
+            // Per-birth randomness: new angle, spin direction, spin speed and size each time this tongue re-ignites.
+            float r0 = Hash01(index, generation, 0);
+            float r1 = Hash01(index, generation, 1);
+            float r2 = Hash01(index, generation, 2);
+            float r3 = Hash01(index, generation, 3);
+
+            // Grow through frames 0-4 over the first 70% of life, then hold the full curl while it burns out.
+            int frame = Math.Min(FrameCount - 1, (int)(life / 0.7f * FrameCount));
+            Rectangle source = new Rectangle(0, frameHeight * frame, texture.Width, frameHeight);
+
+            float maxScale = MathHelper.Lerp(0.5f, 0.72f, r3);
+            float grow = 1f - (1f - Math.Min(1f, life / 0.6f)) * (1f - Math.Min(1f, life / 0.6f)); // ease-out
+            float scale = maxScale * MathHelper.Lerp(0.55f, 1f, grow);
+
+            float opacity = Math.Min(1f, life / 0.15f);
+            if (life > 0.6f)
+            {
+                opacity *= 1f - (life - 0.6f) / 0.4f;
+            }
+            opacity *= fade;
+
+            float spinDirection = r1 < 0.5f ? -1f : 1f;
+            float spinSpeed = MathHelper.Lerp(0.12f, 0.22f, r2);
+            float rotation = r0 * MathHelper.TwoPi + spinDirection * spinSpeed * life * TongueLifeTicks;
+
+            // Orbit the core while lifting upward off the falling fireball, so the flames trail and lick upward.
+            float orbitAngle = r0 * MathHelper.TwoPi + spinDirection * life * 2.4f;
+            float orbitRadius = MathHelper.Lerp(3f, 9f, life);
+            Vector2 offset = orbitAngle.ToRotationVector2() * orbitRadius + new Vector2(0f, -14f * life);
+
+            // Bright at birth, cooling to dark ember as it burns out.
+            Color body = Color.Lerp(Color.White, new Color(170, 60, 20), Math.Max(0f, (life - 0.45f) / 0.55f));
+            Main.EntitySpriteDraw(texture, center + offset, source, body * opacity, rotation, origin, scale,
+                SpriteEffects.None, 0);
+
+            // Additive glow pass (alpha 0 = additive under the default batch), strongest while the tongue is young.
+            float glow = opacity * (1f - life) * 0.45f;
+            Main.EntitySpriteDraw(texture, center + offset, source, new Color(255, 150, 40, 0) * glow, rotation, origin,
+                scale * 1.12f, SpriteEffects.None, 0);
+        }
+
+        private float Hash01(int index, int generation, int channel)
+        {
+            unchecked
+            {
+                uint h = (uint)(Projectile.identity * 73856093) ^ (uint)(index * 19349663) ^ (uint)(generation * 83492791)
+                    ^ (uint)(channel * 2654435761u);
+                h ^= h >> 13;
+                h *= 0x5bd1e995;
+                h ^= h >> 15;
+                return (h & 0xFFFFFF) / (float)0x1000000;
+            }
         }
     }
 }

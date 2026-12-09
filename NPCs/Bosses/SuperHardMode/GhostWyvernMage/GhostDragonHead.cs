@@ -16,7 +16,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
 {
     [AutoloadBossHead]
-    class GhostDragonHead : ModNPC
+    class GhostDragonHead : ModNPC, IStaggerable, IWormStaggerHead
     {
         public override void SetStaticDefaults()
         {
@@ -38,7 +38,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             NPC.aiStyle = 6;
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22750;
-            NPC.damage = 100;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            WormStaggerCrash.Configure(NPC); // head owns the bar, body hits feed it at half; the crash ends itself
             NPC.defense = 120;
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.Zombie97;
@@ -50,11 +51,29 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             NPC.alpha = 100;
             NPC.value = 660000;
             despawnHandler = new NPCDespawnHandler(DustID.OrangeTorch);
-            UsefulFunctions.AddAttack(NPC, 120, ProjectileID.CultistBossFireBallClone, 45, 11, SoundID.Item20, stopBeforeFiring: false, needsLineOfSight: true, condition: (NPC npc) => { return npc.Distance(Main.player[npc.target].Center) > 700 && Main.rand.NextBool(200); });
+            UsefulFunctions.AddAttack(NPC, 120, ProjectileID.CultistBossFireBallClone, EnemyDamage.Projectile(DamageFireball), 11, SoundID.Item20, stopBeforeFiring: false, needsLineOfSight: true, condition: (NPC npc) => { return npc.Distance(Main.player[npc.target].Center) > 700 && Main.rand.NextBool(200); });
         }
         int breathCD = 120;
         bool breath = false;
-        int lightningDamage = 50;
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 200;
+        const int DamageFireball = 180;
+        const int lightningDamage = 200;
+
+        // Lazily per instance: ModNPCs are MemberwiseCloned, so an initializer would share one crash across every copy.
+        WormStaggerCrash crash;
+        WormStaggerCrash IWormStaggerHead.Crash => crash ??= new WormStaggerCrash(DustID.OrangeTorch);
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger chokes off the shadow breath.
+            breath = false;
+            breathCD = 120;
+            NPC.netUpdate = true;
+        }
+
+        // Staggered: it drops out of the sky, crashes and lies limp with the body draped behind it (WormStaggerSegments).
+        public override bool PreAI() => ((IWormStaggerHead)this).Crash.PreAI(NPC);
 
         public static int drawOffset = 52;
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)
@@ -104,7 +123,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     spawnOffset *= 80; //Multiply it so it has a length of 16. The length determines how far offset the projectile will be, 16 units = 1 tile
 
                     //float rotation = (float)Math.Atan2(NPC.Center.Y - Main.player[NPC.target].Center.Y, NPC.Center.X - Main.player[NPC.target].Center.X);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (int)(NPC.Center.X + spawnOffset.X), (int)(NPC.Center.Y + spawnOffset.Y), NPC.velocity.X * 2f + (float)Main.rand.Next(-2, 3), NPC.velocity.Y * 2f + (float)Main.rand.Next(-2, 3), ModContent.ProjectileType<ShadowDragonsBreath>(), lightningDamage, 1.3f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (int)(NPC.Center.X + spawnOffset.X), (int)(NPC.Center.Y + spawnOffset.Y), NPC.velocity.X * 2f + (float)Main.rand.Next(-2, 3), NPC.velocity.Y * 2f + (float)Main.rand.Next(-2, 3), ModContent.ProjectileType<ShadowDragonsBreath>(), EnemyDamage.Projectile(lightningDamage), 1.3f, Main.myPlayer);
 
 
 

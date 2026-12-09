@@ -103,7 +103,7 @@ namespace tsorcRevamp.Content.Items.Accessories.Mobility.Wings
             {
                 player.GetJumpState(ExtraJump.CloudInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
                 player.GetJumpState(ExtraJump.BlizzardInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
-                player.GetJumpState(ExtraJump.SandstormInABottle).Enable()/* tModPorter Suggestion: Call Enable() if setting this to true, otherwise call Disable(). */;
+                player.GetJumpState(ExtraJump.TsunamiInABottle).Enable();
             }
 
             bool restricted = false;

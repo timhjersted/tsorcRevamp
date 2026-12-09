@@ -5063,7 +5063,7 @@ Mods: {
 				// Tooltip: ""
 				// PageHeader: — Page {0} of {1}: {2} —
 				// Turn: Right-click to turn the page
-				// TurnAndToggle: Right-click to turn the page · Left-click to toggle Recommended Controls
+				// TurnAndToggle: Right-click to turn the page · [c/78DC78:Left-click to toggle Recommended Controls]
 				// TurnAndToggleDamageNumbers: Right-click to turn the page · Left-click to toggle enemy damage numbers
 				// TurnAndToggleMinimalMinimap: Right-click to turn the page · Left-click to toggle the Minimal Mini-Map
 				// StateOn: On
@@ -5090,9 +5090,15 @@ Mods: {
 				// Heading3: Controls
 				/* Page3:
 					'''
-					Recommended Controls rebinds several keys at once to a layout built for this mod.
+					Recommended Controls rebinds several keys at once to a layout built for this mod:
+					Quick Heal / Estus Flask: R
+					Quick Mana / Cerulean Tear: F
+					Inventory: Q
+					Dodge Roll: Left Shift
+					Auto Select: Left Alt
+					Quick Mount: G
+					2nd Slot: Right Click
 					The dodge roll and other mod-specific actions can be rebound via Settings: Controls.
-					Your Estus Flask is bound to Quick Heal, and the Cerulean Tear to Quick Mana.
 					''' */
 				// Heading4: The 2nd Slot
 				/* Page4:
@@ -7188,7 +7194,7 @@ Mods: {
 				Tooltip:
 					'''
 					Связанный с землёй клинок, способный разрушать некоторые магические защиты
-					[c/ffbf00:Наносит 2-кратный урон королю-чародею и рассеивает защитный щит короля-чародея и Арториаса]
+					[c/ffbf00:Наносит 2-кратный урон королю-чародею и рассеивает защитный щит короля-чародея]
 					'''
 			}
 
@@ -7472,7 +7478,7 @@ Mods: {
 				Tooltip:
 					'''
 					Невидимый клинок, созданный с помощью заклинаний невероятной силы.
-					[c/ffbf00:Рассеивает защитные щиты Арториаса и короля-чародея.]
+					[c/ffbf00:Рассеивает защитный щит короля-чародея.]
 					Ночь раскрывает его связь с Бездной...
 					У него есть шанс распространить Ихор на тех, кого он пронзает.
 					'''
@@ -13398,9 +13404,7 @@ Mods: {
 			Artorias: {
 				DisplayName: Арториас
 				DespawnHandler: Арториас, Странник Бездны одержал победу...
-				Protection: Арториас защищён магическим барьером. Только Старший Шаман знает, как его разрушить!
 				Open: Арториас открывает бездну!
-				BarrowBladeHint: Только легендарный клинок может разрушить этот щит!
 				Immune: Неуязвим!
 			}
 
@@ -14570,11 +14574,11 @@ Mods: {
 					'''
 				AdvModeSHMQuote4:
 					'''
-					Есть кое-что, что вам следует знать об [c/ffbf00:Арториасе] и ещё одном тёмном существе, которое сейчас бродит по этим землям,
+					Есть кое-что, что вам следует знать о тёмном существе, которое сейчас бродит по этим землям,
 					известном как [c/383838:Король-чародей].
-					И Король-чародей, и Арториас защищены тёмными заклинаниями, что делает их практически неуязвимыми, но я слышал, что
+					Король-чародей защищён тёмными заклинаниями, что делает его практически неуязвимым, но я слышал, что
 					[c/f53d0a:исчадие огня — Марилит] и некоторые [c/cffffa:Призраки], которые бродят по небесам, по слухам, обладают клинками, наполненными свирепой магией.
-					[c/fcff00:Клинок кургана] может оказаться достаточно сильным, чтобы разрушить их защиту...
+					[c/fcff00:Клинок кургана] может оказаться достаточно сильным, чтобы разрушить его защиту...
 					'''
 				/* RemixAdvModeSHMQuoteCHAOS:
 					'''
@@ -14609,9 +14613,9 @@ Mods: {
 					'''
 				SandboxSHMQuote4:
 					'''
-					И [c/383838:Король-чародей], и [c/ffbf00:Арториас] защищены тёмными заклинаниями, но я слышал, что
+					[c/383838:Король-чародей] защищён тёмными заклинаниями, но я слышал, что
 					[c/cffffa:исчадие огня — Марилит] и некоторые [c/cffffa:призраки], которые бродят по небесам, по слухам, владеют клинками, обладающими сильной магией.
-					Такой клинок может оказаться достаточно сильным, чтобы разрушить их защиту...
+					Такой клинок может оказаться достаточно сильным, чтобы разрушить его защиту...
 					'''
 
 				TownNPCMood: {

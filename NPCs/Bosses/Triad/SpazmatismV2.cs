@@ -18,7 +18,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Triad
 {
     [AutoloadBossHead]
-    class SpazmatismV2 : ModNPC
+    class SpazmatismV2 : ModNPC, IStaggerable
     {
         public override void SetStaticDefaults()
         {
@@ -29,7 +29,8 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
         public override void SetDefaults()
         {
-            NPC.damage = 50;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 25;
             AnimationType = -1;
             NPC.lifeMax = 90000;
@@ -55,9 +56,35 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
 
 
-        int FireJetDamage = 37; // 40
-        int CursedMalestromDamage = 47; // 50
-        int CursedFireballDamage = 32; //35
+        // Real Expert damage per hit, before defense. Contact is off (0) outside the charges.
+        const int DamageContact = 50;
+        const int DamageCharge = 170;
+        const int FireJetDamage = 148;
+        const int CursedMalestromDamage = 188;
+        const int CursedFireballDamage = 128;
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger breaks the current pattern: once it recovers it winds the move down and rotates to the next.
+            MoveTimer = Math.Max(MoveTimer, 840);
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            // Hyper-armored through the transformation, the final stands and the death throes.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = laserCountdown > 0 || transformationTimer > 0 || NPC.dontTakeDamage
+                || deathTimer > 0 || NPC.life < NPC.lifeMax / 4f || (!transformed && NPC.life < NPC.lifeMax * 2f / 3f);
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the eye loses its lock, lolling and sinking until it refocuses.
+            NPC.damage = 0;
+            BossStagger.FlyerReel(NPC, DustID.CursedTorch, 3f);
+            NPC.rotation += MathF.Sin(NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer * 0.1f) * 0.04f;
+            return false;
+        }
 
         //If this is set to anything but -1, the boss will *only* use that attack ID
         int testAttack = -1;
@@ -187,7 +214,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         //Phase 2: Fire aura
         void Charging()
         {
-            NPC.damage = 170;
+            NPC.damage = EnemyDamage.ScaleContact(DamageCharge); // per-tick toggle off the AI's 0 reset: no net sync needed
             if (PhaseTwo)
             {
                 rotationTarget = (NPC.Center - target.Center).ToRotation() + MathHelper.PiOver2;
@@ -210,7 +237,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     NPC.velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 21);
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), FireJetDamage, 0.5f, Main.myPlayer, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), EnemyDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
                     }
                     NPC.netUpdate = true;
                 }
@@ -263,7 +290,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 offset = new Vector2(-50, 0).RotatedBy((NPC.Center - target.Center).ToRotation());
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + offset, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<CursedMalestrom>(), CursedMalestromDamage, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + offset, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<CursedMalestrom>(), EnemyDamage.Projectile(CursedMalestromDamage), 0.5f, Main.myPlayer);
                     }
                 }
             }
@@ -279,7 +306,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         float angle = -MathHelper.Pi / 3;
                         for (int i = 0; i < 3; i++)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 4).RotatedBy(angle), ModContent.ProjectileType<SpazCursedFireball>(), CursedFireballDamage, 0.5f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 4).RotatedBy(angle), ModContent.ProjectileType<SpazCursedFireball>(), EnemyDamage.Projectile(CursedFireballDamage), 0.5f, Main.myPlayer);
                             angle += MathHelper.Pi / 3;
                         }
                     }
@@ -414,7 +441,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                 NPC.velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 27);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), FireJetDamage, 0.5f, Main.myPlayer, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), EnemyDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
                 }
                 NPC.netUpdate = true;
             }

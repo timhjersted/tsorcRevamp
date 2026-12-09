@@ -17,7 +17,7 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
 {
-    internal sealed class TheDestroyer : GlobalNPC, IDebugAttackLabel
+    internal sealed class TheDestroyer : GlobalNPC, IDebugAttackLabel, IStaggerable
     {
         internal const float HullPortOffset = 18f;
         private const float HullSegmentSpacing = 44f;
@@ -517,6 +517,12 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 return !repairOnlyProbe;
             }
 
+            // Nothing on the worm hurts while it is staggered.
+            if (TryGetHead(npc, out NPC head) && head.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0)
+            {
+                return false;
+            }
+
             HullHeat heat = GetHullHeat(npc, out _);
             return heat >= HullHeat.Warm;
         }
@@ -554,6 +560,15 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 RunMovement(npc, NPCID.TheDestroyer, NPCID.TheDestroyerBody, NPCID.TheDestroyerTail, false);
                 hullTravel = npc.position - previousPosition;
                 hullTurn = MathHelper.WrapAngle(npc.rotation - previousRotation);
+                if (npc.active && TryGetHead(npc, out NPC staggeredHead))
+                {
+                    TheDestroyer staggeredState = staggeredHead.GetGlobalNPC<TheDestroyer>();
+                    if (staggeredState.IsStaggerSlumping)
+                    {
+                        // The head is down: the hull sags onto the floor behind it.
+                        BossStagger.SlumpSegment(npc, staggeredState.staggerFallTicks + staggeredState.staggerDownTicks);
+                    }
+                }
                 if (npc.active && spawnOrdinal > 0 && TryGetHead(npc, out NPC head))
                 {
                     TheDestroyer headState = head.GetGlobalNPC<TheDestroyer>();
@@ -698,6 +713,14 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 {
                     candidatePlayer.AddBuff(updraftBuff, 60);
                 }
+            }
+
+            // The burrow-and-erupt phase change can't be broken; everything else can. A stagger takes over the head
+            // (the updraft above keeps running so nobody loses flight mid-stun).
+            npc.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = beat == Beat.Burrow || beat == Beat.Erupt;
+            if (TickStagger(npc))
+            {
+                return;
             }
 
             Player player = null;
@@ -3062,6 +3085,198 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
             }
 
             SetBeat(npc, Beat.Prowl, prowl);
+        }
+
+        // ---- Stagger ----
+        // Poise lives on the head (GlobalNPC profile for NPCID.TheDestroyer); hull hits feed it at a reduced share.
+        // A stagger drops the current attack. In the open the head loses drive and falls to the floor, crashes and
+        // lies there with the hull slumping behind it. Staggered while burrowed, it stalls where it is.
+        // Runs on every machine from RunFight; the head ends the stagger itself once it has lain still long enough.
+        internal const float StaggerSegmentPoiseShare = 0.3f;
+        private const int StaggerMaxFallTicks = 120;   // give up falling after 2s (no floor in reach) and lie still in the air
+        private const int StaggerDownTicks = 180;      // 3s down
+        private const int StaggerRiseImmunityTicks = 240;
+        internal const int StaggerUpperBoundTicks = StaggerMaxFallTicks + StaggerDownTicks + 30;
+        private bool staggerActive;
+        private bool staggerLanded;
+        private bool staggerBuried;
+        private int staggerFallTicks;
+        private int staggerDownTicks;
+
+        /// <summary>True while the head is down on the floor in the open: the hull slumps and nothing deals contact damage.</summary>
+        internal bool IsStaggerSlumping => staggerActive && staggerLanded && !staggerBuried;
+
+        public void OnStagger(NPC npc)
+        {
+            if (npc.type != NPCID.TheDestroyer || beat == Beat.Retreat)
+            {
+                return;
+            }
+            // Drop the current attack outright; it picks a fresh one after it gets back up. The head is exposed
+            // (vulnerable: bonus damage) for the whole stagger.
+            if (Main.netMode != NetmodeID.MultiplayerClient && beat != Beat.Burrow && beat != Beat.Erupt)
+            {
+                FinishAttack(npc);
+            }
+            vulnerable = true;
+            npc.netUpdate = true;
+        }
+
+        /// <summary>Head stagger movement. Returns true while the stagger holds (RunFight skips the attack logic).</summary>
+        private bool TickStagger(NPC npc)
+        {
+            tsorcRevampGlobalNPC poise = npc.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            if (poise.StaggerTimer <= 0 || beat == Beat.Retreat)
+            {
+                if (staggerActive)
+                {
+                    staggerActive = false;
+                    vulnerable = false;
+                }
+                return false;
+            }
+
+            if (!staggerActive)
+            {
+                staggerActive = true;
+                staggerFallTicks = 0;
+                staggerDownTicks = 0;
+                // Buried in terrain: it can't drop anywhere, so it stalls in place under the ground.
+                staggerBuried = Collision.SolidCollision(npc.position, npc.width, npc.height, true);
+                staggerLanded = staggerBuried;
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.NPCDeath14 with { Volume = 0.7f, Pitch = -0.4f }, npc.Center);
+                }
+            }
+
+            if (!staggerLanded)
+            {
+                // Falling: the drive cuts out, it keeps a little of its heading and gravity takes it nose-first.
+                staggerFallTicks++;
+                npc.velocity.X *= 0.97f;
+                npc.velocity.Y = Math.Min(npc.velocity.Y + 0.4f, 14f);
+                if (npc.velocity.LengthSquared() > 0.5f)
+                {
+                    npc.rotation = npc.rotation.AngleTowards(npc.velocity.ToRotation() + MathHelper.PiOver2, 0.12f);
+                }
+
+                float probeDepth = Math.Max(6f, npc.velocity.Y + 2f);
+                bool hitFloor = npc.velocity.Y > 0f
+                    && Collision.SolidCollision(new Vector2(npc.position.X, npc.Bottom.Y), npc.width, (int)probeDepth, true);
+                if (!Main.dedServ && Main.rand.NextBool(2))
+                {
+                    Dust smoke = Dust.NewDustPerfect(npc.Center + Main.rand.NextVector2Circular(20f, 20f), DustID.Smoke,
+                        -npc.velocity * 0.1f, 120, Color.DarkGray, Main.rand.NextFloat(1f, 1.5f));
+                    smoke.noGravity = true;
+                }
+                if (hitFloor || staggerFallTicks >= StaggerMaxFallTicks)
+                {
+                    staggerLanded = true;
+                    if (hitFloor)
+                    {
+                        StaggerCrashImpact(npc);
+                    }
+                    if (Main.netMode == NetmodeID.Server)
+                    {
+                        npc.netUpdate = true;
+                    }
+                }
+                return true;
+            }
+
+            // Down: buried, it grinds to a halt where it is; in the open it skids to a stop and rolls flat.
+            staggerDownTicks++;
+            if (staggerBuried)
+            {
+                npc.velocity *= 0.88f;
+                if (!Main.dedServ && staggerDownTicks % 6 == 0)
+                {
+                    // Rumble on the surface above it, so the player can see where it stalled.
+                    Vector2 surface = FindSurface(npc.Center);
+                    Dust.NewDustPerfect(surface + new Vector2(Main.rand.NextFloat(-30f, 30f), 0f), DustID.Dirt,
+                        new Vector2(Main.rand.NextFloat(-1.5f, 1.5f), -Main.rand.NextFloat(1f, 3f)), Scale: 1.4f);
+                }
+            }
+            else
+            {
+                npc.velocity.X *= 0.86f;
+                npc.velocity.Y = 0f;
+                if (Math.Abs(npc.velocity.X) < 0.05f)
+                {
+                    npc.velocity.X = 0f;
+                }
+                int facing = Math.Sin(npc.rotation) >= 0 ? 1 : -1;
+                npc.rotation = npc.rotation.AngleLerp(facing * MathHelper.PiOver2, 0.12f);
+            }
+
+            if (!Main.dedServ)
+            {
+                // Shorting out: sparks off the head and the eye light flickering.
+                if (Main.rand.NextBool(3))
+                {
+                    Dust spark = Dust.NewDustPerfect(npc.Center + Main.rand.NextVector2Circular(18f, 18f), DustID.Electric,
+                        Main.rand.NextVector2Circular(2.5f, 2.5f) - Vector2.UnitY, Scale: Main.rand.NextFloat(0.6f, 1f));
+                    spark.noGravity = true;
+                }
+                if (!staggerBuried)
+                {
+                    BossStagger.DazeDust(npc, DustID.Smoke);
+                }
+                if (staggerDownTicks > StaggerDownTicks - 30 && Main.rand.NextBool(2))
+                {
+                    // Rebooting: the drive whines back up just before it lifts off.
+                    Dust reboot = Dust.NewDustPerfect(npc.Center + Main.rand.NextVector2Circular(14f, 14f), DustID.RedTorch,
+                        Main.rand.NextVector2Circular(1.5f, 1.5f), Scale: 1.4f);
+                    reboot.noGravity = true;
+                }
+            }
+
+            if (staggerDownTicks >= StaggerDownTicks)
+            {
+                // Back up: end the stagger now, with a window before it can be broken again.
+                poise.StaggerTimer = 0;
+                poise.PoiseBreakCooldown = Math.Max(poise.PoiseBreakCooldown, StaggerRiseImmunityTicks);
+                staggerActive = false;
+                vulnerable = false;
+                npc.velocity = staggerBuried ? npc.velocity : new Vector2(0f, -8f);
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Roar with { Volume = 0.6f, Pitch = 0.3f }, npc.Center);
+                }
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    npc.netUpdate = true;
+                }
+                return false;
+            }
+            return true;
+        }
+
+        private static void StaggerCrashImpact(NPC npc)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+            SoundEngine.PlaySound(SoundID.DD2_OgreGroundPound with { Volume = 1f, Pitch = -0.3f }, npc.Center);
+            SoundEngine.PlaySound(SoundID.NPCHit4 with { Volume = 0.9f, Pitch = -0.5f }, npc.Center);
+            UsefulFunctions.ScreenShake(npc.Center, 10f, 22, 1100f);
+            Vector2 ground = npc.Bottom;
+            for (int i = 0; i < 40; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                Vector2 velocity = new Vector2(side * Main.rand.NextFloat(2.5f, 9f), -Main.rand.NextFloat(0.5f, 3.5f));
+                int dustType = i % 3 == 0 ? DustID.Stone : DustID.Dirt;
+                Dust debris = Dust.NewDustPerfect(ground + new Vector2(Main.rand.NextFloat(-20f, 20f), -4f), dustType, velocity, 0, default, Main.rand.NextFloat(1.1f, 1.6f));
+                debris.noGravity = false;
+            }
+            for (int i = 0; i < 24; i++)
+            {
+                Dust spark = Dust.NewDustPerfect(npc.Center, DustID.Electric, Main.rand.NextVector2Circular(7f, 7f) - Vector2.UnitY * 2f,
+                    Scale: Main.rand.NextFloat(0.8f, 1.3f));
+                spark.noGravity = true;
+            }
         }
 
         private static void SteerHead(NPC npc, Vector2 desiredVelocity, float maxTurnRadians, float acceleration)

@@ -64,6 +64,10 @@ namespace tsorcRevamp.NPCs.Invaders
 
         internal bool ShouldAnnounceInvaderDefeat => AnnounceInvaderDefeat && !MirrorShell;
 
+        /// <summary>An invader for stagger tuning (3s stun, slow boss poise drain; GlobalNPC.SetDefaults): any puppet in the
+        /// Invaders folder, or any puppet elsewhere that shows the invasion banner. Puppet-converted regular enemies are not.</summary>
+        internal bool IsInvader => AnnounceInvasion || GetType().Namespace == typeof(PuppetNPC).Namespace;
+
         /// <summary>
         /// Per-instance: this puppet is a mirror invader's summoned add (NPCs/FriendlyPuppets/MirrorInvader.cs), not the
         /// real encounter. It draws in the Soul Mimic's reflective-obsidian shell (FriendlyPuppetNPC.ApplyObsidianShell),
@@ -890,6 +894,12 @@ namespace tsorcRevamp.NPCs.Invaders
         /// <summary>Ticks over which the dash speed ramps 0 -> full (squared), so a close target gets a readable launch
         /// instead of a 16 px/tick start. 0 = full speed from the first tick (legacy).</summary>
         protected virtual int   PierceDashAccelTicks       => 0;
+        /// <summary>Ticks at the END of the dash over which speed eases (smoothstep) from full down to
+        /// <see cref="PierceDashBrakeEndFraction"/>, so the wielder plants and skids to a stop instead of gliding at full
+        /// speed into the end and drifting through recovery. Its lost distance is added back to the overshoot solve.
+        /// 0 = no brake (legacy).</summary>
+        protected virtual int   PierceDashBrakeTicks       => 0;
+        protected virtual float PierceDashBrakeEndFraction => 0.12f;
         /// <summary>When true (and <see cref="CanFlipSlash"/>) the Piercing Dash is preceded by a Forward Flip Slash: the
         /// intercept starts the flip, and its landing hands off to the pierce telegraph (stab variant).</summary>
         protected virtual bool  PierceOpensWithFlipSlash   => false;
@@ -6018,7 +6028,9 @@ namespace tsorcRevamp.NPCs.Invaders
                             float distanceAlongDash = Math.Max(0f, (target.Center.X - NPC.Center.X) * _pierceDir);
                             float dashDistance = distanceAlongDash + PierceOvershootPastTarget;
                             float rampLossTicks = PierceDashAccelTicks * 2f / 3f;
-                            dashTicks = (int)Math.Ceiling(dashDistance / PierceDashSpeed + rampLossTicks);
+                            // Smoothstep is symmetric, so the brake averages halfway between full and its end fraction.
+                            float brakeLossTicks = PierceDashBrakeTicks * (1f - PierceDashBrakeEndFraction) * 0.5f;
+                            dashTicks = (int)Math.Ceiling(dashDistance / PierceDashSpeed + rampLossTicks + brakeLossTicks);
                             dashTicks = Math.Clamp(dashTicks, 1, PierceDashMaxTicks);
                         }
 
@@ -6045,6 +6057,15 @@ namespace tsorcRevamp.NPCs.Invaders
                         int dashElapsedTicks = _pierceDashLengthTicks - PhaseTimer;
                         float rampProgress = MathHelper.Clamp(dashElapsedTicks / (float)PierceDashAccelTicks, 0f, 1f);
                         dashSpeedFraction = rampProgress * rampProgress;
+                    }
+
+                    if (PierceDashBrakeTicks > 0 && PhaseTimer <= PierceDashBrakeTicks)
+                    {
+                        // PhaseTimer counts down: 1 at the brake's start, 0 on the last tick (and while a client holds).
+                        float brakeRemaining = MathHelper.Clamp(PhaseTimer / (float)PierceDashBrakeTicks, 0f, 1f);
+                        float brakeFraction = MathHelper.Lerp(PierceDashBrakeEndFraction, 1f,
+                            MathHelper.SmoothStep(0f, 1f, brakeRemaining));
+                        dashSpeedFraction *= brakeFraction;
                     }
 
                     NPC.velocity.X = _pierceDir * PierceDashSpeed * dashSpeedFraction;

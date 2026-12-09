@@ -66,3 +66,27 @@ technique ArtoriasBoomerangRibbonSolid
 {
     pass RibbonSolidPass { PixelShader = compile ps_2_0 BoomerangRibbonSolidPixel(); }
 }
+
+// Spiral Fan's crisp additive ribbon on the solid underlay's PixelGrid, so every layer of the fan
+// projectile shares one pixel filter. Boomerang Crescent keeps the unpixelated original above.
+float4 BoomerangRibbonPixelatedPixel(float4 vertexColor : COLOR0, float2 coords : TEXCOORD0) : COLOR0
+{
+    float2 uv = PixelateShaderUV(coords, PixelGrid);
+    float streak = tex2D(PrimarySampler, uv).r;
+    float noise = tex2D(DetailSampler,
+        uv * float2(3.4, 2.1) + float2(Time * 0.15 * Direction, -Time * 0.31)).r;
+    float center = saturate(1.0 - abs(uv.x - 0.5) * 2.25);
+    float tailFade = saturate(uv.y * 2.8) * saturate((1.0 - uv.y) * 1.25);
+    float body = saturate(streak * (0.60 + noise * 0.62) - 0.16) * center * tailFade;
+    float thread = saturate((body - 0.52) * 2.1);
+
+    float3 returnColor = lerp(MidColor, float3(0.86, 0.14, 0.72), Active * 0.70);
+    float3 color = lerp(DarkColor, returnColor, body);
+    color = lerp(color, CoreColor, thread * 0.45);
+    return float4(vertexColor.rgb * color * (body * 0.78 + thread * 0.64), vertexColor.a * body * Opacity);
+}
+
+technique ArtoriasBoomerangRibbonPixelated
+{
+    pass RibbonPixelatedPass { PixelShader = compile ps_2_0 BoomerangRibbonPixelatedPixel(); }
+}

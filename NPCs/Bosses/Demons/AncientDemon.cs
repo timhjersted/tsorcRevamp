@@ -54,7 +54,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             NPC.npcSlots = 7;
             NPC.width = 50;
             NPC.height = 120;
-            NPC.damage = 110;
+            EnemyDamage.SetContact(NPC, 220); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 70;
             NPC.lifeMax = 300000; // the Expert total
             NPC.HitSound = SoundID.NPCHit1;
@@ -108,10 +108,10 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         protected override void InitializeStats()
         {
-            breathDamage = 70;
-            lobDamage = 72;
-            punisherDamage = 85;
-            orbBoltDamage = 75;
+            breathDamage = 220;
+            lobDamage = 288;
+            punisherDamage = 280;
+            orbBoltDamage = 200;
         }
 
         protected override void AddSignatureCards(List<DemonAttack> cards, bool isPhaseTwo)
@@ -217,7 +217,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), orbSpot, Vector2.Zero, ModContent.ProjectileType<DemonDoomOrb>(), orbBoltDamage, 0f, Main.myPlayer, NPC.target, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), orbSpot, Vector2.Zero, ModContent.ProjectileType<DemonDoomOrb>(), EnemyDamage.Projectile(orbBoltDamage), 0f, Main.myPlayer, NPC.target, NPC.whoAmI);
                     }
                 }
 

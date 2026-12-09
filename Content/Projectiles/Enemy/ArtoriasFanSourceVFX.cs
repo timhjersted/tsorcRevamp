@@ -68,11 +68,13 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             ArtoriasVFX.DrawBoomerangOrbit(Projectile.Center,
                 Vector2.One * MathHelper.Lerp(54f, 86f, progress),
                 ShotAngle + progress * SpiralDirection * 1.4f,
-                returning: true, curveDirection: SpiralDirection, opacity: 0.92f * fade);
+                returning: true, curveDirection: SpiralDirection, opacity: 0.92f * fade,
+                pixelBlockSize: AbyssSlash.FanPixelBlockSize);
             ArtoriasVFX.DrawBoomerangRibbon(
                 Projectile.Center + direction * MathHelper.Lerp(14f, 30f, progress),
                 ShotAngle + MathHelper.PiOver2, new Vector2(42f, 92f),
-                returning: true, curveDirection: SpiralDirection, opacity: 0.96f * fade);
+                returning: true, curveDirection: SpiralDirection, opacity: 0.96f * fade,
+                pixelBlockSize: AbyssSlash.FanPixelBlockSize);
             return false;
         }
     }

@@ -21,10 +21,11 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear
         }
 
         private const int FullChargeTicks = 36;
-        private const int LungeTicks = 10;
+        private const int TapLungeTicks = 10;
+        private const int ChargedLungeTicks = 22;
         private const int RecoveryTicks = 16;
         private const float TapLungeDistance = 64f;
-        private const float ChargedLungeDistance = 144f;
+        private const float ChargedLungeDistance = 720f;
         private const float BoltRange = 224f;
         private const int BoltDelay = 2;
         private const int BoltTravelTicks = 10;
@@ -40,6 +41,7 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear
             && Age >= BoltDelay && Age < BoltDelay + BoltTravelTicks;
 
         private float lungeDistance;
+        private int lungeTicks = TapLungeTicks;
         private bool travelStopped;
         private Vector2 boltStart;
         private float boltLength;
@@ -109,6 +111,9 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear
                     float charge = MathHelper.Clamp(Age / (float)FullChargeTicks, 0f, 1f);
                     float maxDistance = MathHelper.Lerp(TapLungeDistance, ChargedLungeDistance, charge);
                     lungeDistance = Math.Min(towardCursor.Length(), maxDistance);
+                    // Longer lunges take longer so the dash stays readable and the per-tick sweep stays short.
+                    lungeTicks = (int)MathF.Round(MathHelper.Lerp(TapLungeTicks, ChargedLungeTicks, (lungeDistance - TapLungeDistance) / (ChargedLungeDistance - TapLungeDistance)));
+                    lungeTicks = Math.Max(TapLungeTicks, lungeTicks);
                     Projectile.ai[2] = charge >= 1f ? 1f : 0f;
                     player.RemoveAllGrapplingHooks();
                     ChangePhase(Phase.Lunge);
@@ -118,15 +123,15 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.OrnsteinSpear
             Vector2 aim = Projectile.velocity.SafeNormalize(fallback);
             if (IsOwner && CurrentPhase == Phase.Lunge)
             {
-                if (Age >= LungeTicks)
+                if (Age >= lungeTicks)
                 {
                     ChangePhase(Phase.Recovery);
                 }
                 else if (!travelStopped)
                 {
-                    // Ease out over ten ticks. TileCollision only checks tiles near the starting position, so check the body in 8px steps.
-                    float remaining = 1f - Age / (float)LungeTicks;
-                    float nextRemaining = 1f - (Age + 1) / (float)LungeTicks;
+                    // Ease out over the lunge. TileCollision only checks tiles near the starting position, so check the body in 8px steps.
+                    float remaining = 1f - Age / (float)lungeTicks;
+                    float nextRemaining = 1f - (Age + 1) / (float)lungeTicks;
                     Vector2 wanted = aim * lungeDistance * (remaining * remaining - nextRemaining * nextRemaining);
                     int steps = Math.Max(1, (int)MathF.Ceiling(wanted.Length() / 8f));
                     Vector2 step = wanted / steps;

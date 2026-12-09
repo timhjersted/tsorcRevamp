@@ -24,16 +24,44 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Birds
 {
     [AutoloadBossHead]
-    class TheSorrow : ModNPC
+    class TheSorrow : ModNPC, IStaggerable
     {
         // Frost meter gain (FrostBuildup, meter caps at 100): per projectile hit, and per tick spent inside the Frozen Breath beam.
         public const int FrostBuildupPerHit = 40;
         public const int BreathFrostBuildupPerTick = 1;
 
-        int waterTrailsDamage = 36;
-        int sorrowFrozenBreathDamage = 39;
-        int iceSpiritDamage = 42;
-        int iceShardDamage = 45;
+        // Real Expert damage per hit, before defense.
+        const int DamageContact = 110;
+        const int DamageContactEnraged = 150;
+        const int waterTrailsDamage = 144;
+        const int sorrowFrozenBreathDamage = 156;
+        const int iceSpiritDamage = 168;
+        const int iceShardDamage = 44;
+
+        public void OnStagger(NPC npc)
+        {
+            // A stagger smothers a breath that's still gathering frost; the next one has to charge again.
+            if (breathTimer > 0)
+            {
+                breathTimer = 0;
+            }
+            NPC.ai[1] = Math.Min(NPC.ai[1], -60);
+            NPC.netUpdate = true;
+        }
+
+        public override bool PreAI()
+        {
+            // The enrage is a punish window: it shrugs off poise while it lasts.
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().AttackCommitted = NPC.ai[3] != 0;
+            if (!BossStagger.IsStaggered(NPC))
+            {
+                return true;
+            }
+            // Staggered: the wings falter and it sags, reeling. Damage dealt during the stun doesn't feed the enrage.
+            LifeLastFrame = NPC.life;
+            BossStagger.FlyerReel(NPC, DustID.IceTorch, 3f, 70f);
+            return false;
+        }
         
         public override void SetStaticDefaults()
         {
@@ -47,7 +75,8 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
         {
             NPC.aiStyle = -1;
             NPC.lifeMax = BaseHP;
-            NPC.damage = 110;
+            EnemyDamage.SetContact(NPC, DamageContact);
+            NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 34;
             NPC.knockBackResist = 0f;
             NPC.scale = 1.4f;
@@ -264,7 +293,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Vector2 breathVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 12);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, breathVel, ModContent.ProjectileType<SorrowFrozenBreath>(), sorrowFrozenBreathDamage, 0f, Main.myPlayer, -breathTimer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, breathVel, ModContent.ProjectileType<SorrowFrozenBreath>(), EnemyDamage.Projectile(sorrowFrozenBreathDamage), 0f, Main.myPlayer, -breathTimer);
                 }
             }
 
@@ -299,8 +328,8 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                     velocity += Target.velocity / 1.5f;
                     if (velocity != Vector2.Zero && Math.Abs(velocity.X) < -velocity.Y) //No throwing if it failed to find a valid trajectory, or if it'd throw at too shallow of an angle for players to dodge
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<EnemySpellIce3Ball>(), iceShardDamage / 4, 0.5f, Main.myPlayer); //EnemySpellIcestormBall
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<EnemySpellIce3Ball>(), iceShardDamage / 4, 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<EnemySpellIce3Ball>(), EnemyDamage.Projectile(iceShardDamage), 0.5f, Main.myPlayer); //EnemySpellIcestormBall
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<EnemySpellIce3Ball>(), EnemyDamage.Projectile(iceShardDamage), 0.5f, Main.myPlayer);
                     }
                 }
 
@@ -333,7 +362,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
             {
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (float)Target.Center.X - 800 + Main.rand.Next(1600), (float)Target.Center.Y - 500f, (float)(-40 + Main.rand.Next(80)) / 10, 2.5f, ModContent.ProjectileType<IceSpirit>(), iceSpiritDamage, 2f, Main.myPlayer); //ProjectileID.CultistBossFireBallClone
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), (float)Target.Center.X - 800 + Main.rand.Next(1600), (float)Target.Center.Y - 500f, (float)(-40 + Main.rand.Next(80)) / 10, 2.5f, ModContent.ProjectileType<IceSpirit>(), EnemyDamage.Projectile(iceSpiritDamage), 2f, Main.myPlayer); //ProjectileID.CultistBossFireBallClone
                 }
 
                 Terraria.Audio.SoundEngine.PlaySound(SoundID.NPCHit5 with { Volume = 0.3f, PitchVariance = 2f }, NPC.Center);
@@ -367,7 +396,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 // Normal Phase
                 NPC.alpha = 0;
                 NPC.defense = 34;
-                NPC.damage = 110;
+                EnemyDamage.SetContact(NPC, DamageContact);
                 NPC.netUpdate = true;
 
                 if (NPC.ai[2] < 600)
@@ -419,25 +448,25 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
                             // Fire a projectile right at the player
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, velocity.X, velocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, velocity.X, velocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
 
                             // Rotate it further to fire the shots angled away from the player
                             Vector2 angledVelocity = velocity.RotatedBy(Math.PI / 6);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
                             angledVelocity = velocity.RotatedBy(-Math.PI / 6);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
 
                             // And again the more offset shots
                             angledVelocity = velocity.RotatedBy(Math.PI / 3);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
                             angledVelocity = velocity.RotatedBy(-Math.PI / 3);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
 
                             // And once mroe for the most offset shots
                             angledVelocity = velocity.RotatedBy(Math.PI / 1.8);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
                             angledVelocity = velocity.RotatedBy(-Math.PI / 1.8);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, waterTrailsDamage, 0f, Main.myPlayer, phasedBullets);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, angledVelocity.X, angledVelocity.Y, type, EnemyDamage.Projectile(waterTrailsDamage), 0f, Main.myPlayer, phasedBullets);
                             // Could this all have been a for loop? Yeah. Easier to read like this though, imo.
                         }
                         NPC.ai[1] = -180;
@@ -471,7 +500,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 NPC.ai[3]++;
                 //NPC.alpha = 220; // No longer goes invisible, that is now just a Hunter mechanic
                 NPC.defense = 97; // Was 57, increased greatly just for The Sorrow to fit with frozen ice theme
-                NPC.damage = 150;
+                EnemyDamage.SetContact(NPC, DamageContactEnraged);
                 NPC.netUpdate = true;
 
                 if (Main.player[NPC.target].Center.X < NPC.Center.X)
@@ -502,15 +531,15 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                     // Yes do it manually. im not using a loop. i don't care //Understandable, have a nice day.
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation) * speed) * -1), (float)((Math.Sin(rotation) * speed) * -1), type, (int)(waterTrailsDamage * invulnDamageMult), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation) * speed) * -1), (float)((Math.Sin(rotation) * speed) * -1), type, EnemyDamage.Projectile((int)(waterTrailsDamage * invulnDamageMult)), 0f, Main.myPlayer);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation + 0.4) * speed) * -1), (float)((Math.Sin(rotation + 0.4) * speed) * -1), type, (int)(waterTrailsDamage * invulnDamageMult), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation + 0.4) * speed) * -1), (float)((Math.Sin(rotation + 0.4) * speed) * -1), type, EnemyDamage.Projectile((int)(waterTrailsDamage * invulnDamageMult)), 0f, Main.myPlayer);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation - 0.4) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, (int)(waterTrailsDamage * invulnDamageMult), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation - 0.4) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, EnemyDamage.Projectile((int)(waterTrailsDamage * invulnDamageMult)), 0f, Main.myPlayer);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation + 0.8) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, (int)(waterTrailsDamage * invulnDamageMult), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation + 0.8) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, EnemyDamage.Projectile((int)(waterTrailsDamage * invulnDamageMult)), 0f, Main.myPlayer);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation - 0.8) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, (int)(waterTrailsDamage * invulnDamageMult), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 80, (float)((Math.Cos(rotation - 0.8) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -1), type, EnemyDamage.Projectile((int)(waterTrailsDamage * invulnDamageMult)), 0f, Main.myPlayer);
                     }
                     NPC.ai[1] = -180;
                 }

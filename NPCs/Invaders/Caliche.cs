@@ -52,12 +52,18 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int QuakeSlamIndex = 2;
         private const int LeapSmashIndex = 3;
 
-        // Raw hostile-hitbox damage (the engine doubles hostile hits). Blade hits multiply this by the step's DamageMult.
-        private const int BaseMeleeDamage = 40;
-        // Kept from the legacy kit.
-        private const int TridentDamage = 25;
-        private const int BreathDamage = 20;
-        private const int BrimstoneDamage = 50;
+        // Real Expert damage per hit, before defense (converted through EnemyDamage; same hits as the old raw values).
+        // Blade hits multiply the melee hit by the step's DamageMult.
+        private const int MeleeExpertHit = 160;
+        private const int TridentExpertHit = 100;
+        private const int BreathExpertHit = 80;
+        private const int BrimstoneExpertHit = 200;
+        // Bull Rush contact (set during AI, so unscaled by vanilla): what the old (int)(40 * 1.3 * 2) actually hit for.
+        private const int RushContactExpertHit = 104;
+        private static int BaseMeleeDamage => EnemyDamage.Projectile(MeleeExpertHit);
+        private static int TridentDamage => EnemyDamage.Projectile(TridentExpertHit);
+        private static int BreathDamage => EnemyDamage.Projectile(BreathExpertHit);
+        private static int BrimstoneDamage => EnemyDamage.Projectile(BrimstoneExpertHit);
         // Quake Slam's shockwave fronts deal 0.7x melee.
         private const float QuakeWaveDamageMult = 0.7f;
 
@@ -83,6 +89,10 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float ClosingSpeedMult = 1.8f;
         private const float TelegraphAdvanceSpeedMult = 1.0f;
         private const float QuakeStartRange = 150f;
+        // Owl Father's swing-polish lever: every overhead (Hammer Fall, Temper's opener/finisher) and Quake Slam is cocked
+        // this much farther behind the head before it commits, so the chop has runway. 20° (Owl's axe uses 35°; the
+        // hammer's hand-tuned -1.62 start was already near-vertical). Leap Smash keeps its own LeapSlamCarryRotation.
+        private const float OverheadWindupOvershootRadians = 0.349f;
 
         // Hammer Fall's head reaches the floor 4 ticks after the strike's peak (tick EaseInTicks).
         private const int HammerFloorContactDelay = 4;
@@ -255,7 +265,8 @@ namespace tsorcRevamp.NPCs.Invaders
         #region Loadout, stats and engine levers
 
         protected override string InvaderTitle => DisplayName.Value;
-        protected override bool AnnounceInvasion => false;
+        // Run away and stay away (as Owl Father): after 10 s on the give-up state, fade out and reset the event ring.
+        protected override int AbandonedDespawnTicks => 600;
         protected override int EstusChargesMax => 2;
         protected override float EstusHealFraction => 0.40f;
         protected override int HealAnimationTicks => 4 * 60;
@@ -299,14 +310,16 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             get
             {
-                if (QuakeSlamActive)
-                {
-                    return 0f;
-                }
-
+                // A held tell (target out of reach at the commit check) chases first, Quake Slam included, so the hammer
+                // never drops on empty floor.
                 if (_telegraphHoldTicks > 0)
                 {
                     return ClosingSpeedMult;
+                }
+
+                if (QuakeSlamActive)
+                {
+                    return 0f;
                 }
 
                 return TelegraphAdvanceSpeedMult;
@@ -327,13 +340,20 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override bool UseTwoHandedCompositeSwing => !JavelinStageActive;
         protected override bool MirrorMeleeSwingRotationByFacing => true;
         protected override bool UseLandingTimedLeapSlam => true;
+        // Owl Father parity: bias each arc toward a target above/below (±0.35 rad), plus the overhead overshoot above.
+        protected override bool UseAimAdaptiveArc => true;
+        protected override float OverheadWindupOvershoot => OverheadWindupOvershootRadians;
+        // Owl Father parity: a bounded horizontal correction while Leap Smash is still rising; the descent stays locked,
+        // so the landing line is still readable and dodgeable.
+        protected override float LeapAttackAscentTrackingStrength => 0.10f;
         protected override int MeleeComboInterStepLingerTicks => 6;
         // Normal-enemy tails (shorter than a greatsword boss's 30). Quake Slam's whole recovery is the planted hammer.
         protected override int MeleeRecoveryLingerTicks => QuakeSlamActive ? QuakeRecoveryTicks : 18;
         protected override float ComboTelegraphMultiplier => 1f;
         protected override int MinComboTelegraphTicks => 20;
-        // Quake Slam is hyper-armored from the first tell tick (§4.3); every other tell stays staggerable.
-        protected override bool HyperArmorDuringTelegraph => QuakeSlamActive && Phase == AttackPhase.MeleeComboTelegraph;
+        // Every tell, Quake Slam's included, builds full poise with no knockback (NoFlinchDuringAttacks); the slam itself
+        // keeps its combo hyper-armor, which now builds a quarter (CommittedPoiseFactor).
+        protected override bool HyperArmorDuringTelegraph => false;
 
         // Doomhammer art: the haft runs from the butt (1,42) to the head (32,14) along the sword-convention 45° diagonal, so
         // no rotation offset. Two-handed grip near the butt at texel (6,40).
@@ -350,9 +370,10 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             // Every overhead is a Hammer Fall and the only underhand is Temper's uppercut, so the arcs key on the motion.
             // -1.62 = cocked behind the head; 2.05 = the hammer head on the floor in front.
+            // These absolute endpoints replace the archetype table's, so the overshoot is re-applied here by hand.
             if (motion == ComboMotion.OverheadArc)
             {
-                startRotation = -1.62f;
+                startRotation = -1.62f - OverheadWindupOvershoot;
                 endRotation = 2.05f;
             }
             else if (motion == ComboMotion.UnderhandArc)
@@ -362,7 +383,7 @@ namespace tsorcRevamp.NPCs.Invaders
             }
             else if (motion == ComboMotion.GroundSlam)
             {
-                startRotation = -1.75f;
+                startRotation = -1.75f - OverheadWindupOvershoot;
                 endRotation = 2.20f;
             }
         }
@@ -387,7 +408,7 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.npcSlots = 5;
             NPC.width = 20;
             NPC.height = 42;
-            NPC.damage = 0; // Contact damage is only ever live during Bull Rush (see UpdateBullRushContactDamage).
+            EnemyDamage.SetContact(NPC, 0); // Contact damage is only ever live during Bull Rush (see UpdateBullRushContactDamage).
             NPC.defense = 50;
             NPC.lifeMax = 200_000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -405,6 +426,10 @@ namespace tsorcRevamp.NPCs.Invaders
             globalNPC.CanUseRopes = true;
             globalNPC.RemembersLastKnownPos = true;
             globalNPC.PoiseStaggerResetsAI = true;
+            // Stagger split (Artorias model): no flinch through any attack state (tells included), full poise on tells,
+            // a quarter on committed swings and set-pieces. Flinch weight and drain are his PoiseProfiles entry (GlobalNPC).
+            globalNPC.NoFlinchDuringAttacks = true;
+            globalNPC.CommittedPoiseFactor = 0.25f;
         }
 
         protected override void OnPartyWipeDespawnStarted()
@@ -827,14 +852,30 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override bool ShouldContinueMeleeCombo(string comboName, int nextStepIndex, Player target, bool previousStepHit)
         {
-            if (comboName == BullsTemperName && nextStepIndex == 2)
+            if (comboName == BullsTemperName && nextStepIndex > 0)
             {
-                // The finisher only follows a connected uppercut or a target still close in front (checked before the
-                // pause re-faces): backing off more than 140px cancels it.
-                float horizontalGap = target.Center.X - NPC.Center.X;
-                bool inFront = Math.Sign(horizontalGap) == NPC.direction;
-                bool close = NPC.Distance(target.Center) <= 140f;
-                return previousStepHit || (inFront && close);
+                // §4 anti-whiff: a follow-up only plays if the previous step hit, or if the next step's reach + live-window
+                // push still connects both now and with where the target will be when it goes live (pause + ease-in).
+                if (previousStepHit)
+                {
+                    return true;
+                }
+
+                MeleeComboStep[] steps = TaurusCombos[BullsTemperIndex].Steps;
+                MeleeComboStep next = steps[nextStepIndex];
+                int ticksUntilLive = steps[nextStepIndex - 1].PostStepPause + next.EaseInTicks;
+                Vector2 predicted = target.Center + target.velocity * ticksUntilLive;
+                bool connects = WouldStepConnect(next, NPC.Distance(target.Center))
+                    && WouldStepConnect(next, Vector2.Distance(NPC.Center, predicted));
+                if (nextStepIndex == 1)
+                {
+                    // The uppercut may punish a roll through: the pause re-faces him first.
+                    return connects;
+                }
+
+                // The finisher also needs the target still in front (checked before the pause re-faces).
+                bool inFront = Math.Sign(target.Center.X - NPC.Center.X) == NPC.direction;
+                return inFront && connects;
             }
 
             return base.ShouldContinueMeleeCombo(comboName, nextStepIndex, target, previousStepHit);
@@ -844,8 +885,14 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             if (combo.Name == QuakeSlamName)
             {
-                // The only planted tell (ComboTelegraphAdvanceSpeedMult is 0 for it).
-                NPC.velocity.X *= 0.7f;
+                // The only planted tell (ComboTelegraphAdvanceSpeedMult is 0 for it), unless the commit check finds the
+                // target out of the hammer's reach: then it holds raised and chases like the other tells, or gives up.
+                HoldTellUntilInReach(step, elapsed, total);
+                if (_telegraphHoldTicks == 0)
+                {
+                    NPC.velocity.X *= 0.7f;
+                }
+
                 EmitQuakeTell(step, elapsed, total);
                 return;
             }
@@ -1354,7 +1401,6 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int RushMaxChargeTicks = 70;
         private const float RushContactSpeedFraction = 0.5f;
         private const float RushKnockback = 9f;
-        private const float RushDamageMult = 1.3f;
         private const int RushHitSkidTicks = 16;
         private const int RushWhiffSkidTicks = 24;
         private const int RushTurnaroundTicks = 40;
@@ -1404,13 +1450,14 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float BreathMaxAngleFromFacing = 80f * MathHelper.Pi / 180f;
         private const float BreathMouthForward = 10f;
 
-        // Brimstone Rain — phase 2, 300-900px, Destined Death colours and debuff.
-        // Tell:    40t: hammer raised skyward with crimson and soot spiralling up off the head (30t, Item170), then struck
+        // Brimstone Rain — phase 2, 300-900px, ordinary orange fire.
+        // Tell:    40t: hammer raised skyward with fire and soot spiralling up off the head (30t, Item170), then struck
         //          down onto the floor (10t). The strike spawns the volley.
         // Birth:   10 drop points 450px above the player across 500px (lowered under a ceiling), swept from one side at 6t
-        //          intervals; each shows 30t of converging crimson dust before its flame appears (TaurusBrimstoneFlame).
-        // Life:    5 px/t falls (~90t), sparse crimson/soot trail; tile or player -> small Destined Death burst.
-        // Debuff:  DestinedDeath 600t per hit; 40t post-hit immunity caps one rain at ~2 stacks on a player standing in it.
+        //          intervals; each shows 30t of converging fire dust before its flame appears (TaurusBrimstoneFlame).
+        // Life:    5 px/t falls (~90t) as a spinning cluster of flame tongues (EnemySpellBlaze sheet) that ignite, grow,
+        //          spin, drift up and burn out continuously; fire/soot trail; tile or player -> small fire burst.
+        // Debuff:  On Fire! (Hellfire, BuffID.OnFire3) for 4s per hit.
         // Recovery 24t (20 in phase 2).
         private const int RainTellTicks = 40;
         private const int RainRaiseTicks = 30;
@@ -1891,12 +1938,11 @@ namespace tsorcRevamp.NPCs.Invaders
             bool fastEnough = Math.Abs(NPC.velocity.X) >= RushTopSpeed * RushContactSpeedFraction;
             if (rushStage && fastEnough)
             {
-                // Matches a 1.3x blade hit: hostile hitboxes are doubled by the engine, NPC contact is not.
-                NPC.damage = (int)(MeleeDamage * RushDamageMult * 2f);
+                EnemyDamage.SetContact(NPC, RushContactExpertHit);
                 return;
             }
 
-            NPC.damage = 0;
+            EnemyDamage.SetContact(NPC, 0);
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)
@@ -2178,16 +2224,16 @@ namespace tsorcRevamp.NPCs.Invaders
             Vector2 hammerHead = PuppetWeaponTipPosition(headReach);
             for (int i = 0; i < 2; i++)
             {
-                // Crimson and soot spiralling up off the head (Red Knight Destined Death palette).
+                // Fire and soot spiralling up off the head (the Brimstone flame palette).
                 float angle = elapsed * 0.4f + i * MathHelper.Pi;
                 Vector2 offset = new Vector2((float)Math.Cos(angle) * 10f, 0f);
                 bool soot = (elapsed + i) % 4 == 0;
-                int dustType = DustID.RedTorch;
-                Color tint = TaurusBrimstoneFlame.CrimsonBody;
+                int dustType = DustID.Torch;
+                Color tint = TaurusBrimstoneFlame.FireBody;
                 if (soot)
                 {
-                    dustType = DustID.Shadowflame;
-                    tint = TaurusBrimstoneFlame.BlackSoot;
+                    dustType = DustID.Smoke;
+                    tint = TaurusBrimstoneFlame.Soot;
                 }
 
                 Dust mote = Dust.NewDustPerfect(hammerHead + offset, dustType, new Vector2(-offset.X * 0.05f, -2.5f), 50,

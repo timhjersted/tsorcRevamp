@@ -12,7 +12,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
     /// <summary>Ground fracture + abyss eruption for Artorias's physical landings. ai[0] = footprint width, ai[1] = eruption
     /// height (px), ai[2] = 1 for the persistent column, 0 for the quick 18t fracture.
     /// Quick (Flip Slash, Cursebreaker): flashes up and fades in 18t.
-    /// Column (Jump Slash, Ground Pound / Hollow Pounce, Skyward Lunge): rises over 10t, holds for 90t total with dark-blue
+    /// Column (Skyward Lunge only): rises over 10t, holds for 90t total with dark-blue
     /// smoke rolling up through it, and gives Weight of Shadow to any player standing in it.
     /// Damage 0 = no hit; damage > 0 = the quick fracture hits through its first 58%, while the persistent column
     /// hits throughout its rise and hold. Both stop dealing damage when their final fade begins.</summary>

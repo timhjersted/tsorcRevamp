@@ -5065,7 +5065,7 @@ Mods: {
 				Tooltip: ""
 				PageHeader: — Page {0} of {1}: {2} —
 				Turn: Right-click to turn the page
-				TurnAndToggle: Right-click to turn the page · Left-click to toggle Recommended Controls
+				TurnAndToggle: Right-click to turn the page · [c/78DC78:Left-click to toggle Recommended Controls]
 				TurnAndToggleDamageNumbers: Right-click to turn the page · Left-click to toggle enemy damage numbers
 				TurnAndToggleMinimalMinimap: Right-click to turn the page · Left-click to toggle the Minimal Mini-Map
 				StateOn: On
@@ -5092,9 +5092,15 @@ Mods: {
 				Heading3: Controls
 				Page3:
 					'''
-					Recommended Controls rebinds several keys at once to a layout built for this mod.
+					Recommended Controls rebinds several keys at once to a layout built for this mod:
+					Quick Heal / Estus Flask: R
+					Quick Mana / Cerulean Tear: F
+					Inventory: Q
+					Dodge Roll: Left Shift
+					Auto Select: Left Alt
+					Quick Mount: G
+					2nd Slot: Right Click
 					The dodge roll and other mod-specific actions can be rebound via Settings: Controls.
-					Your Estus Flask is bound to Quick Heal, and the Cerulean Tear to Quick Mana.
 					'''
 				Heading4: The 2nd Slot
 				Page4:
@@ -7189,7 +7195,7 @@ Mods: {
 					'''
 					An earthbound blade, breaking the earth and capable of breaking some magical protections
 					Deals 25% more damage and reduces the enemy's defense while on the ground, 50% more damage against Witchking
-					[c/ffbf00:Dispels the defensive shield of the Witchking and Artorias]
+					[c/ffbf00:Dispels the defensive shield of the Witchking]
 					'''
 			}
 
@@ -7474,7 +7480,7 @@ Mods: {
 				Tooltip:
 					'''
 					An invisible blade wrought with spells of a fierce power.
-					[c/ffbf00:Dispels the defensive shields of Artorias and the Witchking]
+					[c/ffbf00:Dispels the defensive shield of the Witchking]
 					The night reveals its connection to the Abyss...
 					Has a chance to spread Ichor to those it pierces
 					'''
@@ -10308,7 +10314,7 @@ Mods: {
 
 			SmoughGreatHammer: {
 				DisplayName: Smough's Great Hammer
-				Tooltip: Right-click for Executioner's Quake. Hop into a slam from the ground or plunge from midair, sending shockwaves along the floor.
+				Tooltip: Hold right-click to raise the hammer for Executioner's Quake and release to hop into a slam, or plunge from midair. Hold for 2 seconds to arm it: the slam hits far harder and sends shockwaves along the floor.
 			}
 
 			EnemyBeastClaw: {
@@ -13411,9 +13417,7 @@ Mods: {
 			Artorias: {
 				DisplayName: Artorias
 				DespawnHandler: Artorias, the Abysswalker stands victorious...
-				Protection: Artorias is protected by a magical barrier. Only the Shaman Elder knows how to break it!
 				Open: Artorias opens the abyss!
-				BarrowBladeHint: Only a fabled blade can break this shield!
 				Immune: Immune!
 			}
 
@@ -14585,11 +14589,11 @@ Mods: {
 					'''
 				AdvModeSHMQuote4:
 					'''
-					There is one thing you should know about [c/ffbf00:Artorias], and another dark being that now stalks these lands,
+					There is one thing you should know about a dark being that now stalks these lands,
 					known as the [c/383838:Witchking].
-					Both The Witchking and Artorias are protected by dark spells, making them practically invincible, but I have heard that
+					The Witchking is protected by dark spells, making him practically invincible, but I have heard that
 					[c/f53d0a:Fire Fiend Marilith] and certain [c/cffffa:Phantoms] that roam the skies are rumored to carry blades of fierce magic.
-					[c/fcff00:The Barrow Blade] may just be strong enough to shatter their protection...
+					[c/fcff00:The Barrow Blade] may just be strong enough to shatter his protection...
 					'''
 				RemixAdvModeSHMQuoteCHAOS:
 					'''
@@ -14626,9 +14630,9 @@ Mods: {
 					'''
 				SandboxSHMQuote4:
 					'''
-					Both The [c/383838:Witchking] and [c/ffbf00:Artorias] are protected by dark spells, but I have heard that
+					The [c/383838:Witchking] is protected by dark spells, but I have heard that
 					[c/cffffa:Fire Fiend Marilith] and certain [c/cffffa:Phantoms] that roam the skies are rumored to carry blades of fierce magic.
-					Such a blade may just be strong enough to shatter their protection...
+					Such a blade may just be strong enough to shatter his protection...
 					'''
 
 				TownNPCMood: {

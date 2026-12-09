@@ -352,47 +352,64 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         // opacity so the counter-rotating arms stay readable instead of melting into the solid body.
         // Approved via the offline preview harness (boomerang_swirl FOCUS, "Option D"). Shared by
         // both consumers of this method - the Boomerang Crescent throw and Spiral Fan's ring-burst.
+        // pixelBlockSize > 0 (Spiral Fan only) also snaps the crisp additive pass to that pixel grid
+        // (the *Pixelated technique), and the solid underlay to the same block size, so every layer
+        // of the fan projectile matches the 2px nebula crescent. 0 = the original look.
         internal static void DrawBoomerangOrbit(Vector2 center, Vector2 size, float rotation,
-            bool returning, float curveDirection, float opacity)
+            bool returning, float curveDirection, float opacity, float pixelBlockSize = 0f)
         {
             LoadAssets();
+            bool pixelated = pixelBlockSize > 0f;
+            float solidBlockSize = pixelated ? pixelBlockSize : 4f;
             Color mid = returning ? new Color(232, 44, 174) : new Color(138, 54, 232);
             Color dark = new Color(4, 1, 12);
             Color core = new Color(210, 196, 255);
             DrawBoomerang(boomerangOrbitEffect, "ArtoriasBoomerangOrbitSolid", spiral.Value, spiral.Value.Bounds,
                 brokenNoise.Value, center, size, rotation, dark, mid, core, opacity,
                 0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap,
-                blendState: BlendState.AlphaBlend);
-            DrawBoomerang(boomerangOrbitEffect, "ArtoriasBoomerangOrbit", spiral.Value, spiral.Value.Bounds,
+                blendState: BlendState.AlphaBlend, pixelBlockSize: solidBlockSize);
+            DrawBoomerang(boomerangOrbitEffect,
+                pixelated ? "ArtoriasBoomerangOrbitPixelated" : "ArtoriasBoomerangOrbit",
+                spiral.Value, spiral.Value.Bounds,
                 brokenNoise.Value, center, size, rotation, dark, mid, core, opacity * 0.65f,
-                0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap);
+                0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap,
+                pixelBlockSize: solidBlockSize);
         }
 
         internal static void DrawBoomerangRibbon(Vector2 center, float rotation, Vector2 size,
-            bool returning, float curveDirection, float opacity)
+            bool returning, float curveDirection, float opacity, float pixelBlockSize = 0f)
         {
             LoadAssets();
+            bool pixelated = pixelBlockSize > 0f;
+            float solidBlockSize = pixelated ? pixelBlockSize : 4f;
             Color mid = returning ? new Color(222, 42, 180) : new Color(126, 50, 218);
             Color dark = new Color(3, 1, 10);
             Color core = new Color(196, 180, 255);
             DrawBoomerang(boomerangTrailEffect, "ArtoriasBoomerangRibbonSolid", windstreak.Value, windstreak.Value.Bounds,
                 brokenNoise.Value, center, size, rotation, dark, mid, core, opacity,
                 0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap,
-                blendState: BlendState.AlphaBlend);
-            DrawBoomerang(boomerangTrailEffect, "ArtoriasBoomerangRibbon", windstreak.Value, windstreak.Value.Bounds,
+                blendState: BlendState.AlphaBlend, pixelBlockSize: solidBlockSize);
+            DrawBoomerang(boomerangTrailEffect,
+                pixelated ? "ArtoriasBoomerangRibbonPixelated" : "ArtoriasBoomerangRibbon",
+                windstreak.Value, windstreak.Value.Bounds,
                 brokenNoise.Value, center, size, rotation, dark, mid, core, opacity * 0.65f,
-                0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap);
+                0f, returning ? 1f : 0f, curveDirection, 0f, SamplerState.LinearWrap,
+                pixelBlockSize: solidBlockSize);
         }
 
         internal static void DrawBoomerangPulse(Vector2 center, Vector2 size, float progress,
-            float opacity)
+            float opacity, float pixelBlockSize = 0f)
         {
             LoadAssets();
+            bool pixelated = pixelBlockSize > 0f;
             // The turn cue is an expanding magenta vortex rather than another generic white flare.
-            DrawBoomerang(boomerangOrbitEffect, "ArtoriasBoomerangOrbit", spiral.Value, spiral.Value.Bounds,
+            DrawBoomerang(boomerangOrbitEffect,
+                pixelated ? "ArtoriasBoomerangOrbitPixelated" : "ArtoriasBoomerangOrbit",
+                spiral.Value, spiral.Value.Bounds,
                 brokenNoise.Value, center, size, 0f, new Color(4, 1, 12),
                 new Color(220, 38, 166), new Color(238, 226, 255), opacity * (1f - progress),
-                progress, 1f, 1f, 0f, SamplerState.LinearClamp);
+                progress, 1f, 1f, 0f, SamplerState.LinearClamp,
+                pixelBlockSize: pixelated ? pixelBlockSize : 4f);
         }
 
         internal static void DrawBoomerangCharge(Vector2 bladeTip, Vector2 bladeDirection,
