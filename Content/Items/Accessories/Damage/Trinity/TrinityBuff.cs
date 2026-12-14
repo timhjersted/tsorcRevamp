@@ -13,8 +13,11 @@ namespace tsorcRevamp.Content.Items.Accessories.Damage.Trinity
         public override void Update(Player player, ref int buffIndex)
         {
             var modPlayer = player.GetModPlayer<TrinityPlayer>();
-            player.GetCritChance(modPlayer.Buffed1) += TrinityItem.CritChance;
-            player.GetCritChance(modPlayer.Buffed2) += TrinityItem.CritChance;
+            if (modPlayer.Buffed1 != null && modPlayer.Buffed2 != null)
+            {
+                player.GetCritChance(modPlayer.Buffed1) += TrinityItem.CritChance;
+                player.GetCritChance(modPlayer.Buffed2) += TrinityItem.CritChance;
+            }
             
             if (player.buffTime[buffIndex] <= 0)
             {

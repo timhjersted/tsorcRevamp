@@ -26,18 +26,21 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.CelestialLance
         public override bool? UseItem(Player player)
         {
             base.UseItem(player);
-            
+
+            if (Main.myPlayer != player.whoAmI) return null;
+
             int type = global::Terraria.ID.ProjectileID.StarVeilStar;
             int damage = (int)player.GetTotalDamage(DamageClass.Melee).ApplyTo(Item.damage);
 
-            Projectile Star = Projectile.NewProjectileDirect(
+            Projectile.NewProjectileDirect(
                 Item.GetSource_FromThis(),
                 player.Center,
-                player.GetModPlayer<tsorcRevampPlayer>().CursorPosition * 20f,
+                player.DirectionTo(Main.MouseWorld) * 20f,
                 type,
                 damage,
                 Item.knockBack / 3,
                 player.whoAmI,
+                0,
                 0,
                 (int)player.GetTotalCritChance(DamageClass.Melee) + Item.crit
             );
