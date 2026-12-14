@@ -50,8 +50,8 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         const int PrimeLifeMax = 1500000;
         const int PrimeSoulValue = 3000000;
         // Real Expert damage per hit, before defense.
-        const int PrimeMeleeExpertHit = 480;
-        const int PrimeAdvanceContactExpertHit = 120;
+        const int PrimeMeleeExpertDamage = 480;
+        const int PrimeAdvanceContactExpertDamage = 120;
         const float SetPieceDamageMult = 1.25f;
         const float SecondPhaseHealth = 0.60f;
         const float ThirdPhaseHealth = 0.25f;
@@ -102,8 +102,8 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         // ── Identity and inherited tuning ────────────────────────────────────────
         protected override bool TooEarly => false;
         protected override bool HalfHealthMovesUnlocked => true;
-        protected override int MeleeExpertHit => PrimeMeleeExpertHit;
-        protected override int AdvanceContactExpertHit => PrimeAdvanceContactExpertHit;
+        protected override int MeleeExpertDamage => PrimeMeleeExpertDamage;
+        protected override int AdvanceContactExpertDamage => PrimeAdvanceContactExpertDamage;
         protected override int MeleeComboChance => ComboChances[PhaseIndex];
         protected override float RainOfDeathStartRange => PrimeRainStartRange;
         protected override float[] NovaHealthThresholds => PrimeNovaThresholds;
@@ -777,7 +777,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         const int SecondPhaseEruptionCooldown = 420;
         const int ThirdPhaseEruptionCooldown = 300;
         const int EruptionRollChance = 45;
-        const int EruptionExpertHit = 280;
+        const int EruptionExpertDamage = 280;
         const int EruptionPlacementTries = 14;
         const float EruptionPlayerRange = 2400f;
         const float EruptionNearPlayerSpread = 200f;
@@ -866,7 +866,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
             foreach (Vector2 landingPoint in landingPoints)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), landingPoint, Vector2.Zero,
-                    ModContent.ProjectileType<PrimordialEruptionBomb>(), EnemyDamage.Projectile(ScaleAttackDamage(EruptionExpertHit)), 4f, Main.myPlayer);
+                    ModContent.ProjectileType<PrimordialEruptionBomb>(), ExpertDamage.Projectile(ScaleAttackDamage(EruptionExpertDamage)), 4f, Main.myPlayer);
             }
 
             OnSummonedCastStarted(EruptionBusyTicks);
@@ -1055,7 +1055,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
                 if (ringDue)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                        ModContent.ProjectileType<GwynCinderNova>(), EnemyDamage.Projectile(ScaleAttackDamage(NovaExpertHit)), 10f, Main.myPlayer,
+                        ModContent.ProjectileType<GwynCinderNova>(), ExpertDamage.Projectile(ScaleAttackDamage(NovaExpertDamage)), 10f, Main.myPlayer,
                         FirstDawnRingRadius, FirstDawnRingSpeed);
                 }
                 if (timer >= FirstDawnEndTick)

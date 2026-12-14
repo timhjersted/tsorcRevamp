@@ -13,7 +13,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
     {
 
         public int Timer = -1000;
-        public int PoisonFlamesDamage = global::tsorcRevamp.Utilities.EnemyDamage.Projectile(JungleWyvernHead.DamagePoisonFlames);
+        public int PoisonFlamesDamage = global::tsorcRevamp.Utilities.ExpertDamage.Projectile(JungleWyvernHead.DamagePoisonFlames);
         public override void SetStaticDefaults()
         {
             NPCID.Sets.NPCBestiaryDrawModifiers value = new NPCID.Sets.NPCBestiaryDrawModifiers()
@@ -32,7 +32,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 1750;
-            global::tsorcRevamp.Utilities.EnemyDamage.SetContact(NPC, JungleWyvernHead.DamageBodyContact);
+            global::tsorcRevamp.Utilities.ExpertDamage.Contact(NPC, JungleWyvernHead.DamageBodyContact);
             NPC.defense = 12;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;

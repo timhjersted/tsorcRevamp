@@ -141,7 +141,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             NPC.height = 42;
             NPC.aiStyle = -1;
             NPC.lifeMax = 100;
-            NPC.damage = 0;
+            Utilities.ExpertDamage.Contact(NPC, 0);
             NPC.knockBackResist = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
@@ -644,6 +644,43 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 bool runIsStrike = false;
                 Vector2 bladeHilt = Vector2.Zero;
                 Vector2 bladeTip = Vector2.Zero;
+
+                // Match the copied blade and hit sweep to the same arm. Leave projectiles, thrusts and hidden
+                // graphics on their own native pose. A new use parks at the correct high or low endpoint for its tell.
+                bool startingCut = UseState.ItemAnimation > animationBefore && IsSwingOrThrustMelee(weapon);
+                bool visibleCut = weapon.useStyle == ItemUseStyleID.Swing && !weapon.noUseGraphic;
+
+                if (visibleCut && (midUse || startingCut))
+                {
+                    Invaders.MeleeComboStep? poseStep = _clockAuthoredStep;
+                    int elapsed = _clockRealTicks;
+
+                    if (startingCut)
+                    {
+                        poseStep = AuthoredMeleeStep;
+                        elapsed = 0;
+                    }
+
+                    if (poseStep.HasValue)
+                    {
+                        Invaders.MeleeComboStep cut = poseStep.Value;
+                        bool rising = cut.Motion == Invaders.ComboMotion.UnderhandArc;
+                        float start = rising ? 1.90f : -1.85f;
+                        float end = rising ? -1.85f : 1.90f;
+                        float rotation = Utilities.SwingEase.ApplyWeighted(start, end, elapsed,
+                            cut.AttackTicks, cut.EaseInTicks, cut.EaseOutTicks, cut.EaseOutDecay);
+
+                        int facing = UseState.Direction;
+                        float arm = (rotation - MathHelper.PiOver2) * facing;
+                        DisplayClone.position = NPC.position;
+                        DisplayClone.direction = facing;
+                        DisplayClone.SetCompositeArmFront(true, Player.CompositeArmStretchAmount.Full, arm);
+                        UseState.CompositeFrontArm = DisplayClone.compositeFrontArm;
+                        UseState.ItemRotation = rotation * facing;
+                        UseState.ItemLocation = DisplayClone.GetFrontHandPosition(Player.CompositeArmStretchAmount.Full, arm);
+                        UseState.ItemLocationOffset = UseState.ItemLocation - NPC.position;
+                    }
+                }
 
                 if (midUse)
                 {
@@ -1372,7 +1409,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                 payload.Write((sbyte)clone.direction);
                 payload.Write(clone.inventory[0].type);
-                payload.Write(clone.inventory[0].prefix);
+                payload.Write7BitEncodedInt(clone.inventory[0].prefix);
                 payload.Write((short)clone.itemAnimation);
                 payload.Write((short)clone.itemAnimationMax);
                 payload.Write(clone.itemRotation);
@@ -1466,7 +1503,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             {
                 _remoteDirection = payload.ReadSByte();
                 _remoteItemType = payload.ReadInt32();
-                _remoteItemPrefix = payload.ReadByte();
+                _remoteItemPrefix = payload.Read7BitEncodedInt();
                 _remoteItemAnimation = payload.ReadInt16();
                 _remoteItemAnimationMax = payload.ReadInt16();
                 _remoteItemRotation = payload.ReadSingle();

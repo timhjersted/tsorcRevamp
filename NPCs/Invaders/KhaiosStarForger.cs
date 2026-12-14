@@ -813,7 +813,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Vector2 origin = mouth.finalPosition != Vector2.Zero ? mouth.finalPosition : NPC.Center;
                 Vector2 breathDir = breathAngle.ToRotationVector2();
-                int breathDamage = EnemyDamage.Projectile(230);
+                int breathDamage = ExpertDamage.Projectile(230);
 
                 // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
                 using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
@@ -890,7 +890,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         cometTargetPos,
                         Vector2.Zero,
                         ModContent.ProjectileType<KhaiosGrandCometZone>(),
-                        EnemyDamage.Projectile(250),
+                        ExpertDamage.Projectile(250),
                         4f,
                         Main.myPlayer);
                 }
@@ -904,7 +904,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     skyStart,
                     Vector2.Zero,
                     ModContent.ProjectileType<KhaiosGrandCometMeteor>(),
-                    EnemyDamage.Projectile(280),
+                    ExpertDamage.Projectile(280),
                     5f,
                     Main.myPlayer,
                     cometTargetPos.X,

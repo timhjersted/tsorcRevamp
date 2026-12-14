@@ -318,7 +318,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     return;
                 }
 
-                caller.Reply("Mirror invader spawned: your look and every usable hotbar weapon. /mimictest clear removes it.", Color.OrangeRed);
+                caller.Reply("Mirror invader spawned: your look and every usable inventory weapon. /mimictest clear removes it.", Color.OrangeRed);
                 return;
             }
 

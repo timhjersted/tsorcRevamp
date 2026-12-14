@@ -14,6 +14,7 @@ using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.Content.Items.Armor.Ranged.KrakenSet;
 using tsorcRevamp.Content.Items.Weapons.Melee.Flails.HeavensTear;
 using tsorcRevamp.Content.Projectiles.Ranged;
+using tsorcRevamp.Systems;
 using tsorcRevamp.Utilities;
 using MiakodaCrescent = tsorcRevamp.Content.Projectiles.Pets.MiakodaCrescent;
 using MiakodaNew = tsorcRevamp.Content.Projectiles.Pets.MiakodaNew;
@@ -22,6 +23,12 @@ namespace tsorcRevamp.Content.Projectiles
 {
     class tsorcGlobalProjectile : GlobalProjectile
     {
+        // Moon Lord, Expert hits before defense
+        private const int PhantasmalDeathrayExpertDamage = 380;
+        private const int PhantasmalBoltExpertDamage = 224;
+        private const int PhantasmalSphereExpertDamage = 300;
+        private const int PhantasmalEyeExpertDamage = 240;
+
         /*
         public override bool InstancePerEntity => true;
         public float UniqueIdentifier = -1;
@@ -94,6 +101,8 @@ namespace tsorcRevamp.Content.Projectiles
         // firing NPC when a player blocks a shot. Carry the source explicitly and inherit it through child shots.
         public int SourceNPCIndex = -1;
         public int SourceNPCType = -1;
+        // Keep ownership after a boss dies or its NPC slot is reused. Bit 3 travels with every child shot.
+        internal bool BossSource;
         public AttackDefenseTraits DefenseTraits;
 
         // MP hit-kill sync. A server-owned hostile projectile that kills itself on hitting a player (Kill(), timeLeft = 2,
@@ -174,6 +183,11 @@ namespace tsorcRevamp.Content.Projectiles
                 metadataFlags |= 4;
             }
 
+            if (BossSource)
+            {
+                metadataFlags |= 8;
+            }
+
             binaryWriter.Write(metadataFlags);
             if ((metadataFlags & 1) != 0)
             {
@@ -193,6 +207,7 @@ namespace tsorcRevamp.Content.Projectiles
         public override void ReceiveExtraAI(Projectile projectile, BitReader bitReader, BinaryReader binaryReader)
         {
             byte metadataFlags = binaryReader.ReadByte();
+            BossSource = (metadataFlags & 8) != 0;
             if ((metadataFlags & 1) != 0)
             {
                 SourceNPCIndex = binaryReader.ReadInt16();
@@ -245,6 +260,7 @@ namespace tsorcRevamp.Content.Projectiles
             {
                 SourceNPCIndex = sourceNPC.whoAmI;
                 SourceNPCType = sourceNPC.type;
+                BossSource = ProgressionScaling.IsBossSource(sourceNPC);
 
                 // A puppet's guard-pressure finisher (PuppetNPC.EnterPhase) makes everything it fires unblockable:
                 // melee hitboxes, throws and spells alike, with no per-enemy code. Children inherit it below.
@@ -275,6 +291,7 @@ namespace tsorcRevamp.Content.Projectiles
                 WeaponStaminaSourceIsSummon = parentData.WeaponStaminaSourceIsSummon;
                 SourceNPCIndex = parentData.SourceNPCIndex;
                 SourceNPCType = parentData.SourceNPCType;
+                BossSource = parentData.BossSource;
                 DefenseTraits = parentData.DefenseTraits;
 
                 // Only a parent that has ALREADY hit something counts as a proc/split (Chlorophyte Arrow).
@@ -607,19 +624,19 @@ namespace tsorcRevamp.Content.Projectiles
             }
             if (projectile.type == ProjectileID.PhantasmalDeathray) //die
             {
-                projectile.damage = 160;
+                projectile.damage = ExpertDamage.Projectile(PhantasmalDeathrayExpertDamage);
             }
             if (projectile.type == ProjectileID.PhantasmalBolt) //the double shot
             {
-                projectile.damage = 75;
+                projectile.damage = ExpertDamage.Projectile(PhantasmalBoltExpertDamage);
             }
             if (projectile.type == ProjectileID.PhantasmalSphere) //the big circly eyes that go after you
             {
-                projectile.damage = 110;
+                projectile.damage = ExpertDamage.Projectile(PhantasmalSphereExpertDamage);
             }
             if (projectile.type == ProjectileID.PhantasmalEye) //the things that home in towards you and explode
             {
-                projectile.damage = 75;
+                projectile.damage = ExpertDamage.Projectile(PhantasmalEyeExpertDamage);
             }
 
             if (projectile.type == ProjectileID.PinkLaser && SourceNPCType == NPCID.Probe
@@ -637,7 +654,7 @@ namespace tsorcRevamp.Content.Projectiles
                             {
                                 Projectile.NewProjectile(projectile.GetSource_FromThis(), probe.Center, projectile.velocity,
                                     ModContent.ProjectileType<Projectiles.Enemy.DestroyerHullLaser>(),
-                                    EnemyDamage.Projectile(NPCs.Bosses.TheDestroyer.TheDestroyer.LaserDamage),
+                                    ExpertDamage.Projectile(NPCs.Bosses.TheDestroyer.TheDestroyer.LaserDamage),
                                     0f, Main.myPlayer, 60f, SourceNPCIndex, -1f);
                             }
                             else

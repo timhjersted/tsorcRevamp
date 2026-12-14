@@ -211,7 +211,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Witchking
             float floorY = StrikePoint.Y;
             Vector2 waveCenter = new Vector2(StrikePoint.X, floorY - 16f);
             int waveType = ModContent.ProjectileType<WitchkingVoidShockwave>();
-            int waveDamage = EnemyDamage.Projectile(WitchkingBoss.GrondWaveDamage);
+            int waveDamage = ExpertDamage.Projectile(WitchkingBoss.GrondWaveDamage);
             Projectile.NewProjectile(Projectile.GetSource_FromThis(), waveCenter, Vector2.Zero, waveType, waveDamage, 0f, Main.myPlayer, 1f, floorY);
             Projectile.NewProjectile(Projectile.GetSource_FromThis(), waveCenter, Vector2.Zero, waveType, waveDamage, 0f, Main.myPlayer, -1f, floorY);
 

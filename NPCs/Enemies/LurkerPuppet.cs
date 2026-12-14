@@ -771,7 +771,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 // The burst projectile's own 40t waist-tracking tell is the NPC's tell. Its owner index is read
                 // here, at the spawn call: the legacy AddAttack captured NPC.whoAmI inside SetDefaults, before
                 // vanilla NewNPC assigns it, so the tell always followed whatever NPC sat in slot 0.
-                int damage = EnemyDamage.Projectile(FireBurstExpertDamage);
+                int damage = ExpertDamage.Projectile(FireBurstExpertDamage);
                 burstProjectileIndex = Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + new Vector2(0f, 6f), Vector2.Zero, ModContent.ProjectileType<FireLurkerFireBurst>(), damage, 0f, Main.myPlayer, NPC.whoAmI);
             }
 
@@ -900,7 +900,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 }
             }
 
-            int damage = EnemyDamage.Projectile(meleeExpert);
+            int damage = ExpertDamage.Projectile(meleeExpert);
             Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<LurkerClawStrike>(), damage, 3f, Main.myPlayer, NPC.whoAmI, sequence);
         }
 

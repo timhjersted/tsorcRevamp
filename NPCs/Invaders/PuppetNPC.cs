@@ -4509,6 +4509,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     state.Write((short)step.AttackTicks);
                     state.Write((short)step.PostStepPause);
                     state.Write(step.DamageMult);
+                    state.Write(step.ExpertDamageOverride);
                     state.Write(step.ReachMult);
                     state.Write(step.ForwardPushMult);
                     state.Write(step.SwingSpeedMult);
@@ -4844,6 +4845,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     step.AttackTicks = state.ReadInt16();
                     step.PostStepPause = state.ReadInt16();
                     step.DamageMult = state.ReadSingle();
+                    step.ExpertDamageOverride = state.ReadInt32();
                     step.ReachMult = state.ReadSingle();
                     step.ForwardPushMult = state.ReadSingle();
                     step.SwingSpeedMult = state.ReadSingle();
@@ -8103,15 +8105,22 @@ namespace tsorcRevamp.NPCs.Invaders
                 float bladeWidth = FrontHandWeapon.BladeWidth;
                 float earlyOutRange = reach + bladeWidth + 40f;
                 if (HasSpectralOverlay)
+                {
                     earlyOutRange += Vector2.Distance(NPC.Center, currentOrigin);
+                }
 
                 for (int i = 0; i < Main.maxPlayers; i++)
                 {
                     Player player = Main.player[i];
                     if (!player.active || player.dead || _attackRuntimeV2.HasHitPlayer(i))
+                    {
                         continue;
+                    }
+
                     if (Vector2.DistanceSquared(player.Center, NPC.Center) > earlyOutRange * earlyOutRange)
+                    {
                         continue;
+                    }
 
                     bool intersects = MeleeBladeCollision.SweptSegmentIntersectsRect(
                         _runtimePreviousBladeOrigin,
@@ -8124,13 +8133,16 @@ namespace tsorcRevamp.NPCs.Invaders
                         out Vector2 hitTip);
 
                     if (!intersects || !_attackRuntimeV2.TryRecordHit(i))
+                    {
                         continue;
+                    }
 
                     Vector2 hitPoint = MeleeBladeCollision.ClosestPointOnSegment(hitOrigin, hitTip, player.Center);
+                    int rawDamage = step.GetRawProjectileDamage(MeleeDamage);
                     SpawnMeleeHitbox(
                         hitPoint,
                         bladeWidth,
-                        (int)(MeleeDamage * step.DamageMult),
+                        rawDamage,
                         3f,
                         PuppetHandSlot.Front); // V2 clips are front-hand only
                     _lastAttackHitConnected = true;
@@ -8174,8 +8186,7 @@ namespace tsorcRevamp.NPCs.Invaders
         }
 
         /// <summary>
-        /// Spawn the damage hitbox for the current combo step.  Default applies the step's
-        /// DamageMult and ReachMult on top of the puppet's MeleeRange × 0.7 base reach.
+        /// Arm the current step with its Expert hit or the wielding hand's scaled damage.
         /// Subclasses can override for per-step VFX/sounds without losing the scaling.
         /// </summary>
         protected virtual void DoComboMeleeHit(MeleeComboStep step)
@@ -8200,13 +8211,16 @@ namespace tsorcRevamp.NPCs.Invaders
             }
 
             float reach = reachBase * 0.7f * step.ReachMult;
-            int   dmg   = (int)(baseDamage * step.DamageMult);
-            if (dmg <= 0)
+            int rawDamage = step.GetRawProjectileDamage(baseDamage);
+            if (rawDamage <= 0)
+            {
                 return;
+            }
+
             // Arms the tracked blade check (see TickBladeHit) instead of hitting immediately —
             // the step now only connects on the tick(s) its weapon sprite actually sweeps over
             // the target, matching TryMeleeHit's one-shot swings.
-            ArmBladeHit(reach, dmg, knockback: 3f);
+            ArmBladeHit(reach, rawDamage, knockback: 3f);
         }
 
         /// <summary>
@@ -12481,7 +12495,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 _swordArcSpawned = false;
             }
 
-            if (_swordArcSpawned || step.DamageMult <= 0f)
+            if (_swordArcSpawned || !step.DealsDamage)
             {
                 return;
             }

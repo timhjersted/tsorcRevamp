@@ -276,7 +276,7 @@ namespace tsorcRevamp.NPCs
                     launchVelocity = EaterToxicGlob.SolveLob(Projectile.Center, Main.player[targetPlayer].Center);
                 }
 
-                int damage = Utilities.EnemyDamage.Projectile(EaterToxicGlob.ExpertHitDamage);
+                int damage = Utilities.ExpertDamage.Projectile(EaterToxicGlob.ExpertHitDamage);
                 Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, launchVelocity,
                     ModContent.ProjectileType<EaterToxicGlob>(), damage, 0f, Main.myPlayer);
             }

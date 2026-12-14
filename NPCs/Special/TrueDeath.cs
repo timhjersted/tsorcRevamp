@@ -38,10 +38,10 @@ namespace tsorcRevamp.NPCs.Special
         // protected override int NormalWarpTicks => 120;
         // protected override int LowHealthWarpTicks => 85;
         // protected override float LowHealthWarpThreshold => 0.25f;
-        // Declared as the Expert baseline and converted for the spawn call (see EnemyDamage.Projectile):
+        // Declared as the Expert baseline and converted for the spawn call (see ExpertDamage.Projectile):
         // 444 lands at 666 in master mode.
-        protected override int BoltDamage => EnemyDamage.Projectile(444);
-        protected override int SickleDamage => EnemyDamage.Projectile(444);
+        protected override int BoltDamage => ExpertDamage.Projectile(444);
+        protected override int SickleDamage => ExpertDamage.Projectile(444);
         protected override int GiantScytheDamage => 666;
         protected override int BodyContactDamage => 2222;
         protected override float PhaseDustHealthThreshold => 0.40f;

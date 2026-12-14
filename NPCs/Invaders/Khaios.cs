@@ -161,9 +161,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override float MeleeRange => 84f;
         protected override float MeleeEngageRange => 78f;
         protected override float ComboMaxStartRange => 420f;
-        protected override int MeleeDamage => EnemyDamage.Projectile(260);
+        protected override int MeleeDamage => ExpertDamage.Projectile(260);
         protected override int RangedDamage => 0;
-        protected override int MagicDamage => EnemyDamage.Projectile(220);
+        protected override int MagicDamage => ExpertDamage.Projectile(220);
 
         // Magic: Frozen Tear III bank-shot ricochets (ground & mid-far range).
         protected override float MagicRange => 780f;

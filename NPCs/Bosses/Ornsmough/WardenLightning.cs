@@ -117,7 +117,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
             int damage = 0;
             if (expertDamage > 0)
             {
-                damage = EnemyDamage.Projectile(expertDamage);
+                damage = ExpertDamage.Projectile(expertDamage);
             }
 
             return Projectile.NewProjectile(source, position, velocity, ModContent.ProjectileType<WardenLightning>(), damage, 3f, Main.myPlayer, (float)mode, ai1, ai2);

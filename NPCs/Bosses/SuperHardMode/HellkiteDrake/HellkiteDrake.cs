@@ -31,6 +31,20 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
     [AutoloadBossHead]
     public class HellkiteDrake : ModNPC, IDebugAttackLabel, IStaggerable
     {
+        // Expert hits before defense
+        private const int RainImpactExpertDamage = 272;
+        private const int FootfallExpertDamage = 212;
+        private const int GrabBiteExpertDamage = 248;
+        private const int GrabThrowExpertDamage = 232;
+        private const int AirSlamExpertDamage = 340;
+        private const int KickExpertDamage = 264;
+        private const int LashExpertDamage = 280;
+        private const int FurnaceExpertDamage = 280;
+        private const int PushExpertDamage = 200;
+        private const int GustExpertDamage = 80;
+        private const int HornExpertDamage = 308;
+        private const int MeteorExpertDamage = 240;
+
         public enum DrakeState
         {
             Settle,
@@ -133,7 +147,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const int RainFollowThrough = 18;
         private const int RainCooldownTicks = 300;
         private const float RainFieldWidth = 50f * 16f;
-        private const int RainImpactDamage = 272; // Real Expert damage per hit, before defense (all Drake damage consts below are)
         public const int TailTell = 46;
         public const int TailLive = 12;
         // Retreat breath: the answer to a target hugging the front (under the neck up to 200px past the mouth).
@@ -169,7 +182,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         public const int NearFootAttack = 6;
         public const int FarFootAttack = 7;
         public const int FootfallTicks = 6;
-        private const int FootfallDamage = 240;
         private const float PursuitWalkSpeed = 5.2f;
         private const float PriorityLeapRange = 420f;
         private const int LeapLandingCooldown = 70;
@@ -204,8 +216,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const int GrabTell = 48;
         private const int GrabHoldDuration = 52;
         private const int GrabTossDuration = 18;
-        private const int GrabBiteDamage = 320;
-        private const int GrabThrowDamage = 300;
         private const float GrabMaxRange = 200f;
         private const float GrabThrowSpeed = 20f;
         public const int AirTell = 44;
@@ -224,7 +234,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const int AirTurnTicks = 18;
         private const int AirDiveTell = 32;
         private const int AirDiveBiteLandTicks = 9;
-        private const int AirSlamDamage = 420;
         public const int AirLandingBiteAttack = 10;
         // Back Kick: 34-tick tell (knee up by 20, head glance by 26), 10 live ticks while the hip swings 0.7 rad back,
         // 10 follow-through, 46 to re-plant. The claw sweeps from 82 to 146px behind center, 19 -> 45px off the floor.
@@ -234,7 +243,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         public const int KickFollowThrough = 10;
         public const int KickReplant = 46;
         private const float KickHipAngle = -0.7f;
-        private const int KickDamage = 320;
         private const int KickCooldownTicks = 240;
         private const float KickMinRange = 20f;
         private const float KickMaxRange = 150f;
@@ -250,7 +258,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const int LashFlatTick = LashTell + 14;
         private const float LashBandHeight = 52f;
         private const float LashMaxRange = 440f;
-        private const int LashDamage = 340;
         // Furnace Breath: 52-tick tell, floor point locked at tick 40, 40 ticks of exhale and spreading floor fire,
         // head left low for 40 ticks. Fronts run 260px toward the chest and 96px forward, a flame every 20px.
         public const int FurnaceTell = 52;
@@ -263,20 +270,17 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const float FurnaceForwardSpeed = 4.8f;
         private const float FurnaceFlameSpacing = 20f;
         private const float FurnaceTuck = 90f;
-        private const int FurnaceDamage = 280;
         private const int FurnaceCooldownTicks = 420;
         // Wing Push: 30-tick raise, 8-tick downstroke whose air blast covers 0-260px ahead of center, 32-tick settle.
         public const int WingPushAttack = 13;
         public const int PushTell = 30;
         public const int PushLive = 8;
         private const int PushSettle = 32;
-        private const int PushDamage = 200;
         public const float PushSpeed = 9f;
         private const int PushCooldownTicks = 360;
         // Wing Gust: a bigger beat landing on tick 36, the smoke wave launched from under the chest, 34-tick recovery.
         private const int GustTell = 36;
         private const int GustRecovery = 34;
-        private const int GustDamage = 80;
         private const int GustCooldownTicks = 360;
         // Neither wing move follows the other within this many ticks.
         private const int WingLockoutTicks = 120;
@@ -296,7 +300,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const float HornReach = 440f;
         // Neck chain thrust at full drive (source px, -X = forward). Tuned so the snout lands HornReach px ahead on the floor.
         private static readonly Vector2 HornThrust = new Vector2(-126f, -48f);
-        private const int HornDamage = 380;
         // Range Shield: no living player within ShieldRaiseRange of any hurtbox for ShieldRaiseDelay ticks raises every
         // hurtbox to ShieldDefense. Anyone back inside ShieldDropRange drops it on that tick.
         public const int ShieldDefense = 800;
@@ -319,7 +322,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
         private const int CollapsePlumeTicks = 18;
         private const float CollapsePlumeHeight = 8f * 16f;
         private const int SlamWaveTicks = 11;
-        private const int MeteorDamage = 240;
         private const int MeteorAttackTicks = 6 * 60;
         private const int MeteorPauseTicks = 3 * 60;
         // A target standing this far above the nearest floor counts as "in the sky" (10 tiles).
@@ -1303,7 +1305,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     {
                         if (grabbing)
                         {
-                            SpawnAttack(GrabBiteAttack, GrabBiteDamage);
+                            SpawnAttack(GrabBiteAttack, GrabBiteExpertDamage);
                         }
                         else
                         {
@@ -1378,7 +1380,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                             NetMessage.SendData(MessageID.SyncNPC, number: NPC.whoAmI);
                         }
                         int throwIndex = Projectile.NewProjectile(NPC.GetSource_FromAI(), held.Center, throwVelocity,
-                            ModContent.ProjectileType<HellkiteDrakeAttack>(), EnemyDamage.Projectile(GrabThrowDamage), 0f, Main.myPlayer,
+                            ModContent.ProjectileType<HellkiteDrakeAttack>(), ExpertDamage.Projectile(GrabThrowExpertDamage), 0f, Main.myPlayer,
                             NPC.whoAmI, GrabThrowAttack, held.whoAmI);
                         tsorcGlobalProjectile.SetDefenseTraits(throwIndex, AttackDefenseTraits.BypassesActiveShield);
                     }
@@ -1666,7 +1668,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                             int flightTicks = 64 + waveIndex * 4;
                             Vector2 velocity = HellkiteDrakeDeathFlame.LaunchVelocity(Mouth, landing, flightTicks);
                             Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity,
-                                ModContent.ProjectileType<HellkiteDrakeDeathFlame>(), EnemyDamage.Projectile(RainImpactDamage), 1.5f, Main.myPlayer,
+                                ModContent.ProjectileType<HellkiteDrakeDeathFlame>(), ExpertDamage.Projectile(RainImpactExpertDamage), 1.5f, Main.myPlayer,
                                 ai2: lane);
                         }
                     }
@@ -1696,7 +1698,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     NPC.velocity.X *= 0.7f;
                     if (authority && StateTimer == KickTell)
                     {
-                        SpawnAttack(BackKickAttack, KickDamage);
+                        SpawnAttack(BackKickAttack, KickExpertDamage);
                     }
 
                     if (authority && StateTimer >= KickTell + KickLive + KickFollowThrough + KickReplant)
@@ -1710,7 +1712,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     NPC.velocity.X *= 0.7f;
                     if (authority && StateTimer == LashLiveStart)
                     {
-                        SpawnAttack(TailLashAttack, LashDamage);
+                        SpawnAttack(TailLashAttack, LashExpertDamage);
                     }
 
                     if (authority && StateTimer >= LashFlatTick + LashHold + LashRaise)
@@ -1757,7 +1759,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     {
                         if (furnaceTick % BreathShotInterval == 0)
                         {
-                            SpawnBreath(FurnaceDamage);
+                            SpawnBreath(FurnaceExpertDamage);
                         }
 
                         // Two fire fronts walk the floor from the locked point: back toward the chest and forward past
@@ -1797,7 +1799,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
 
                                 Vector2 flameCenter = new Vector2(flameX, flameFloor - HellkiteDrakeDeathFlame.HitHeight * 0.5f);
                                 Projectile.NewProjectile(NPC.GetSource_FromAI(), flameCenter, Vector2.Zero,
-                                    ModContent.ProjectileType<HellkiteDrakeDeathFlame>(), EnemyDamage.Projectile(HellkiteDrakeDeathFlame.FurnaceGroundDamage),
+                                    ModContent.ProjectileType<HellkiteDrakeDeathFlame>(), ExpertDamage.Projectile(HellkiteDrakeDeathFlame.FurnaceGroundDamage),
                                     0f, Main.myPlayer, 0f, HellkiteDrakeDeathFlame.FurnaceMode, placed * side);
                                 lastFloor = flameFloor;
                                 placed++;
@@ -1827,7 +1829,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                     NPC.velocity.X *= 0.75f;
                     if (authority && StateTimer == PushTell)
                     {
-                        SpawnAttack(WingPushAttack, PushDamage);
+                        SpawnAttack(WingPushAttack, PushExpertDamage);
                     }
 
                     if (authority && StateTimer >= PushTell + PushLive + PushSettle)
@@ -1843,7 +1845,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                         // Launched just past the chest. ai[0] = direction, ai[1] = 2-tick arming delay, ai[2] = run in px.
                         Vector2 gustOrigin = NPC.Bottom + new Vector2(Facing * (NPC.width * 0.5f + 24f), -32f);
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), gustOrigin, Vector2.Zero,
-                            ModContent.ProjectileType<HellkiteDrakeGust>(), EnemyDamage.Projectile(GustDamage), 0f, Main.myPlayer,
+                            ModContent.ProjectileType<HellkiteDrakeGust>(), ExpertDamage.Projectile(GustExpertDamage), 0f, Main.myPlayer,
                             Facing, 2f, HellkiteDrakeGust.RunLength);
                     }
 
@@ -1926,7 +1928,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
 
                     if (authority && StateTimer == HornTell)
                     {
-                        SpawnAttack(HornSlamAttack, HornDamage);
+                        SpawnAttack(HornSlamAttack, HornExpertDamage);
                     }
 
                     if (authority && StateTimer >= HornTell + HornLive + HornRest + HornPull)
@@ -2008,7 +2010,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             {
                 if (authority && !chargeRunning)
                 {
-                    int footDamage = airSlamTouchdown ? AirSlamDamage : FootfallDamage;
+                    int footDamage = airSlamTouchdown ? AirSlamExpertDamage : FootfallExpertDamage;
                     if (nearFootfall)
                     {
                         SpawnAttack(NearFootAttack, footDamage);
@@ -2210,7 +2212,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
 
                 Vector2 velocity = (aim - origin) / flightTicks;
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DragonMeteor>(),
-                    EnemyDamage.Projectile(MeteorDamage), 2f, Main.myPlayer, ai2: NPC.whoAmI + 1);
+                    ExpertDamage.Projectile(MeteorExpertDamage), 2f, Main.myPlayer, ai2: NPC.whoAmI + 1);
                 break;
             }
 
@@ -3429,7 +3431,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
             }
 
             int projectileIndex = Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, Vector2.Zero,
-                ModContent.ProjectileType<HellkiteDrakeAttack>(), EnemyDamage.Projectile(damage), 0f, Main.myPlayer,
+                ModContent.ProjectileType<HellkiteDrakeAttack>(), ExpertDamage.Projectile(damage), 0f, Main.myPlayer,
                 NPC.whoAmI, kind, sequence);
             if (kind == ChargeAttack || kind == GrabBiteAttack)
             {
@@ -3490,7 +3492,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                 float speed = flameSpeed * Main.rand.NextFloat(0.92f, 1.08f);
                 Vector2 velocity = forward.RotatedBy(spreadAngle) * speed;
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), spawnPosition, velocity,
-                    flameType, EnemyDamage.Projectile(damage), 0f, Main.myPlayer,
+                    flameType, ExpertDamage.Projectile(damage), 0f, Main.myPlayer,
                     (float)BreathTier, NPC.whoAmI);
             }
         }
@@ -7172,7 +7174,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake
                 {
                     Vector2 fireCenter = contact - Vector2.UnitY * (HitHeight * 0.5f);
                     Projectile.NewProjectile(Projectile.GetSource_FromThis(), fireCenter, Vector2.Zero,
-                        Type, EnemyDamage.Projectile(GroundDamage), 0f, Main.myPlayer, ai1: GroundMode, ai2: Lane);
+                        Type, ExpertDamage.Projectile(GroundDamage), 0f, Main.myPlayer, ai1: GroundMode, ai2: Lane);
                 }
             }
             return true;

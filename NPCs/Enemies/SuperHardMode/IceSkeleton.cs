@@ -33,7 +33,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
     /// </summary>
     public class IceSkeleton : SkeletonPuppet, IHumanoidMeleeHitEffects
     {
-        // ── Damage: declared Expert damage before defense, converted once by EnemyDamage ──────────────────────
+        // ── Damage: declared Expert damage before defense, converted once by ExpertDamage ──────────────────────
         public const int GuardThrustExpertDamage = 200;
         public const int TwinThrustExpertDamage = 170;
         public const int HaftSweepExpertDamage = 150;
@@ -282,7 +282,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         protected override int LegsArmorDyeItemType => ItemID.BrightSkyBlueDye;
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyIceSkeletonSpear>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(GuardThrustExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(GuardThrustExpertDamage);
         protected override int RangedDamage => 0;
         protected override bool HoldAttackSelection => true;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Halberd;
@@ -1457,7 +1457,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     {
                         _shardReleased = true;
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), PuppetSpearTipPosition, _lanceDirection * IceSkeletonRimeShard.Speed,
-                            ModContent.ProjectileType<IceSkeletonRimeShard>(), EnemyDamage.Projectile(RimeShardExpertDamage), 2f, Main.myPlayer);
+                            ModContent.ProjectileType<IceSkeletonRimeShard>(), ExpertDamage.Projectile(RimeShardExpertDamage), 2f, Main.myPlayer);
                         Trace("lance-release");
                         Snapshot();
                     }
@@ -2245,7 +2245,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.HitSound = SoundID.NPCHit2;
             NPC.DeathSound = SoundID.NPCDeath2;
             NPC.lifeMax = 2200;
-            EnemyDamage.SetContact(NPC, ContactExpertDamage);
+            ExpertDamage.Contact(NPC, ContactExpertDamage);
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.IceSkeletonBanner>();
 

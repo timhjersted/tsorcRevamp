@@ -7,6 +7,7 @@ using Terraria.Graphics.Shaders;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
+using tsorcRevamp.Utilities;
 using tsorcRevamp.Content.Projectiles.Enemy.WyvernMage;
 
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
@@ -14,7 +15,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
 
     class MageShadow : ModNPC
     {
-        int RedProjDamage = 55;
+        private const int RedProjectileExpertDamage = 220;
+        private const int GreekFireExpertDamage = 224;
         int lightningDamage = 62;
         public override void SetStaticDefaults()
         {
@@ -95,7 +97,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     Vector2 vector8 = new Vector2(NPC.position.X + (NPC.width * 0.5f), NPC.position.Y + (NPC.height / 2));
                     int type = ModContent.ProjectileType<RedMagicProj>();
                     float rotation = (float)Math.Atan2(vector8.Y - (Main.player[NPC.target].position.Y + (Main.player[NPC.target].height * 0.5f)), vector8.X - (Main.player[NPC.target].position.X + (Main.player[NPC.target].width * 0.5f)));
-                    int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), type, RedProjDamage, 0f, Main.myPlayer);
+                    int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), type, ExpertDamage.Projectile(RedProjectileExpertDamage), 0f, Main.myPlayer);
                 }
                 Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
                 NPC.ai[0] = 0;
@@ -179,7 +181,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         {
                             if (Main.netMode != NetmodeID.MultiplayerClient)
                             {
-                                int lob = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, speed.X, speed.Y, ProjectileID.GreekFire3, 80, 0f, Main.myPlayer);
+                                int lob = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, speed.X, speed.Y, ProjectileID.GreekFire3, ExpertDamage.Projectile(GreekFireExpertDamage), 0f, Main.myPlayer);
                                 //ModContent.ProjectileType<Projectiles.Enemy.EnemySporeTrap>()
                             }
                             Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.2f, Pitch = -0.5f }, NPC.Center);

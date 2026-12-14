@@ -218,7 +218,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         public const int CragChainInterval = 90;
         public const int CragChainTell = 72;
 
-        // Real Expert damage per hit, before defense. Spawn with EnemyDamage.Projectile(...); contact via EnemyDamage.SetContact.
+        // Real Expert damage per hit, before defense. Spawn with ExpertDamage.Projectile(...); contact via ExpertDamage.Contact.
         // Children that pass Projectile.damage on (fire-wave columns, spike chunks) inherit the scaling automatically.
         public const int DamageContact = 0;          // the body never hurts; only attacks do
         public const int DamageCrag = 190;
@@ -309,7 +309,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.width = 88;
             NPC.height = 180;
             NPC.lifeMax = 350000;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.defense = 82;
             NPC.value = 600000;
             NPC.npcSlots = 10;
@@ -1566,7 +1566,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 return;
             }
             Projectile.NewProjectile(NPC.GetSource_FromAI(), floor, Vector2.Zero, ModContent.ProjectileType<LichFireWaveColumn>(),
-                EnemyDamage.Projectile(DamageReapingTrail), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -facing * ReapingTrailHeight);
+                ExpertDamage.Projectile(DamageReapingTrail), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -facing * ReapingTrailHeight);
         }
 
         // Owl-Father-style connect check: the swing's reach plus the ground its forward push covers must
@@ -1945,7 +1945,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 landing = -floor.Y;
             }
             int slab = Projectile.NewProjectile(NPC.GetSource_FromAI(), ceiling + new Vector2(0f, 67f), new Vector2(hold, 0f),
-                ModContent.ProjectileType<LichCeilingCrag>(), EnemyDamage.Projectile(DamageCrag), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, landing);
+                ModContent.ProjectileType<LichCeilingCrag>(), ExpertDamage.Projectile(DamageCrag), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, landing);
             if (slab < Main.maxProjectiles)
             {
                 Main.projectile[slab].netUpdate = true;
@@ -2150,7 +2150,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 PreparePose();
                                 Vector2 velocity = aim.RotatedBy(MathHelper.ToRadians((shotIndex - 1) * 10f)) * 11f;
                                 int projectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity,
-                                    ModContent.ProjectileType<LichIchorFragment>(), EnemyDamage.Projectile(DamageFireLance), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                    ModContent.ProjectileType<LichIchorFragment>(), ExpertDamage.Projectile(DamageFireLance), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                                 Main.projectile[projectile].netUpdate = true;
                             }
                         }
@@ -2195,7 +2195,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, 1))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageSweepStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), ExpertDamage.Projectile(DamageSweepStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     // Hold the cocked pose; if the swing cannot reach yet, walk in and wind-pull the player until it can.
                     // Push-in per swing: the body drives forward over the last pushLead ticks of the tell (half speed)
@@ -2335,7 +2335,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, 1))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageSlamStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), ExpertDamage.Projectile(DamageSlamStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (Event(1, slamTell + 6))
                     {
@@ -2352,7 +2352,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             waveOrigin,
                             new Vector2(facing * LichFireWave.WaveSpeed, 0f),
                             ModContent.ProjectileType<LichFireWave>(),
-                            EnemyDamage.Projectile(DamageFireWave),
+                            ExpertDamage.Projectile(DamageFireWave),
                             3f,
                             Main.myPlayer,
                             NPC.whoAmI,
@@ -2412,7 +2412,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Event(0, DashTell))
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, Vector2.Zero,
-                            ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageDashStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                            ModContent.ProjectileType<LichStaffStrike>(), ExpertDamage.Projectile(DamageDashStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (Clock >= DashTell && Clock < DashTell + DashTicks && !dashStopped)
                     {
@@ -2500,7 +2500,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             if (Event(volley * 3 + index, firstTick + index * 8))
                             {
                                 Vector2 velocity = aim.RotatedBy(MathHelper.ToRadians((index - 1) * 10f)) * 10f;
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorFragment>(), EnemyDamage.Projectile(DamageFlankVolley), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorFragment>(), ExpertDamage.Projectile(DamageFlankVolley), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                             }
                         }
                     }
@@ -2560,7 +2560,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 spawnPoint,
                                 meteorVelocity,
                                 ModContent.ProjectileType<LichCataclysmMeteor>(),
-                                EnemyDamage.Projectile(DamageMeteor),
+                                ExpertDamage.Projectile(DamageMeteor),
                                 2f,
                                 Main.myPlayer,
                                 NPC.whoAmI,
@@ -2587,7 +2587,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             aim = (target.Center - StaffHead).SafeNormalize(Vector2.UnitY);
                             PreparePose();
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, aim * 6f, ModContent.ProjectileType<LichFuneralSkull>(), EnemyDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, NPC.target);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, aim * 6f, ModContent.ProjectileType<LichFuneralSkull>(), ExpertDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, NPC.target);
                         }
                     }
                     end = SkullPassTell + (SkullPassCount - 1) * SkullPassInterval + 44;
@@ -2636,7 +2636,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         for (int index = 0; index < WheelSkulls; index++)
                         {
                             Vector2 direction = aim.RotatedBy((index + 0.5f) * MathHelper.TwoPi / WheelSkulls);
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 120f, direction * 8f, ModContent.ProjectileType<LichFuneralSkull>(), EnemyDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -1f);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 120f, direction * 8f, ModContent.ProjectileType<LichFuneralSkull>(), ExpertDamage.Projectile(DamageSkull), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, -1f);
                         }
                     }
                     if (phase >= 2 && Event(1, 42))
@@ -2645,7 +2645,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             Vector2 direction = aim.RotatedBy(index * MathHelper.TwoPi / 12f);
                             Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + direction * 100f, direction * 3f,
-                                ModContent.ProjectileType<LichShadowflame>(), EnemyDamage.Projectile(DamageShadowflame), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                                ModContent.ProjectileType<LichShadowflame>(), ExpertDamage.Projectile(DamageShadowflame), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                         }
                     }
                     if (wheelStage == 0 && Event(2, 84))
@@ -2680,7 +2680,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             if (Event(index + 1, 12 + index * 10))
                             {
                                 Vector2 velocity = new Vector2(0f, -9f).RotatedBy(MathHelper.ToRadians((index - 3.5f) * 26f / 7f));
-                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorBolt>(), EnemyDamage.Projectile(DamageIchorRain), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, (float)Move.Rain);
+                                Projectile.NewProjectile(NPC.GetSource_FromAI(), StaffHead, velocity, ModContent.ProjectileType<LichIchorBolt>(), ExpertDamage.Projectile(DamageIchorRain), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial, (float)Move.Rain);
                             }
                         }
                     }
@@ -2773,7 +2773,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     int reapingCockTick = 24;
                     if (Event(0, 1))
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<LichStaffStrike>(), EnemyDamage.Projectile(DamageReapingStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<LichStaffStrike>(), ExpertDamage.Projectile(DamageReapingStrike), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                     }
                     if (authority && Clock == reapingCockTick)
                     {
@@ -2878,7 +2878,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                     floor - new Vector2(0f, 64f),
                                     Vector2.Zero,
                                     ModContent.ProjectileType<LichStoneSpike>(),
-                                    EnemyDamage.Projectile(DamageFissureSpike),
+                                    ExpertDamage.Projectile(DamageFissureSpike),
                                     3f,
                                     Main.myPlayer,
                                     NPC.whoAmI,
@@ -2923,7 +2923,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     }
                     if (Event(0, 72))
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), mark, Vector2.Zero, ModContent.ProjectileType<LichLandingPulse>(), EnemyDamage.Projectile(DamageTombfallPulse), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), mark, Vector2.Zero, ModContent.ProjectileType<LichLandingPulse>(), ExpertDamage.Projectile(DamageTombfallPulse), 0f, Main.myPlayer, NPC.whoAmI, EncounterSerial);
                         if (phase >= 2)
                         {
                             // Phase 2+ ruptures two flanking jagged stone spikes out of the earth around the Tombfall impact.
@@ -2937,7 +2937,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                         flankFloor - new Vector2(0f, 64f),
                                         Vector2.Zero,
                                         ModContent.ProjectileType<LichStoneSpike>(),
-                                        EnemyDamage.Projectile(DamageFlankSpike),
+                                        ExpertDamage.Projectile(DamageFlankSpike),
                                         2f,
                                         Main.myPlayer,
                                         NPC.whoAmI,

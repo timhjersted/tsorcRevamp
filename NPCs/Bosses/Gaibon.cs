@@ -29,7 +29,7 @@ namespace tsorcRevamp.NPCs.Bosses
         const int DamageFireball = 90;   // the fireball NPCs and burning spheres (contact damage)
         const int DamageLob = 88;        // Crystal Fire lob
         // Fireballs are NPCs spawned after stat scaling, so they get the difficulty-scaled value directly (ai3 carries it to clients).
-        static int FireballContact => EnemyDamage.ScaleContact(DamageFireball);
+        static int FireballContact => ExpertDamage.ScaleContact(DamageFireball);
 
         public void OnStagger(NPC npc)
         {
@@ -74,7 +74,7 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.value = 130000;
             NPC.noTileCollide = true;
             NPC.noGravity = true;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             despawnHandler = new NPCDespawnHandler(DustID.Torch);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
 
@@ -395,8 +395,8 @@ namespace tsorcRevamp.NPCs.Bosses
                     velocity += Target.velocity / 1.5f;
                     if (velocity != Vector2.Zero && Math.Abs(velocity.X) < -velocity.Y) //No throwing if it failed to find a valid trajectory, or if it'd throw at too shallow of an angle for players to dodge
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), EnemyDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), EnemyDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), ExpertDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1), ModContent.ProjectileType<CrystalFire>(), ExpertDamage.Projectile(DamageLob), 0.5f, Main.myPlayer);
                     }
                 }
             }

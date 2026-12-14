@@ -287,7 +287,7 @@ namespace tsorcRevamp.NPCs.Invaders
             BannerItem = ModContent.ItemType<Banners.GreatRedKnightBanner>();
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.GreatRedKnight.DespawnHandler"), Color.Red, DustID.RedTorch);
 
-            // Real expert damage (declared Expert hit before defense; spawns go through EnemyDamage.Projectile).
+            // Real expert damage (declared Expert hit before defense; spawns go through ExpertDamage.Projectile).
             redKnightsSpearDamage = 180;
             redMagicDamage = 160;
             redKnightsGreatDamage = 200;
@@ -781,7 +781,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Projectile.NewProjectile(NPC.GetSource_Death(), NPC.Center, Vector2.Zero,
                     ModContent.ProjectileType<CrimsonDominionController>(),
-                    EnemyDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer,
+                    ExpertDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer,
                     2f, Main.rand.NextFloat(MathHelper.Pi / 12f), NPC.whoAmI);
                 Terraria.Audio.SoundEngine.PlaySound(
                     SoundID.Item74 with { Volume = 0.8f, Pitch = -0.3f }, NPC.Center);

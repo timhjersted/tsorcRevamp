@@ -343,7 +343,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                                 foreach (int greekFireType in greekFireTypes)
                                 {
                                     Vector2 spillVelocity = new Vector2(Main.rand.NextFloat(-2f, 2f), Main.rand.NextFloat(-1.5f, slowestRise));
-                                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), spillPoint, spillVelocity, greekFireType, EnemyDamage.Projectile(72), 0, Main.myPlayer, 0, 0);
+                                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), spillPoint, spillVelocity, greekFireType, ExpertDamage.Projectile(72), 0, Main.myPlayer, 0, 0);
                                 }
                             }
                         }
@@ -503,7 +503,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
 
 
             //Set the damage numbers for every attack or projectile your boss uses here
-            //Real Expert damage per hit, before defense (spawns convert through EnemyDamage).
+            //Real Expert damage per hit, before defense (spawns convert through ExpertDamage).
             DamageNumbers = new Dictionary<string, int>
             {
                 ["BouncingFireballDamage"] = 32,
@@ -562,7 +562,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         int type = ProjectileID.Fireball;
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
                         shot1.friendly = false;
                         shot1.hostile = true;
                         shot1.timeLeft = 600;
@@ -576,7 +576,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         int type = ProjectileID.Fireball;
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
                         
                         shot1.friendly = false;
                         shot1.hostile = true;
@@ -592,7 +592,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         int type = ProjectileID.Fireball;
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX, speedY), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0, 1);
                         shot1.friendly = false;
                         shot1.hostile = true;
                         shot1.timeLeft = 600;
@@ -631,7 +631,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     {
                         int type = ProjectileID.CultistBossFireBallClone;
 
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
                         shot1.friendly = false;
                         shot1.hostile = true;
                         shot1.timeLeft = 600;
@@ -646,7 +646,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     {
                         int type = ProjectileID.CultistBossFireBallClone;
 
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
                         shot1.friendly = false;
                         shot1.hostile = true;
                         shot1.timeLeft = 600;
@@ -661,7 +661,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     {
                         int type = ProjectileID.CultistBossFireBallClone;
 
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, EnemyDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(speedX * 0.5f, speedY * 0.5f), type, ExpertDamage.Projectile((int)(DamageNumbers["BouncingFireballDamage"] * damageModifier)), 0f, Main.myPlayer, 0, 0);
                         shot1.friendly = false;
                         shot1.hostile = true;
                         shot1.timeLeft = 600;
@@ -713,7 +713,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     }
 
                     //Damage rides in ai[3]: NPC.damage isn't synced, and contact damage is checked on the hit player's client
-                    int fireballDamage = EnemyDamage.ScaleContact((int)(DamageNumbers["KillableFireballDamage"] * damageModifier));
+                    int fireballDamage = ExpertDamage.ScaleContact((int)(DamageNumbers["KillableFireballDamage"] * damageModifier));
 
                     foreach (Vector2 lantern in litLanterns)
                     {
@@ -757,12 +757,12 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                 {
                     if (Phase < 6)
                     {
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(shootSpeed.X * Main.rand.NextFloat(2.5f, 4.5f), shootSpeed.Y * Main.rand.NextFloat(2.5f, 4.5f)), projectileType, EnemyDamage.Projectile((int)(DamageNumbers["FlamethrowerDamage"] * damageModifier)), 0f, Main.myPlayer, 0);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(shootSpeed.X * Main.rand.NextFloat(2.5f, 4.5f), shootSpeed.Y * Main.rand.NextFloat(2.5f, 4.5f)), projectileType, ExpertDamage.Projectile((int)(DamageNumbers["FlamethrowerDamage"] * damageModifier)), 0f, Main.myPlayer, 0);
                         shot1.timeLeft = 70;
                     }
                     if (Phase == 6)
                     {
-                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(shootSpeed.X * Main.rand.NextFloat(2.5f, 4.5f), shootSpeed.Y * Main.rand.NextFloat(2.5f, 4.5f)), projectileType, EnemyDamage.Projectile((int)(DamageNumbers["FlamethrowerDamage"] * damageModifier)), 0f, Main.myPlayer, 1);
+                        Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(vector8.X, vector8.Y), new Vector2(shootSpeed.X * Main.rand.NextFloat(2.5f, 4.5f), shootSpeed.Y * Main.rand.NextFloat(2.5f, 4.5f)), projectileType, ExpertDamage.Projectile((int)(DamageNumbers["FlamethrowerDamage"] * damageModifier)), 0f, Main.myPlayer, 1);
                         shot1.timeLeft = 70;
                     }
                 }
@@ -847,14 +847,14 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
             {
                 if (MoveTimer > 120 && MoveTimer < 250 && MoveTimer % rightSideShotDelay == 0 && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X - 5, NPC.Center.Y - 140), new Vector2(Main.rand.NextFloat(0.5f, 3f), Main.rand.NextFloat(-5.5f, -1.5f)), ModContent.ProjectileType<PinwheelBallOfFire>(), EnemyDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
+                    Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X - 5, NPC.Center.Y - 140), new Vector2(Main.rand.NextFloat(0.5f, 3f), Main.rand.NextFloat(-5.5f, -1.5f)), ModContent.ProjectileType<PinwheelBallOfFire>(), ExpertDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
                     shot1.timeLeft = 360;
                     if (Phase == 1) shot1.timeLeft = 480;
                 }
 
                 if (MoveTimer > 120 && MoveTimer < 250 && (MoveTimer - 15) % leftSideShotDelay == 0 && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X - 5, NPC.Center.Y - 140), new Vector2(Main.rand.NextFloat(-3f, -0.5f), Main.rand.NextFloat(-5.5f, -1.5f)), ModContent.ProjectileType<PinwheelBallOfFire>(), EnemyDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
+                    Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X - 5, NPC.Center.Y - 140), new Vector2(Main.rand.NextFloat(-3f, -0.5f), Main.rand.NextFloat(-5.5f, -1.5f)), ModContent.ProjectileType<PinwheelBallOfFire>(), ExpertDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
                     shot1.timeLeft = 360;
                     if (Phase >= 1) shot1.timeLeft = 480;
                 }
@@ -866,7 +866,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(Main.rand.NextFloat(NPC.Center.X, NPC.Center.X + 120), NPC.Bottom.Y), new Vector2(0, Main.rand.NextFloat(-3.5f, -1.5f)), ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), EnemyDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(Main.rand.NextFloat(NPC.Center.X, NPC.Center.X + 120), NPC.Bottom.Y), new Vector2(0, Main.rand.NextFloat(-3.5f, -1.5f)), ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), ExpertDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
                     }
                 }
 
@@ -874,7 +874,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(Main.rand.NextFloat(NPC.Center.X - 120, NPC.Center.X), NPC.Bottom.Y), new Vector2(0, Main.rand.NextFloat(-3.5f, -1.5f)), ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), EnemyDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(Main.rand.NextFloat(NPC.Center.X - 120, NPC.Center.X), NPC.Bottom.Y), new Vector2(0, Main.rand.NextFloat(-3.5f, -1.5f)), ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), ExpertDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
                     }
                 }
 
@@ -883,7 +883,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Zombie81 with { Volume = 0.8f, Pitch = -1f, PitchVariance = 1f, MaxInstances = 5 }, NPC.Center); //wraith
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X, NPC.Center.Y - 30), new Vector2(0, Main.rand.NextFloat(0, -1f)), ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), EnemyDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X, NPC.Center.Y - 30), new Vector2(0, Main.rand.NextFloat(0, -1f)), ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), ExpertDamage.Projectile((int)(DamageNumbers["VolcanicEruptionDamage"] * damageModifier)), 0, Main.myPlayer, 0, 0);
                     }
                 }
             }
@@ -923,7 +923,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                             position += NPC.Center;
                             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 1f);
 
-                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 3f, ModContent.ProjectileType<BlindingPulse>(), EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
+                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 3f, ModContent.ProjectileType<BlindingPulse>(), ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
                             shot1.timeLeft = 90;
                         }
                     }
@@ -940,7 +940,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                             Vector2 position = new Vector2(0, 80).RotatedBy(i * MathHelper.Pi / 30f);
                             position += NPC.Center;
                             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 1f);
-                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
+                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
                             shot1.timeLeft = 105;
                         }
                         for (int i = 0; i < 20; i++)
@@ -948,7 +948,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                             Vector2 position = new Vector2(0, 80).RotatedBy(i * MathHelper.Pi / 10);
                             position += NPC.Center;
                             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 0.1f);
-                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity, ProjectileID.DemonSickle, EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
+                            Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity, ProjectileID.DemonSickle, ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier)), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -1191,7 +1191,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                         Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 1f);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 24), 0f, Main.myPlayer);
+                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 24), 0f, Main.myPlayer);
                             shot1.timeLeft = 105;
                         }
                     }
@@ -1208,7 +1208,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                         Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 1f);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 24), 0f, Main.myPlayer);
+                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 8f, ModContent.ProjectileType<BlindingPulse>(), ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 24), 0f, Main.myPlayer);
                             shot1.timeLeft = 105;
                         }
                     }
@@ -1225,7 +1225,7 @@ namespace tsorcRevamp.NPCs.Bosses.Pinwheel
                         Vector2 velocity = UsefulFunctions.Aim(NPC.Center, position, 1f);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 12f, ModContent.ProjectileType<BlindingPulse>(), EnemyDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 40), 0f, Main.myPlayer);
+                            Projectile shot1 = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), new Vector2(position.X, position.Y - 30), velocity * 12f, ModContent.ProjectileType<BlindingPulse>(), ExpertDamage.Projectile((int)(DamageNumbers["BlindingPulseDamage"] * damageModifier) + 40), 0f, Main.myPlayer);
                             shot1.timeLeft = 80;
                         }
                     }

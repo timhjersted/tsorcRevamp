@@ -112,13 +112,13 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const float PullSpeed = 10f;
         private const int SharedLifeHitInterval = 20;
 
-        private static readonly int PoisonTrailDamage = EnemyDamage.Projectile(160);
-        private static readonly int BlackFireDamage = EnemyDamage.Projectile(140);
-        private static readonly int StardustLaserDamage = EnemyDamage.Projectile(180);
-        private static readonly int NebulaShotDamage = EnemyDamage.Projectile(140);
-        private static readonly int SolarDetonationDamage = EnemyDamage.Projectile(180);
-        private static readonly int LightningStrikeDamage = EnemyDamage.Projectile(140);
-        private static readonly int DarkLaserDamage = EnemyDamage.Projectile(180);
+        private static readonly int PoisonTrailDamage = ExpertDamage.Projectile(160);
+        private static readonly int BlackFireDamage = ExpertDamage.Projectile(140);
+        private static readonly int StardustLaserDamage = ExpertDamage.Projectile(180);
+        private static readonly int NebulaShotDamage = ExpertDamage.Projectile(140);
+        private static readonly int SolarDetonationDamage = ExpertDamage.Projectile(180);
+        private static readonly int LightningStrikeDamage = ExpertDamage.Projectile(140);
+        private static readonly int DarkLaserDamage = ExpertDamage.Projectile(180);
 
         private static readonly Color PoisonColor = Color.YellowGreen;
         private static readonly Color NebulaColor = new Color(235, 90, 200);

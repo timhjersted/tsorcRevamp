@@ -112,7 +112,7 @@ namespace tsorcRevamp.NPCs.Enemies
             || tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<WaterFiendKraken>()));
 
         //Damage tiers preserved from the pre-puppet version: declared here in Expert units (raw x4) and
-        //converted once at each root spawn by EnemyDamage.Projectile, so in-game hits are unchanged.
+        //converted once at each root spawn by ExpertDamage.Projectile, so in-game hits are unchanged.
         int BubbleExpertDamage
         {
             get
@@ -657,7 +657,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     Vector2 aim = (player.Center - StaffTip).SafeNormalize(new Vector2(NPC.direction, 0f));
                     Vector2 velocity = aim.RotatedBy(Main.rand.NextFloat(-0.15f, 0.15f)) * 6f;
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity,
-                        ModContent.ProjectileType<Bubble>(), EnemyDamage.Projectile(BubbleExpertDamage), 1f, Main.myPlayer, 0f, 1f); //ai[1]=1: soaking mode
+                        ModContent.ProjectileType<Bubble>(), ExpertDamage.Projectile(BubbleExpertDamage), 1f, Main.myPlayer, 0f, 1f); //ai[1]=1: soaking mode
                 }
                 if (!Main.dedServ)
                 {
@@ -702,7 +702,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     if (Authority)
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom + new Vector2(NPC.direction * 20f, -22f), Vector2.Zero,
-                            ModContent.ProjectileType<QuaraTidalCrest>(), EnemyDamage.Projectile(CrestExpertDamage), 6f, Main.myPlayer, NPC.direction);
+                            ModContent.ProjectileType<QuaraTidalCrest>(), ExpertDamage.Projectile(CrestExpertDamage), 6f, Main.myPlayer, NPC.direction);
                     }
                 }
             }
@@ -739,7 +739,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 {
                     // ai[0] = the target this bubble drifts toward, locked here so every peer homes on the same player.
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, new Vector2(NPC.direction * 2f, -0.5f),
-                        ModContent.ProjectileType<QuaraBurstBubble>(), EnemyDamage.Projectile(BurstExpertDamage), 2f, Main.myPlayer, NPC.target);
+                        ModContent.ProjectileType<QuaraBurstBubble>(), ExpertDamage.Projectile(BurstExpertDamage), 2f, Main.myPlayer, NPC.target);
                 }
             }
             else if (AttackTimer >= BurstCastTicks + 20)
@@ -771,7 +771,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 {
                     //The cloud forms ON the player's position (its own 120t build-up is the escape window)
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), player.Center, Vector2.Zero,
-                        ModContent.ProjectileType<InkGeyser>(), EnemyDamage.Projectile(InkExpertDamage), 1f, Main.myPlayer, NPC.target);
+                        ModContent.ProjectileType<InkGeyser>(), ExpertDamage.Projectile(InkExpertDamage), 1f, Main.myPlayer, NPC.target);
                 }
             }
             else if (AttackTimer >= InkTelegraphTicks + 25)
@@ -796,7 +796,7 @@ namespace tsorcRevamp.NPCs.Enemies
                         // before their short 30-tick course correction begins.
                         Vector2 velocity = new Vector2(aim.X * 6f + spread * 1.15f, -8.2f + Math.Abs(spread) * 1.25f);
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity,
-                            ModContent.ProjectileType<GigasIceShard>(), EnemyDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
+                            ModContent.ProjectileType<GigasIceShard>(), ExpertDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
                             0.10f, IceGuidedThirty, NPC.target);
                     }
                 }
@@ -825,7 +825,7 @@ namespace tsorcRevamp.NPCs.Enemies
                         float spread = i - 1.5f;
                         Vector2 velocity = new Vector2(towardPlayer * (6.2f + spread * 0.45f), -9f + Math.Abs(spread));
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity,
-                            ModContent.ProjectileType<GigasIceShard>(), EnemyDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
+                            ModContent.ProjectileType<GigasIceShard>(), ExpertDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
                             0f, IceOverflightThirty, NPC.target);
                     }
                 }
@@ -856,7 +856,7 @@ namespace tsorcRevamp.NPCs.Enemies
                             continue;
                         }
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), spawn, Vector2.Zero,
-                            ModContent.ProjectileType<QuaraFrostSprite>(), EnemyDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
+                            ModContent.ProjectileType<QuaraFrostSprite>(), ExpertDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
                             spawned * 15f, NPC.target);
                         spawned++;
                     }
@@ -1055,7 +1055,7 @@ namespace tsorcRevamp.NPCs.Enemies
                             Vector2 direction = (target - StaffTip).SafeNormalize(new Vector2(NPC.direction, 0f));
                             Vector2 velocity = direction.RotatedBy((i - 1.5f) * 0.10f) * Main.rand.NextFloat(8.5f, 10.5f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity,
-                                ModContent.ProjectileType<GigasIceShard>(), EnemyDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
+                                ModContent.ProjectileType<GigasIceShard>(), ExpertDamage.Projectile(IceExpertDamage), 1f, Main.myPlayer,
                                 0.12f, IceWaterIgniter, -1f);
                         }
                     }
@@ -1085,7 +1085,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 return;
             }
             Projectile.NewProjectile(NPC.GetSource_FromAI(), ground - new Vector2(0f, 8f), Vector2.Zero,
-                ModContent.ProjectileType<QuaraWaterResidue>(), EnemyDamage.Projectile(IceExpertDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<QuaraWaterResidue>(), ExpertDamage.Projectile(IceExpertDamage), 0f, Main.myPlayer);
         }
 
         static Vector2 FindGroundPoint(Vector2 worldPosition, int maxTilesDown)

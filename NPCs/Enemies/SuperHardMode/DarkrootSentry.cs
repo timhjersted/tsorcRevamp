@@ -38,15 +38,15 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
     [LegacyName("OolacileKnight")]
     public class DarkrootSentry : PuppetNPC, IHumanoidMeleeHitEffects
     {
-        // ── Damage: declared Expert damage before defense, converted once by EnemyDamage.Projectile ──────────
-        public const int HewExpertDamage = 260;
-        public const int UnderhandExpertDamage = 280;
-        public const int PierceExpertDamage = 300;
-        public const int MeasureExpertDamage = 256;
-        public const int AdvanceExpertDamage = 300;
-        public const int ThornExpertDamage = 224;
-        public const int RootExpertDamage = 280;
-        public const int LashExpertDamage = 272;
+        // ── Damage: declared Expert damage before defense, converted once by ExpertDamage.Projectile ──────────
+        public const int HewExpertDamage = 208;
+        public const int UnderhandExpertDamage = 224;
+        public const int PierceExpertDamage = 240;
+        public const int MeasureExpertDamage = 200;
+        public const int AdvanceExpertDamage = 240;
+        public const int ThornExpertDamage = 168;
+        public const int RootExpertDamage = 216;
+        public const int LashExpertDamage = 208;
 
         const string HewName = "Briar Hew";
         const string OathName = "Oathkeeper";
@@ -145,7 +145,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         protected override Color PuppetSkinColor => Color.Black;
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyDarkrootHalberd>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(HewExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(HewExpertDamage);
         protected override int RangedDamage => 0;
         protected override bool HoldAttackSelection => true;
         protected override bool ShowWeaponDuringNeutral => true;
@@ -356,13 +356,13 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         //   Underhand only if the target is alive, on the committed side and within 112px (checked before the
         //   pause re-faces). Pierce only if same side and within 144px at the underhand's end. A failed gate goes
         //   straight to the 42t recovery. Live starts 58t apart; second live starts 43t after the first ends (>= 30).
-        static MeleeComboStep HalberdCut(ComboMotion motion, int tell, int easeOut, int pause, float damageMult) => new MeleeComboStep
+        static MeleeComboStep HalberdCut(ComboMotion motion, int tell, int easeOut, int pause, int expertDamage) => new MeleeComboStep
         {
             Motion = motion,
             TelegraphTicks = tell,
             AttackTicks = 8 + easeOut,
             PostStepPause = pause,
-            DamageMult = damageMult,
+            ExpertDamageOverride = expertDamage,
             ReachMult = 1f,
             SwingSpeedMult = 1f,
             Ease = SwingEaseStyle.Weighted,
@@ -377,15 +377,15 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             new MeleeCombo
             {
                 Name = HewName, BaseWeight = 100, Preferred = ComboRangeBand.Any, RecoveryTicks = 32, InitialFlashColor = Accent,
-                Steps = new[] { HalberdCut(ComboMotion.OverheadArc, HewTellTicks, 34, 0, 1f) },
+                Steps = new[] { HalberdCut(ComboMotion.OverheadArc, HewTellTicks, 34, 0, HewExpertDamage) },
             },
             new MeleeCombo
             {
                 Name = OathName, BaseWeight = 100, Preferred = ComboRangeBand.Any, RecoveryTicks = 42, InitialFlashColor = Accent,
                 Steps = new[]
                 {
-                    HalberdCut(ComboMotion.OverheadArc, HewTellTicks, 34, 16, 1f),
-                    HalberdCut(ComboMotion.UnderhandArc, 0, 32, 0, UnderhandExpertDamage / (float)HewExpertDamage),
+                    HalberdCut(ComboMotion.OverheadArc, HewTellTicks, 34, 16, HewExpertDamage),
+                    HalberdCut(ComboMotion.UnderhandArc, 0, 32, 0, UnderhandExpertDamage),
                 },
             },
         };
@@ -735,8 +735,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 if (!_customArmed)
                 {
-                    float damageMult = _customExpertDamage / (float)HewExpertDamage;
-                    DoComboMeleeHit(new MeleeComboStep { DamageMult = damageMult, ReachMult = 1.2f });
+                    DoComboMeleeHit(new MeleeComboStep { ExpertDamageOverride = _customExpertDamage, ReachMult = 1.2f });
                     _customArmed = true;
                 }
 
@@ -1553,7 +1552,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 _releasedMask |= firstRelease ? 1 : 2;
                 Vector2 muzzle = PuppetSpearTipPosition;
-                int damage = EnemyDamage.Projectile(ThornExpertDamage);
+                int damage = ExpertDamage.Projectile(ThornExpertDamage);
 
                 for (int ray = -1; ray <= 1; ray++)
                 {
@@ -1706,7 +1705,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             if (elapsed == LashRelease && Server)
             {
                 int index = Projectile.NewProjectile(NPC.GetSource_FromAI(), _lashControls[0], Vector2.Zero, ModContent.ProjectileType<DarkrootVine>(),
-                    EnemyDamage.Projectile(LashExpertDamage), 2f, Main.myPlayer, NPC.whoAmI, _serial, 0f);
+                    ExpertDamage.Projectile(LashExpertDamage), 2f, Main.myPlayer, NPC.whoAmI, _serial, 0f);
 
                 if (index >= 0 && index < Main.maxProjectiles && Main.projectile[index].ModProjectile is DarkrootVine vine)
                 {
@@ -1870,7 +1869,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 return;
             }
 
-            int damage = EnemyDamage.Projectile(RootExpertDamage);
+            int damage = ExpertDamage.Projectile(RootExpertDamage);
             for (int slot = 0; slot < 3; slot++)
             {
                 if ((validMask & (1 << slot)) == 0)

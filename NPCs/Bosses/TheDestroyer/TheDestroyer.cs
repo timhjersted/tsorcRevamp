@@ -594,7 +594,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                         Vector2 dropPosition = BombBayPosition(npc);
                         Vector2 dropVelocity = new Vector2(head.velocity.X * 0.12f, 2.5f);
                         int projectileIndex = Projectile.NewProjectile(npc.GetSource_FromAI(), dropPosition, dropVelocity,
-                            ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(BombDamage), 9f,
+                            ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(BombDamage), 9f,
                             Main.myPlayer, 0f, 0f, EnemyFirebomb.DestroyerDrop);
                         if (projectileIndex < Main.maxProjectiles)
                         {
@@ -1986,7 +1986,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
 
             Vector2 beamDirection = initialAim ?? direction;
             return Projectile.NewProjectile(emitter.GetSource_FromAI(), muzzle, beamDirection,
-                ModContent.ProjectileType<DestroyerHullLaser>(), EnemyDamage.Projectile(LaserDamage), 0f,
+                ModContent.ProjectileType<DestroyerHullLaser>(), ExpertDamage.Projectile(LaserDamage), 0f,
                 Main.myPlayer, timingTicks, emitter.whoAmI, portMode);
         }
 
@@ -2326,7 +2326,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
 
                             Vector2 dropVelocity = new Vector2(npc.velocity.X * 0.12f, 2.5f);
                             int projectileIndex = Projectile.NewProjectile(segment.GetSource_FromAI(), dropPosition, dropVelocity,
-                                ModContent.ProjectileType<ProximityMine>(), EnemyDamage.Projectile(BombDamage), 2f,
+                                ModContent.ProjectileType<ProximityMine>(), ExpertDamage.Projectile(BombDamage), 2f,
                                 Main.myPlayer, 0f, 0f, npc.whoAmI + 1);
 
                             if (projectileIndex < Main.maxProjectiles)
@@ -2445,7 +2445,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 {
                     Vector2 launchHeading = (aim + outward * 0.45f).SafeNormalize(outward);
                     Projectile.NewProjectile(segment.GetSource_FromAI(), nozzle, launchHeading * ProximityMineRocket.Speed,
-                        ModContent.ProjectileType<ProximityMineRocket>(), EnemyDamage.Projectile(MissileDamage),
+                        ModContent.ProjectileType<ProximityMineRocket>(), ExpertDamage.Projectile(MissileDamage),
                         2f, Main.myPlayer, 0f, targetPlayerArg, head.whoAmI + 1);
                 }
 
@@ -2601,7 +2601,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                     lockedOrigin = npc.Center + lockedDirection * (28f * npc.scale);
                     npc.netUpdate = true;
                     Projectile.NewProjectile(npc.GetSource_FromAI(), lockedOrigin, lockedDirection,
-                        ModContent.ProjectileType<DestroyerMawBeam>(), EnemyDamage.Projectile(MawDamage), 0f,
+                        ModContent.ProjectileType<DestroyerMawBeam>(), ExpertDamage.Projectile(MawDamage), 0f,
                         Main.myPlayer, npc.whoAmI, lockedDirection.ToRotation(), sweepSign);
                 }
 
@@ -2699,7 +2699,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 {
                     Vector2 facing = firstAngle.ToRotationVector2();
                     Projectile.NewProjectile(npc.GetSource_FromAI(), Mouth(npc), facing,
-                        ModContent.ProjectileType<DestroyerMawBeam>(), EnemyDamage.Projectile(MawDamage), 0f,
+                        ModContent.ProjectileType<DestroyerMawBeam>(), ExpertDamage.Projectile(MawDamage), 0f,
                         Main.myPlayer, npc.whoAmI, firstAngle, DestroyerMawBeam.RunawayMode);
                 }
 
@@ -2832,7 +2832,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                 {
                     Vector2 facing = (npc.rotation - MathHelper.PiOver2).ToRotationVector2();
                     Projectile.NewProjectile(npc.GetSource_FromAI(), Mouth(npc), facing,
-                        ModContent.ProjectileType<DestroyerMawBeam>(), EnemyDamage.Projectile(MawDamage), 0f,
+                        ModContent.ProjectileType<DestroyerMawBeam>(), ExpertDamage.Projectile(MawDamage), 0f,
                         Main.myPlayer, npc.whoAmI, 0f, DestroyerMawBeam.ThrashMode);
                 }
 
@@ -4081,7 +4081,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
             {
                 probeExploded = true;
                 Projectile.NewProjectile(npc.GetSource_Death(), npc.Center, Vector2.Zero,
-                    ModContent.ProjectileType<DestroyerProbeExplosion>(), EnemyDamage.Projectile(ProbeExplosionDamage), 5f,
+                    ModContent.ProjectileType<DestroyerProbeExplosion>(), ExpertDamage.Projectile(ProbeExplosionDamage), 5f,
                     Main.myPlayer);
             }
             else if (npc.type == NPCID.TheDestroyer && Main.netMode != NetmodeID.MultiplayerClient)
@@ -4265,7 +4265,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                     {
                         probeExploded = true;
                         Projectile.NewProjectile(npc.GetSource_FromAI(), npc.Center, Vector2.Zero,
-                            ModContent.ProjectileType<DestroyerProbeExplosion>(), EnemyDamage.Projectile(ProbeExplosionDamage), 5f,
+                            ModContent.ProjectileType<DestroyerProbeExplosion>(), ExpertDamage.Projectile(ProbeExplosionDamage), 5f,
                             Main.myPlayer);
                         npc.life = 0;
                         npc.HitEffect();
@@ -4390,7 +4390,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                         {
                             Vector2 shotVelocity = probeAimDirection * 14.5f;
                             int shotIndex = Projectile.NewProjectile(npc.GetSource_FromAI(), nozzle, shotVelocity,
-                                ModContent.ProjectileType<TetsujinLaser>(), EnemyDamage.Projectile(ProbeShotDamage), 2f,
+                                ModContent.ProjectileType<TetsujinLaser>(), ExpertDamage.Projectile(ProbeShotDamage), 2f,
                                 Main.myPlayer);
                             if (shotIndex >= 0 && shotIndex < Main.maxProjectiles)
                             {
@@ -4523,7 +4523,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
                         float spread = Main.rand.NextFloat(-0.07f, 0.07f);
                         Vector2 breathVelocity = probeAimDirection.RotatedBy(spread) * 8.5f;
                         Projectile.NewProjectile(npc.GetSource_FromAI(), nozzle, breathVelocity,
-                            ModContent.ProjectileType<FireBreath>(), EnemyDamage.Projectile(ProbeBreathDamage), 0f,
+                            ModContent.ProjectileType<FireBreath>(), ExpertDamage.Projectile(ProbeBreathDamage), 0f,
                             Main.myPlayer);
                     }
 
@@ -4562,7 +4562,7 @@ namespace tsorcRevamp.NPCs.Bosses.TheDestroyer
             {
                 Vector2 aim = (targetPlayer.Center - npc.Center).SafeNormalize(probeAimDirection);
                 int laser = Projectile.NewProjectile(npc.GetSource_FromAI(), npc.Center, aim,
-                    ModContent.ProjectileType<DestroyerHullLaser>(), EnemyDamage.Projectile(LaserDamage), 0f,
+                    ModContent.ProjectileType<DestroyerHullLaser>(), ExpertDamage.Projectile(LaserDamage), 0f,
                     Main.myPlayer, ProbeLaserTellTicks, npc.whoAmI, -1f);
                 if (laser < Main.maxProjectiles)
                 {

@@ -303,7 +303,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
 
         // Knife (front hand, only out for its attacks).
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyTibianAmazonKnife>();
-        protected override int MeleeDamage => EnemyDamage.Projectile(SwipeExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(SwipeExpertDamage);
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Dagger;
         protected override MeleeCombo[] MeleeComboPoolOverride => KnifeCombos;
         protected override Vector2 MeleeHandleNorm => KnifeHandleNorm;
@@ -342,7 +342,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
         protected override int AimLockTicks => AimLockTickCount;
         protected override int ChainRecoveryPerExtraShot => ChainRecoveryTicksPerExtraShot;
         protected override int RangedWeaponItemType => ModContent.ItemType<EnemyManhunterBow>();
-        protected override int RangedDamage => EnemyDamage.Projectile(ArrowExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(ArrowExpertDamage);
         protected override float RangedRange => MaxShotRange;
         protected override float MinRangedRange => MinShotRange;
         protected override int RangedTelegraphTicks => DrawTicks;
@@ -395,7 +395,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
             NPC.defense = 5;
             NPC.value = 630;
             NPC.knockBackResist = 0.6f;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.ManHunterBanner>();
 
@@ -1039,7 +1039,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
             Vector2 launch = LobLaunchDirection() * ManHunterLobArrow.AscendSpeed;
 
             Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, launch,
-                ModContent.ProjectileType<ManHunterLobArrow>(), EnemyDamage.Projectile(LobExpertDamage), 0f, Main.myPlayer,
+                ModContent.ProjectileType<ManHunterLobArrow>(), ExpertDamage.Projectile(LobExpertDamage), 0f, Main.myPlayer,
                 landing.X, landing.Y, descentDirection);
         }
 

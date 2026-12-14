@@ -54,7 +54,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             NPC.npcSlots = 7;
             NPC.width = 50;
             NPC.height = 120;
-            EnemyDamage.SetContact(NPC, 220); // weapon hits only: ModifyCollisionData keeps the body harmless
+            ExpertDamage.Contact(NPC, 220); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 70;
             NPC.lifeMax = 300000; // the Expert total
             NPC.HitSound = SoundID.NPCHit1;
@@ -178,7 +178,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), orbSpot, Vector2.Zero, ModContent.ProjectileType<DemonDoomOrb>(), EnemyDamage.Projectile(orbBoltDamage), 0f, Main.myPlayer, NPC.target, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), orbSpot, Vector2.Zero, ModContent.ProjectileType<DemonDoomOrb>(), ExpertDamage.Projectile(orbBoltDamage), 0f, Main.myPlayer, NPC.target, NPC.whoAmI);
                     }
                 }
 

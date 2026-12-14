@@ -48,7 +48,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.height = 40;
             NPC.width = 20;
             Music = 12;
-            EnemyDamage.SetContact(NPC, 200);
+            ExpertDamage.Contact(NPC, 200);
             NPC.defense = 80;
             NPC.lifeMax = 300000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -66,34 +66,35 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         const float TRAIL_LENGTH = 12;
 
         // Every projectile value below is declared as the Expert hit (before defense) and converted to the spawn
-        // damage Terraria expects by EnemyDamage.Projectile, so Normal/Master scale from it automatically.
+        // damage Terraria expects by ExpertDamage.Projectile, so Normal/Master scale from it automatically.
         // Phase 1 (classic caster AI)
-        public static int meteorDamage = EnemyDamage.Projectile(100);
-        public static int deathBallDamage = EnemyDamage.Projectile(260);
-        public static int poisonStrikeDamage = EnemyDamage.Projectile(180);
-        public static int holdBallDamage = EnemyDamage.Projectile(130);
-        public static int phaseOneDragoonLanceDamage = EnemyDamage.Projectile(250);
-        public static int armageddonDamage = EnemyDamage.Projectile(230);
-        public static int gravityBallDamage = EnemyDamage.Projectile(140);
-        public static int crazedPurpleCrushDamage = EnemyDamage.Projectile(160);
-        public static int shadowShotDamage = EnemyDamage.Projectile(160);
-        public static int iceStormDamage = EnemyDamage.Projectile(140);
-        public static int darkArrowDamage = EnemyDamage.Projectile(170);
-        public static int stormWaveDamage = EnemyDamage.Projectile(300);
+        public static int meteorDamage = ExpertDamage.Projectile(100);
+        public static int deathBallDamage = ExpertDamage.Projectile(260);
+        public static int poisonStrikeDamage = ExpertDamage.Projectile(180);
+        public static int holdBallDamage = ExpertDamage.Projectile(130);
+        public static int phaseOneDragoonLanceDamage = ExpertDamage.Projectile(250);
+        public static int armageddonDamage = ExpertDamage.Projectile(230);
+        public static int gravityBallDamage = ExpertDamage.Projectile(140);
+        public static int crazedPurpleCrushDamage = ExpertDamage.Projectile(160);
+        public static int shadowShotDamage = ExpertDamage.Projectile(160);
+        public static int iceStormDamage = ExpertDamage.Projectile(140);
+        public static int darkArrowDamage = ExpertDamage.Projectile(170);
+        public static int stormWaveDamage = ExpertDamage.Projectile(300);
 
         // Phase 2
-        public static int dragoonLanceDamage = EnemyDamage.Projectile(240);
+        public static int dragoonLanceDamage = ExpertDamage.Projectile(240);
         // Divine Spark is a GenericLaser: it hits through Player.Hurt(Projectile.damage * 4), which skips the
         // difficulty multiplier, so this 380 lands as 380 in every difficulty rather than scaling.
-        public static int divineSparkDamage = EnemyDamage.Projectile(380);
-        public static int darkFlowDamage = EnemyDamage.Projectile(180);
-        public static int antiMatDamage = EnemyDamage.Projectile(300);
-        public static int darkSlashDamage = EnemyDamage.Projectile(100); // Dark Wave crescents (Ultima Weapon, Teleporting Slashes)
-        public static int bodySlamWaveDamage = EnemyDamage.Projectile(120); // The 50 Dark Waves from the Ultima Weapon drop-slam
-        public static int swordProjectileDamage = EnemyDamage.Projectile(300);
-        public static int freezeBoltDamage = EnemyDamage.Projectile(280);
+        private const int DivineSparkExpertDamage = 332;
+        private const int DropSlamExpertDamage = 368;
+        public static int darkFlowDamage = ExpertDamage.Projectile(180);
+        public static int antiMatDamage = ExpertDamage.Projectile(300);
+        public static int darkSlashDamage = ExpertDamage.Projectile(100); // Dark Wave crescents (Ultima Weapon, Teleporting Slashes)
+        public static int bodySlamWaveDamage = ExpertDamage.Projectile(120); // The 50 Dark Waves from the Ultima Weapon drop-slam
+        public static int swordProjectileDamage = ExpertDamage.Projectile(300);
+        public static int freezeBoltDamage = ExpertDamage.Projectile(280);
         public static int confinedBlastDamage = 250; //Direct Player.Hurt (not a projectile), so not converted. Very high because it isn't compensating for doubling/quadrupling, and is very easy to dodge
-        public static int arrowRainDamage = EnemyDamage.Projectile(210);
+        public static int arrowRainDamage = ExpertDamage.Projectile(210);
         #endregion
 
         #region First Phase Vars
@@ -176,12 +177,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 NPC.knockBackResist = 0.2f;
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    EnemyDamage.SetContact(NPC, 95);
+                    ExpertDamage.Contact(NPC, 95);
                 }
             }
             else if (!firstPhase && Main.netMode != NetmodeID.MultiplayerClient)
             {
-                EnemyDamage.SetContact(NPC, 200);
+                ExpertDamage.Contact(NPC, 200);
             }
             NPC.netUpdate = true;
         }
@@ -1031,7 +1032,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 NPC.noTileCollide = false;
                 NPC.velocity = Vector2.Zero;
                 //Do not get hit by this.
-                EnemyDamage.SetContact(NPC, 600);
+                ExpertDamage.Contact(NPC, DropSlamExpertDamage);
             }
 
             if (AttackModeCounter >= 600 && AttackModeCounter < 630)
@@ -1084,7 +1085,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
 
                         NPC.velocity = Vector2.Zero;
-                        EnemyDamage.SetContact(NPC, 200);
+                        ExpertDamage.Contact(NPC, 200);
                         NPC.noGravity = false;
                         hitGround = true;
                     }
@@ -1546,7 +1547,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 }
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, new Vector2(1, 0).RotatedBy(initialTargetRotation), ModContent.ProjectileType<DarkDivineSpark>(), divineSparkDamage, 0.5f, Main.myPlayer, direction * 999, NPC.whoAmI);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, new Vector2(1, 0).RotatedBy(initialTargetRotation), ModContent.ProjectileType<DarkDivineSpark>(), ExpertDamage.Projectile(DivineSparkExpertDamage), 0.5f, Main.myPlayer, direction * 999, NPC.whoAmI);
                     Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Item/MasterBuster"), NPC.Center);
                 }
             }
@@ -2672,14 +2673,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 }
                 if (chargeDamageFlag == true)
                 {
-                    EnemyDamage.SetContact(NPC, 120);
+                    ExpertDamage.Contact(NPC, 120);
                     NPC.knockBackResist = 0;
                     chargeDamage++;
                 }
                 if (chargeDamage >= 96)
                 {
                     chargeDamageFlag = false;
-                    EnemyDamage.SetContact(NPC, 95);
+                    ExpertDamage.Contact(NPC, 95);
                     NPC.knockBackResist = 0.2f;
                     chargeDamage = 0;
                 }

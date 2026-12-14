@@ -731,7 +731,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 expertHit = (int)(expertHit * HardmodeDamageMultiplier);
             }
 
-            return EnemyDamage.Projectile(expertHit);
+            return ExpertDamage.Projectile(expertHit);
         }
 
         private void FireOracle(Vector2 velocity)

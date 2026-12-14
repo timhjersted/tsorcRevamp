@@ -31,7 +31,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.width = 42;
             NPC.height = 42;
             NPC.aiStyle = 6;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, ContactExpertDamage);
             WormStaggerCrash.Configure(NPC); // head owns the bar, body hits feed it at half; the crash ends itself
             NPC.defense = 20;
             NPC.boss = true;
@@ -58,7 +58,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         public static int[] bodyTypes;
 
         // Real Expert damage per hit, before defense.
-        const int DamageContact = 320;
+        const int ContactExpertDamage = 260;
 
         WormStaggerCrash crash;
         // Lazily per instance: ModNPCs are MemberwiseCloned, so an initializer would share one crash across every copy.

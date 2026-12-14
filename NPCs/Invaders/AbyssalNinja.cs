@@ -36,9 +36,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int RangedWeaponItemType => ModContent.ItemType<AbyssalStar>();
         protected override int SecondaryRangedWeaponItemType => ModContent.ItemType<HeavyCrossbow>();
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Broadsword;
-        protected override int MeleeDamage => EnemyDamage.Projectile(320);
-        protected override int RangedDamage => EnemyDamage.Projectile(220);
-        protected override int SecondaryRangedDamage => EnemyDamage.Projectile(280);
+        protected override int MeleeDamage => ExpertDamage.Projectile(320);
+        protected override int RangedDamage => ExpertDamage.Projectile(220);
+        protected override int SecondaryRangedDamage => ExpertDamage.Projectile(280);
         protected override int EstusChargesMax => 4;
         protected override int HealCooldownTicks => 10 * 60;
         protected override bool CanBeginEstusHeal => Neutral && _move == Move.None && _pendingTier <= _tier && !_withdrawing && !HasOwnedHazards();

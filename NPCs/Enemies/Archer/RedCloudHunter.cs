@@ -24,10 +24,10 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
     {
         // ── Frostburn Arrow ──────────────────────────────────────────────────────────────────────────────────
         // Legacy ArcherAI: 100t cycle, aim 50t, aim locked (red flash) 15t before the release, 13 px/t.
-        // Legacy spawn damage 30 / 45 / 75 x4 = Expert 120 / 180 / 300 by tier.
-        private const int PreHardmodeArrowExpertDamage = 120;
-        private const int HardmodeArrowExpertDamage = 180;
-        private const int SuperHardmodeArrowExpertDamage = 300;
+        // Expert damage per arrow, including Turnabout Shot.
+        private const int PreHardmodeArrowExpertDamage = 96;
+        private const int HardmodeArrowExpertDamage = 156;
+        private const int SuperHardmodeArrowExpertDamage = 200;
         private const float ArrowSpeedPixels = 13f;
         private const int DrawTicks = 50;
         private const int AimLockTickCount = 15;
@@ -38,6 +38,10 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
         // Legacy CombatTempoProfile.Elite: each chained shot added 17t to the post-chain recovery.
         private const int ChainRecoveryTicksPerExtraShot = 17;
         private const float MaxShotRange = 700f;
+        // Reacquire blink: 5s between blinks; land at most 36 tiles out (horizontal) so the landing plus its vertical
+        // scatter stays inside MaxShotRange (43.75 tiles).
+        private const int TeleportCooldownTicks = 300;
+        private const int TeleportLandingRangeTiles = 36;
         private static readonly Color FrostGlintLight = new Color(0.2f, 0.45f, 0.6f);
 
         // ── Turnabout Shot ───────────────────────────────────────────────────────────────────────────────────
@@ -142,7 +146,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
         protected override int AimLockTicks => _turnabout ? TurnaboutAimLockTicks : AimLockTickCount;
         protected override int ChainRecoveryPerExtraShot => ChainRecoveryTicksPerExtraShot;
         protected override int RangedWeaponItemType => ModContent.ItemType<EnemyRedCloudHunterBow>();
-        protected override int RangedDamage => EnemyDamage.Projectile(_arrowExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(_arrowExpertDamage);
         protected override float RangedRange => MaxShotRange;
         // Legacy had no minimum: cornered, he still shoots point-blank.
         protected override float MinRangedRange => 0f;
@@ -211,7 +215,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
             NPC.value = 5210; // life / 1.15 bc rare : was 650
             NPC.knockBackResist = 0.6f;
             NPC.buffImmune[BuffID.Confused] = true;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.RedCloudHunterBanner>();
             _arrowExpertDamage = PreHardmodeArrowExpertDamage;
@@ -247,8 +251,12 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
             hunterGlobalNPC.AdvanceAndShootSpeedMultiplier = 1.5f;
             hunterGlobalNPC.AdvanceAndShootAccelerationMultiplier = 1.4f;
 
-            // LOS-loss blink (the legacy canTeleport migration: Normal style).
+            // LOS-loss blink (the legacy canTeleport migration: Normal style). Lands within shot range, then a 5s
+            // cooldown: the 140t telegraph lets the player step out of sight, and with no cooldown he chained blinks
+            // across bridges without ever drawing.
             hunterGlobalNPC.CanTeleport = true;
+            hunterGlobalNPC.NormalTeleportCooldownTicks = TeleportCooldownTicks;
+            hunterGlobalNPC.TeleportReacquireRangeTiles = TeleportLandingRangeTiles;
 
             // Threat cloak: a hit has a 10% chance to cloak him for 3s (faint 6% silhouette).
             hunterGlobalNPC.CanGoInvisible = true;

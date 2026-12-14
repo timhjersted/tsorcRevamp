@@ -13,6 +13,7 @@ using Terraria.DataStructures;
 using Terraria.ModLoader.IO;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.NPCs.Invaders;
+using tsorcRevamp.Utilities;
 using tsorcRevamp.Content.Items.Weapons.Summon;
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords.BroadswordRework.Utilities._Extensions;
 using tsorcRevamp.Systems;
@@ -23,8 +24,8 @@ using tsorcRevamp.Content.Items.Accessories.Mobility.Wings;
 namespace tsorcRevamp.NPCs.FriendlyPuppets
 {
     /// <summary>
-    /// Copies the triggering player's appearance and hotbar weapons, then adapts current named-invader timings to
-    /// their real item use. Summoners unlock one-use echoes of defeated invaders at 90% health, excluding Kahlrun.
+    /// Copies the triggering player's appearance and inventory weapons, then adapts current named-invader timings to
+    /// their real item use. Summoners unlock one-use echoes of defeated invaders from the opening move, excluding Kahlrun.
     ///
     /// Authority:
     ///   server — target, host, state, active weapon slot (shuffled bag), movement (SmartFighter4 waypoint mode), HP,
@@ -37,7 +38,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
     /// One primary echo lives at a time. Death returns a summon card until the finite defeated-invader pool is spent.
     /// </summary>
     [AutoloadBossHead]
-    public class MirrorInvader : HostileMirrorPuppetNPC, IEnemyWhipOwner
+    public class MirrorInvader : HostileMirrorPuppetNPC, IEnemyWhipOwner, IDebugAttackLabel
     {
         // PLACEHOLDER sprite (copy of StuddedLeatherWarrior) — replace with bespoke art.
         // Overrides MirrorPuppetNPC's InvisibleNothingProj so NPC browsers and the Bestiary have a visible icon.
@@ -65,8 +66,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             Whipping = 7
         }
 
-        /// <summary>Hotbar slots copied (all 10, §12.11 #2).</summary>
-        private const int HotbarSlots = 10;
+        /// <summary>Main inventory, excluding coins, ammo and the cursor.</summary>
+        private const int InventorySlots = 50;
 
         // ── Tuning (ESTIMATE — first pass) ────────────────────────────────────────────────────────
         /// <summary>Authored life, used only where the EnemyBalance registry has no value (pre-Hardmode debug spawns).
@@ -76,7 +77,11 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// <summary>Minimum gap between Dark Souls hurt voices (2 s), the same as the player's own.</summary>
         private const uint HurtVoiceCooldownTicks = 120;
 
-        private const int WeaponSwitchTicks = 20;
+        private const int WeaponSwitchTicks = 12;
+        private const int MaxWeaponTicks = 360;
+        private const int MinimumTellTicks = 30;
+        // Real Expert damage per hit before defense. Copied items retain their own capped damage.
+        private const int WhipExpertDamage = 180;
         private const int RetargetIntervalTicks = 30;
         /// <summary>Players further than this are not hunted (90 tiles).</summary>
         private const float TargetLeash = 90f * 16f;
@@ -147,12 +152,13 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private const float DrinkPoseStartFraction = 0.05f;
 
         // Summoner ritual: 48t raise + 12t sweep, then 30t harmless materialization on validated ground.
-        // The 90% health unlock latches; later deaths return a summon card after a 90t replacement delay.
+        // One opening echo, then one per death until the encounter's roster is spent.
         private const int SummonHoldTicks = 48;
         private const int SummonSweepTicks = 12;
         private const int SummonCooldownTicks = 90;
-        private const float SummonHealthFraction = 0.9f;
-        private const float SummonPointDistance = 3f * 16f;
+        private const int SummonRecoveryTicks = 45;
+        private int _summonRecovery;
+        private bool _summonBlocked;
         /// <summary>Exact echo life in every difficulty, requested 2026-11-19.</summary>
         internal const int MirrorAddLife = 25000;
         private const int SummonGroundSearchTiles = 12;
@@ -169,21 +175,21 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private const byte OwnerFlagTooClose = 8;
         private const byte OwnerFlagRecovering = 16;
         private const byte OwnerFlagUseFailed = 32;
-        private const byte OwnerFlagSummoner = 64;
+        private const byte OwnerFlagFeint = 64;
         private const byte OwnerFlagShotBlocked = 128;
 
-        // Loadout (synced): item type + prefix per usable hotbar weapon. Items are rebuilt from them on every machine.
-        private readonly int[] _loadoutTypes = new int[HotbarSlots];
-        private readonly int[] _loadoutPrefixes = new int[HotbarSlots];
+        // Loadout (synced): item type + prefix per usable inventory weapon. Items are rebuilt from them on every machine.
+        private readonly int[] _loadoutTypes = new int[InventorySlots];
+        private readonly int[] _loadoutPrefixes = new int[InventorySlots];
         private int _loadoutCount;
         private int _activeSlot;
         private Item[] _loadoutItems;
         private bool _loadoutItemsDirty = true;
         private int _estusCharges = MaxEstusCharges;
 
-        // Minion staffs from the hotbar (synced): each one calls adds instead of being used. Which one the current cast
+        // Minion staffs from the inventory (synced): each one calls adds instead of being used. Which one the current cast
         // shows, and where its add arrives.
-        private readonly int[] _summonStaffTypes = new int[HotbarSlots];
+        private readonly int[] _summonStaffTypes = new int[InventorySlots];
         private int _summonStaffCount;
         private int _summonStaffShown;
         private Vector2 _summonPoint;
@@ -198,8 +204,24 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private int _lastHitTicksAgo = int.MaxValue / 2;
         private bool _wasRecovering;
         private bool _wasUseFailed;
-        // An attack finished (or failed to start): the next action waits until the weapon has changed. Latched, because
-        // the burst's end can land while a leap or wing landing still blocks switching.
+        // Budget ticks per weapon. Finish native uses before handing off to another item.
+        private int _weaponTicks;
+        private int _switchAt;
+        private bool _chainNextCut;
+        private int _cutIndex;
+        private int _spentAction = -1;
+        private int _cutDecision = -1;
+        private int _actionBudget;
+        protected override bool JumpingShot => _moveAction == MoveAction.ApexShot;
+        private int _pursuitLockout;
+        private float _advanceDistance;
+        private int _advanceSerial = -1;
+        private int _lastAdvanceTick;
+        private bool _moveCut;
+        private int _ownerBudget;
+        private bool _swapCombo;
+        private bool _retreatVolley;
+        private bool _echoSupport;
         private bool _weaponSwitchDue;
         private int _tooCloseTicks;
         private int _outOfReachTicks;
@@ -218,15 +240,15 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private float _estusHealPerTick;
         private float _estusHealAccumulator;
         private int _summonCooldown;
-        private bool _summonsUnlocked;
+        private bool EchoDue => _summonerEligible && _activeEcho == null && _summonCooldown == 0
+            && (!_echoRosterInitialized || _echoBag.Count > 0);
         private bool _summonerEligible;
         private int _queuedInvaderType;
-        private int _lastSummonedType;
+        private int _summonChecks;
         private readonly List<int> _echoBag = new List<int>();
         private bool _echoRosterInitialized;
         private NPC _activeEcho;
         private MirrorEchoNPC _activeEchoTag;
-        private bool _summonCard;
         private bool _chooseAction = true;
         private int _actionSerial;
         internal int EncounterId;
@@ -387,7 +409,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         // Strafe volley: 34t hover tell, glide 240px past the target, 3 shots 16t apart.
         private const int StrafeVolleyTellTicks = 34;
         private const int StrafeVolleyShots = 3;
-        private const int StrafeVolleyGapTicks = 16;
+        private const int StrafeVolleyGapTicks = 0;
         private const int StrafeVolleyRecoveryTicks = 36;
         private const float StrafeVolleyReach = 480f;
         private const float StrafeVolleyPassOffset = 240f;
@@ -438,14 +460,87 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             NinjaCast,
             MarikCast,
             DarkHarvest,
-            SummonEcho
+            PursuitSlash
         }
 
         private CombatMemory _memory;
-        private readonly List<CombatMemory> _attackBag = new List<CombatMemory>();
-        private CombatMemory _previousMemory;
-        private bool _hasPreviousMemory;
-        private int _memoryStartUses;
+        // Each family keeps its remaining moves while a different item is in hand.
+        private readonly AttackBag<CombatMemory> _cuts = new AttackBag<CombatMemory>(cards =>
+        {
+            cards.Add(CombatMemory.LumeliaQuickslash);
+            cards.Add(CombatMemory.LumeliaUnderOver);
+            cards.Add(CombatMemory.MarikHeavy);
+            cards.Add(CombatMemory.MarikFury);
+        });
+
+        private readonly AttackBag<CombatMemory> _volleys = new AttackBag<CombatMemory>(cards =>
+        {
+            cards.Add(CombatMemory.WarriorCrossbow);
+            cards.Add(CombatMemory.OwlBow);
+            cards.Add(CombatMemory.RangedQuickVolley);
+            cards.Add(CombatMemory.RangedFlurry);
+        });
+
+        private readonly AttackBag<CombatMemory> _casts = new AttackBag<CombatMemory>(cards =>
+        {
+            cards.Add(CombatMemory.NinjaCast);
+            cards.Add(CombatMemory.MarikCast);
+        });
+
+        public string DebugAttackLabel
+        {
+            get
+            {
+                if (State == InvaderState.SummoningAdd)
+                {
+                    return "Summon " + Lang.GetNPCNameValue(_queuedInvaderType);
+                }
+
+                if (State != InvaderState.Fight)
+                {
+                    return DebugLabels.Humanize(State.ToString());
+                }
+
+                if (_summonRecovery > 0)
+                {
+                    return "Echo arrival";
+                }
+
+                if ((OwnerFlags & OwnerFlagFeint) != 0)
+                {
+                    return "Feint";
+                }
+
+                string move = DebugLabels.Humanize(_memory.ToString());
+
+                if (_moveAction != MoveAction.None)
+                {
+                    move = DebugLabels.Humanize(_moveAction.ToString());
+                }
+
+                if (_retreatVolley)
+                {
+                    move = "Retreating volley";
+                }
+                else if (_cutIndex > 0)
+                {
+                    move += " / reversal " + (_cutIndex + 1);
+                }
+
+                if (_swapCombo)
+                {
+                    move = "Swap / " + move;
+                }
+
+                if (_summonBlocked)
+                {
+                    move += " (echo retry)";
+                }
+
+                return move;
+            }
+        }
+
         private int _lastChargedUse;
         private int _lastChargedWhipSerial = -1;
         internal override bool UsesFixedCombatResources => true;
@@ -512,7 +607,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 {
                     // Rebuilt only when the synced loadout changes, so the wrapper's per-item state (its "weapon changed"
                     // check, the muted sound) keeps pointing at the same Item objects.
-                    _loadoutItems = new Item[HotbarSlots];
+                    _loadoutItems = new Item[InventorySlots];
 
                     for (int slot = 0; slot < _loadoutCount; slot++)
                     {
@@ -548,6 +643,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             base.SetDefaults();
 
             NPC.lifeMax = UnregisteredLifeMax;
+
             NPC.boss = true;
             NPC.npcSlots = 10f;
             NPC.dontTakeDamage = false;
@@ -620,7 +716,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         }
 
         /// <summary>
-        /// Server: copy <paramref name="trigger"/>'s fight — every usable hotbar weapon as type + prefix (§12.8 filter), the
+        /// Server: copy <paramref name="trigger"/>'s fight — every usable inventory weapon as type + prefix (§12.8 filter), the
         /// minion staffs apart (they call adds, §12.9), the fallbacks if fewer than 2 weapons (§12.11 #5), their defense —
         /// and make them the trigger (look), host and target. Callers: SpawnFor, and the first AI tick of an invader
         /// spawned some other way (a cheat/spawner mod's plain NewNPC), so a manual spawn is armed too.
@@ -636,21 +732,21 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             NPC.ai[1] = trigger.whoAmI;
             NPC.ai[2] = trigger.whoAmI;
 
-            // Every usable hotbar weapon (§12.8 filter), as type + prefix. Ammo weapons fire the basic ammo of their type
+            // Every usable inventory weapon (§12.8 filter), as type + prefix. Ammo weapons fire the basic ammo of their type
             // (UsesBasicAmmo), so they only need one to exist. Minion staffs are kept apart: they call adds (§12.9).
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 Item item = trigger.inventory[slot];
                 WeaponCategory category = Categorize(item);
 
-                if (category == WeaponCategory.SummonStaff)
+                if (IsEchoFocus(item))
                 {
                     _summonStaffTypes[_summonStaffCount] = item.type;
                     _summonStaffCount++;
                     continue;
                 }
 
-                if (category == WeaponCategory.Unusable)
+                if (category == WeaponCategory.Unusable || category == WeaponCategory.SummonStaff)
                 {
                     continue;
                 }
@@ -660,12 +756,28 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     continue;
                 }
 
+                int duplicate = Array.IndexOf(_loadoutTypes, item.type, 0, _loadoutCount);
+
+                if (duplicate >= 0)
+                {
+                    Item previous = new Item(item.type, 1, _loadoutPrefixes[duplicate]);
+                    int oldPower = previous.damage * Math.Max(1, item.useTime);
+                    int newPower = item.damage * Math.Max(1, previous.useTime);
+
+                    if (newPower > oldPower)
+                    {
+                        _loadoutPrefixes[duplicate] = item.prefix;
+                    }
+
+                    continue;
+                }
+
                 _loadoutTypes[_loadoutCount] = item.type;
                 _loadoutPrefixes[_loadoutCount] = item.prefix;
                 _loadoutCount++;
             }
 
-            // Fewer than 2 usable weapons (a pure summoner, an empty hotbar): add the fallbacks it doesn't already have.
+            // Fewer than 2 usable weapons (a pure summoner, an empty inventory): add the fallbacks it doesn't already have.
             if (_loadoutCount < MinUsableWeapons)
             {
                 for (int i = 0; i < FallbackWeaponTypes.Length; i++)
@@ -673,7 +785,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     int fallbackType = FallbackWeaponTypes[i];
                     bool alreadyHas = Array.IndexOf(_loadoutTypes, fallbackType, 0, _loadoutCount) >= 0;
 
-                    if (alreadyHas || _loadoutCount >= HotbarSlots)
+                    if (alreadyHas || _loadoutCount >= InventorySlots)
                     {
                         continue;
                     }
@@ -685,7 +797,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             }
 
             _loadoutItemsDirty = true;
-            _activeSlot = 0;
+            _activeSlot = Main.rand.Next(_loadoutCount);
+            _switchAt = Main.rand.Next(150, MaxWeaponTicks + 1);
             _estusCharges = MaxEstusCharges;
 
             // The copied player's defense; health comes from the EnemyBalance registry (SetDefaults).
@@ -767,16 +880,26 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             writer.Write(_hostRevision);
             writer.Write((byte)_memory);
             writer.Write(_actionSerial);
+            writer.Write((byte)_cutIndex);
+            writer.Write(_cutDecision);
+            writer.Write(AbortCut);
+            writer.Write((short)_actionBudget);
+            writer.Write(_swapCombo);
+            writer.Write(_retreatVolley);
+            writer.Write(_echoSupport);
             writer.Write(_chooseAction);
             writer.Write(_whipRecovery);
+            writer.Write((byte)_summonRecovery);
+            writer.Write(_summonBlocked);
+            writer.Write(_queuedInvaderType);
             writer.Write(_whipAim.X);
             writer.Write(_whipAim.Y);
             writer.Write((byte)_loadoutCount);
 
             for (int slot = 0; slot < _loadoutCount; slot++)
             {
-                writer.Write(_loadoutTypes[slot]);
-                writer.Write((byte)_loadoutPrefixes[slot]);
+                writer.Write7BitEncodedInt(_loadoutTypes[slot]);
+                writer.Write7BitEncodedInt(_loadoutPrefixes[slot]);
             }
 
             writer.Write((byte)_activeSlot);
@@ -792,7 +915,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             writer.Write((byte)_summonStaffShown);
             writer.Write(_summonPoint.X);
             writer.Write(_summonPoint.Y);
-            writer.Write(_stateTimer);
+            int stateAge = State == _lastSeenState ? _stateTimer : 0;
+            writer.Write(stateAge);
 
             // Wings, the current movement action and the flight controller, read back in this order.
             writer.Write(_wingFunctionalSlot);
@@ -819,19 +943,29 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             _hostRevision = reader.ReadInt32();
             _memory = (CombatMemory)reader.ReadByte();
             _actionSerial = reader.ReadInt32();
+            _cutIndex = reader.ReadByte();
+            _cutDecision = reader.ReadInt32();
+            AbortCut = reader.ReadBoolean();
+            _actionBudget = reader.ReadInt16();
+            _swapCombo = reader.ReadBoolean();
+            _retreatVolley = reader.ReadBoolean();
+            _echoSupport = reader.ReadBoolean();
             _chooseAction = reader.ReadBoolean();
             _whipRecovery = reader.ReadInt32();
+            _summonRecovery = reader.ReadByte();
+            _summonBlocked = reader.ReadBoolean();
+            _queuedInvaderType = reader.ReadInt32();
             _whipAim = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             int count = reader.ReadByte();
             bool loadoutChanged = count != _loadoutCount;
 
             for (int slot = 0; slot < count; slot++)
             {
-                int type = reader.ReadInt32();
-                int prefix = reader.ReadByte();
-                bool slotChanged = slot >= HotbarSlots || type != _loadoutTypes[slot] || prefix != _loadoutPrefixes[slot];
+                int type = reader.Read7BitEncodedInt();
+                int prefix = reader.Read7BitEncodedInt();
+                bool slotChanged = slot >= InventorySlots || type != _loadoutTypes[slot] || prefix != _loadoutPrefixes[slot];
 
-                if (slot < HotbarSlots)
+                if (slot < InventorySlots)
                 {
                     _loadoutTypes[slot] = type;
                     _loadoutPrefixes[slot] = prefix;
@@ -840,7 +974,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 loadoutChanged = loadoutChanged || slotChanged;
             }
 
-            _loadoutCount = Math.Min(count, HotbarSlots);
+            _loadoutCount = Math.Min(count, InventorySlots);
             _activeSlot = reader.ReadByte();
             _estusCharges = reader.ReadByte();
 
@@ -850,13 +984,13 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             {
                 int staffType = reader.ReadInt32();
 
-                if (i < HotbarSlots)
+                if (i < InventorySlots)
                 {
                     _summonStaffTypes[i] = staffType;
                 }
             }
 
-            _summonStaffCount = Math.Min(staffCount, HotbarSlots);
+            _summonStaffCount = Math.Min(staffCount, InventorySlots);
             _summonStaffShown = reader.ReadByte();
 
             // Pixel coordinates can exceed a short on large worlds; preserve the actual arrival spot on clients.
@@ -978,7 +1112,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 }
 
                 // The add arrives: a burst of ghost dust where it formed (the add's own spawn is a plain NewNPC).
-                if (finishedSummon)
+                if (finishedSummon && !_summonBlocked && _summonRecovery > 0)
                 {
                     SoundEngine.PlaySound(SoundID.NPCDeath6 with { Pitch = 0.4f, Volume = 0.7f }, _summonPoint);
 
@@ -1004,6 +1138,14 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _stateTimer++;
             }
 
+            // Committed weapon uses resist flinch. A ritual and ordinary windups leave a poise opening.
+            tsorcRevampGlobalNPC combat = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            bool heavy = _memory == CombatMemory.MarikHeavy || _moveAction == MoveAction.HighSlam;
+            bool telling = CurrentUsePhase == UsePhase.Tell;
+            combat.AttackTelegraphing = state == InvaderState.SummoningAdd || telling && !heavy;
+            combat.AttackCommitted = CurrentUsePhase == UsePhase.Using || telling && heavy
+                || state == InvaderState.Whipping && _stateTimer >= 46;
+
             bool rolling = state == InvaderState.Rolling;
             bool dissolving = state == InvaderState.Dissolving;
 
@@ -1025,13 +1167,47 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 }
             }
 
+            // The weapon hand sheds silver while swapping. The last half gathers at the new grip.
+            if (!Main.dedServ && state == InvaderState.SwitchingWeapon)
+            {
+                Vector2 grip = NPC.Center + new Vector2(NPC.direction * 12f, -5f);
+
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 drift = Main.rand.NextVector2Circular(12f, 16f);
+                    Vector2 velocity = drift * -0.14f;
+                    Dust silver = Dust.NewDustPerfect(grip + drift, DustID.SilverCoin, velocity, 30, default, 1.1f);
+                    silver.noGravity = true;
+                }
+
+                Dust glint = Dust.NewDustPerfect(grip, DustID.DungeonSpirit, Main.rand.NextVector2Circular(2f, 2f), 0, default, 0.75f);
+                glint.noGravity = true;
+            }
+
             // Summon telegraph (every machine): ghost dust spiralling in on the summon point, denser as the cast goes on, so
             // the arrival spot is readable before anything is there (attack-quality-pass §7).
             if (state == InvaderState.SummoningAdd && !Main.dedServ)
             {
                 float castProgress = Math.Clamp(_stateTimer / (float)(SummonHoldTicks + SummonSweepTicks), 0f, 1f);
-                int gatherCount = 1 + (int)(castProgress * 3f);
+                int gatherCount = 2 + (int)(castProgress * 4f);
                 Vector2 formCenter = _summonPoint + new Vector2(0f, -21f);
+
+                // Trace a player-sized silhouette from the feet up before the real echo takes over.
+                for (int i = 0; i < 3; i++)
+                {
+                    float height = Main.rand.NextFloat(0f, 42f) * Math.Min(1f, castProgress * 1.5f);
+                    float halfWidth = height < 16f ? 5f : 10f;
+
+                    if (height > 31f)
+                    {
+                        halfWidth = 6f;
+                    }
+
+                    int side = Main.rand.NextBool() ? 1 : -1;
+                    Vector2 outline = _summonPoint + new Vector2(halfWidth * side, -height);
+                    Dust light = Dust.NewDustPerfect(outline, DustID.DungeonSpirit, new Vector2(0f, -0.2f), 15, default, 0.85f);
+                    light.noGravity = true;
+                }
 
                 for (int i = 0; i < gatherCount; i++)
                 {
@@ -1451,15 +1627,34 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 NPC.netUpdate = true;
             }
 
-            bool attacking = (OwnerFlags & OwnerFlagAttacking) != 0;
+            bool attacking = (OwnerFlags & OwnerFlagAttacking) != 0 || CurrentUsePhase == UsePhase.Tell
+                || CurrentUsePhase == UsePhase.Using;
+
+            if (state == InvaderState.Fight || state == InvaderState.Whipping)
+            {
+                _weaponTicks++;
+            }
+
+            if (_pursuitLockout > 0)
+            {
+                _pursuitLockout--;
+            }
             bool winded = (OwnerFlags & OwnerFlagWinded) != 0;
             float targetDistance = Vector2.Distance(NPC.Center, target.Center);
             bool airborne = _flight != null && _flight.IsAirborne;
 
-            // Death re-arms the summon card. The 90% unlock latches, so healing cannot disable replacements.
-            bool targetSummoner = HasSummonerLoadout(target);
-            _summonerEligible |= targetSummoner || (OwnerFlags & OwnerFlagSummoner) != 0;
-            _summonsUnlocked |= _summonerEligible && NPC.life <= NPC.lifeMax * SummonHealthFraction;
+            // Recheck the copied player for late class reports or a newly equipped summon.
+            if (!_summonerEligible && _summonChecks > 0)
+            {
+                _summonChecks--;
+            }
+
+            if (!_summonerEligible && _summonChecks <= 0)
+            {
+                _summonChecks = 30;
+                Player source = Main.player[TriggerIndex];
+                _summonerEligible = source.active && HasSummonerLoadout(source);
+            }
 
             if (_activeEcho != null && (!_activeEcho.active || _activeEcho.life <= 0
                 || _activeEcho.GetGlobalNPC<MirrorEchoNPC>() != _activeEchoTag))
@@ -1467,11 +1662,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 MirrorEchoSystem.RemoveFamily(this);
                 _activeEcho = null;
                 _activeEchoTag = null;
-                _summonCard = _echoBag.Count > 0;
                 _summonCooldown = SummonCooldownTicks;
             }
-
-            if (_summonCooldown > 0)
+            else if (_summonCooldown > 0)
             {
                 _summonCooldown--;
             }
@@ -1490,7 +1683,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                     try
                     {
-                        if (_queuedInvaderType != ModContent.NPCType<Kahlrun>())
+                        if (_queuedInvaderType != ModContent.NPCType<Kahlrun>() && EchoSiteClear(_summonPoint))
                         {
                             addIndex = NPC.NewNPC(NPC.GetSource_FromAI(), (int)_summonPoint.X,
                                 (int)_summonPoint.Y, _queuedInvaderType, Target: target.whoAmI);
@@ -1511,8 +1704,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         _activeEcho.direction = NPC.direction;
                         _activeEcho.netUpdate = true;
                         _echoBag.Remove(_queuedInvaderType);
-                        _lastSummonedType = _queuedInvaderType;
-                        _summonCard = false;
+                        _summonRecovery = SummonRecoveryTicks;
 
                         if (ModContent.GetInstance<tsorcRevampConfig>().DebugMode)
                         {
@@ -1520,9 +1712,24 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         }
                     }
 
+                    _summonBlocked = _activeEcho == null;
                     _summonCooldown = SummonCooldownTicks;
                     State = InvaderState.Fight;
                     _chooseAction = true;
+                    NPC.netUpdate = true;
+                }
+
+                return;
+            }
+
+            if (_summonRecovery > 0)
+            {
+                _summonRecovery--;
+                NPC.velocity.X *= 0.8f;
+                FaceTarget(target);
+
+                if (_summonRecovery == 0)
+                {
                     NPC.netUpdate = true;
                 }
 
@@ -1556,7 +1763,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                     // The lash runs outside the use wrapper, so it never reaches the wrapper's Recovery, which is what
                     // normally asks for the next weapon. Without this it lashes forever.
-                    _weaponSwitchDue = _loadoutCount > 1;
+                    _weaponSwitchDue = _loadoutCount > 1 && _weaponTicks + 120 > _switchAt;
                     _whipRecovery = 42;
                     State = InvaderState.Fight;
                     _chooseAction = true;
@@ -1586,42 +1793,45 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 return;
             }
 
-            bool readyForAction = state == InvaderState.Fight && !attacking
+            bool readyForAction = state == InvaderState.Fight && !attacking && _weaponTicks < MaxWeaponTicks
                 && (OwnerFlags & OwnerFlagRecovering) == 0 && !winded && !_weaponSwitchDue;
-            bool firstSummon = _lastSummonedType == 0;
+            // A blocked site defers the ritual only. Even an idle weapon waiting for range can yield to it.
+            bool canCast = state == InvaderState.Fight && !attacking && !airborne && NPC.velocity.Y == 0f
+                && _moveAction == MoveAction.None && (OwnerFlags & OwnerFlagRecovering) == 0;
 
-            if (_summonsUnlocked && _activeEcho == null && firstSummon
-                && (!_echoRosterInitialized || _echoBag.Count > 0))
+            if (canCast && EchoDue && TryQueueEcho(target))
             {
-                _summonCard = true;
+                _chainNextCut = false;
+                _swapCombo = false;
+                return;
             }
 
             if (_chooseAction && readyForAction)
             {
-                // Rituals need validated ground: in the air the summon card waits until the wings land (TickFlight).
-                if (!airborne && firstSummon && _summonCard && _summonCooldown == 0 && TryQueueEcho(target))
+                _echoSupport = _activeEcho != null;
+                _retreatVolley = false;
+
+                if (_chainNextCut && CanReachCut(target, ActiveWeapon, 42f))
                 {
-                    return;
+                    _cutIndex++;
+                }
+                else
+                {
+                    _cutIndex = 0;
+                    SelectCombatMemory(target);
                 }
 
-                SelectCombatMemory(includeSummon: !airborne);
-
-                if (_memory == CombatMemory.SummonEcho)
-                {
-                    if (TryQueueEcho(target))
-                    {
-                        return;
-                    }
-
-                    SelectCombatMemory(includeSummon: false);
-                }
+                _chainNextCut = false;
 
                 _chooseAction = false;
                 _actionSerial++;
+                AbortCut = false;
+                _actionBudget = Math.Max(1, MaxWeaponTicks - _weaponTicks);
 
                 // The movement this use is built on rides in the same sync as the cleared _chooseAction, so the owner
                 // can't start an unrelated tell before it knows about the action.
                 ChooseMoveAction(target);
+                _moveCut = _moveAction != MoveAction.None;
                 NPC.netUpdate = true;
             }
 
@@ -1658,7 +1868,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 State = InvaderState.Whipping;
                 _whipProjectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), WhipAnchor,
                     _whipAim, ModContent.ProjectileType<MirrorInvaderWhip>(),
-                    45, 0f, Main.myPlayer, NPC.whoAmI, 0f, ActiveWeapon.shoot);
+                    ExpertDamage.Projectile(WhipExpertDamage), 0f, Main.myPlayer, NPC.whoAmI, 0f, ActiveWeapon.shoot);
                 NPC.netUpdate = true;
                 return;
             }
@@ -1833,6 +2043,27 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 minimumShotDistance = MinimumFiringDistance(activeItem);
             }
 
+            // Resolve reach once on the server, immediately before release. Lock travel to the original facing.
+            bool standingCut = _moveAction == MoveAction.None && Categorize(activeItem) == WeaponCategory.SwingMelee;
+            bool endingTell = CurrentUsePhase == UsePhase.Tell && TellTicksRemaining <= 1;
+
+            if (standingCut && endingTell && _cutDecision != _actionSerial)
+            {
+                _cutDecision = _actionSerial;
+                bool pursuit = _memory == CombatMemory.PursuitSlash;
+                float cap = pursuit ? 224f : 42f;
+                float gap = (target.Center.X - NPC.Center.X) * UseState.Direction;
+                float desired = Math.Max(18f, GetStrikeReach(activeItem) * 0.55f);
+                _advanceDistance = Math.Clamp(gap - desired, 0f, cap);
+                _advanceSerial = _actionSerial;
+                _lastAdvanceTick = 0;
+                bool beam = activeItem.shoot > ProjectileID.None && !pursuit;
+                bool reachable = CanReachCut(target, activeItem, cap) && gap >= -target.width;
+                bool unsafeSlide = pursuit && (NPC.velocity.Y != 0f || !IsRollPathSafe(UseState.Direction));
+                AbortCut = !beam && (!reachable || unsafeSlide);
+                NPC.netUpdate = true;
+            }
+
             bool recovering = (OwnerFlags & OwnerFlagRecovering) != 0;
             bool useFailed = (OwnerFlags & OwnerFlagUseFailed) != 0;
             bool tooClose = (OwnerFlags & OwnerFlagTooClose) != 0;
@@ -1842,7 +2073,21 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             if (justEnteredRecovery || justFailed)
             {
                 _chooseAction = true;
-                _weaponSwitchDue = _loadoutCount > 1;
+                bool failed = justFailed || (OwnerFlags & OwnerFlagFeint) != 0;
+                WeaponCategory family = Categorize(activeItem);
+                bool normalCut = family == WeaponCategory.SwingMelee && !_moveCut
+                    && _memory != CombatMemory.PursuitSlash;
+                bool moreCuts = normalCut && _cutIndex + 1 < CurrentMemoryCombo.Steps.Length;
+                int reserve = family == WeaponCategory.SwingMelee ? 92 : 60;
+                bool roomForCut = _weaponTicks + reserve < MaxWeaponTicks;
+                _chainNextCut = !failed && moreCuts && roomForCut && CanReachCut(target, activeItem, 42f);
+
+                // A completed cut can hand off to a shot, or a volley to a closing melee attack.
+                bool linkRange = targetDistance <= 400f && _loadoutCount > 1;
+                bool link = !_swapCombo && !failed && !_chainNextCut && linkRange && Main.rand.NextBool(3);
+                _swapCombo = link;
+                bool change = failed || link || _weaponTicks >= _switchAt || !roomForCut;
+                _weaponSwitchDue = _loadoutCount > 1 && !_chainNextCut && change;
                 NPC.netUpdate = true;
             }
 
@@ -1858,7 +2103,10 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _tooCloseTicks = 0;
             }
 
-            if (targetDistance > maximumDistance)
+            bool needsSight = maximumDistance > SpearLikeMaximum;
+            bool obscured = needsSight && !Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
+
+            if (targetDistance > maximumDistance || obscured)
             {
                 _outOfReachTicks++;
             }
@@ -1867,17 +2115,23 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _outOfReachTicks = 0;
             }
 
-            bool wantsNewWeapon = _weaponSwitchDue || _tooCloseTicks >= TooCloseSwitchTicks || _outOfReachTicks >= OutOfReachSwitchTicks;
+            bool rangeMismatch = _tooCloseTicks >= TooCloseSwitchTicks || _outOfReachTicks >= OutOfReachSwitchTicks;
+            bool wantsNewWeapon = _weaponSwitchDue || rangeMismatch || _weaponTicks >= MaxWeaponTicks;
             bool canSwitch = state == InvaderState.Fight && !attacking && _loadoutCount > 1 && _moveAction == MoveAction.None;
 
             if (wantsNewWeapon && canSwitch)
             {
                 _weaponSwitchDue = false;
+                _chainNextCut = false;
                 _tooCloseTicks = 0;
                 _outOfReachTicks = 0;
                 int pickedSlot = -1;
+                float bestScore = float.MinValue;
+                WeaponCategory previous = Categorize(activeItem);
+                bool wasClose = previous == WeaponCategory.SwingMelee || previous == WeaponCategory.HeldProjectileMelee;
+                bool clear = Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
 
-                // Refill: every slot but the current one, shuffled (never an immediate repeat).
+                // A spent weapon can return for a range emergency. Unused weapons win within a suitable band.
                 if (_weaponBag.Count == 0)
                 {
                     for (int slot = 0; slot < _loadoutCount; slot++)
@@ -1887,41 +2141,60 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                             _weaponBag.Add(slot);
                         }
                     }
-
-                    for (int i = _weaponBag.Count - 1; i > 0; i--)
-                    {
-                        int swapIndex = Main.rand.Next(i + 1);
-                        int held = _weaponBag[i];
-                        _weaponBag[i] = _weaponBag[swapIndex];
-                        _weaponBag[swapIndex] = held;
-                    }
                 }
 
-                // First slot in bag order that fits the current distance; none fits → the bag's head anyway (it walks
-                // to that weapon's distance).
-                for (int i = 0; i < _weaponBag.Count; i++)
+                for (int slot = 0; slot < _loadoutCount; slot++)
                 {
-                    Item candidate = _loadoutItems[_weaponBag[i]];
-                    GetCombatEngagementRange(candidate, out _, out float candidateMaximum);
-                    float candidateMinimum = MinimumFiringDistance(candidate);
-                    bool fits = targetDistance <= candidateMaximum && targetDistance >= candidateMinimum;
+                    if (slot == _activeSlot)
+                    {
+                        continue;
+                    }
+
+                    Item candidate = _loadoutItems[slot];
+                    WeaponCategory family = Categorize(candidate);
+                    bool close = family == WeaponCategory.SwingMelee || family == WeaponCategory.HeldProjectileMelee;
+                    GetCombatEngagementRange(candidate, out float preferred, out float maximum);
+                    float minimum = MinimumFiringDistance(candidate);
+                    bool fits = targetDistance >= minimum && targetDistance <= maximum && (clear || close);
+                    float score = Main.rand.NextFloat(0f, 45f);
+                    score -= Math.Min(60f, Math.Abs(targetDistance - preferred) * 0.12f);
+
+                    if (_weaponBag.Contains(slot))
+                    {
+                        score += 80f;
+                    }
 
                     if (fits)
                     {
-                        pickedSlot = _weaponBag[i];
-                        break;
+                        score += 150f;
                     }
-                }
+                    else if (close && clear && targetDistance <= 320f && _pursuitCooldown == 0)
+                    {
+                        score += 90f;
+                    }
 
-                if (pickedSlot < 0 && _weaponBag.Count > 0)
-                {
-                    pickedSlot = _weaponBag[0];
+                    if (_swapCombo && close != wasClose)
+                    {
+                        score += 100f;
+                    }
+
+                    if (score > bestScore)
+                    {
+                        pickedSlot = slot;
+                        bestScore = score;
+                    }
                 }
 
                 if (pickedSlot >= 0 && pickedSlot != _activeSlot)
                 {
                     _weaponBag.Remove(pickedSlot);
+                    WeaponCategory pickedFamily = Categorize(_loadoutItems[pickedSlot]);
+                    bool pickedClose = pickedFamily == WeaponCategory.SwingMelee || pickedFamily == WeaponCategory.HeldProjectileMelee;
+                    _swapCombo &= pickedClose != wasClose;
                     _activeSlot = pickedSlot;
+                    _weaponTicks = 0;
+                    _switchAt = Main.rand.Next(150, MaxWeaponTicks + 1);
+                    _cutIndex = 0;
                     _chooseAction = true;
                     State = InvaderState.SwitchingWeapon;
                     state = InvaderState.SwitchingWeapon;
@@ -1978,16 +2251,19 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 if (CurrentUsePhase == UsePhase.Using && Categorize(activeItem) == WeaponCategory.SwingMelee)
                 {
                     MeleeCombo combo = CurrentMemoryCombo;
-                    int stepIndex = Math.Clamp(PatternUseIndex, 0, combo.Steps.Length - 1);
+                    int stepIndex = Math.Clamp(_cutIndex, 0, combo.Steps.Length - 1);
                     MeleeComboStep step = combo.Steps[stepIndex];
-                    float stepDistance = step.StepInDistance;
+                    float stepDistance = 0f;
 
-                    if (stepDistance <= 0f)
+                    if (_advanceSerial == _actionSerial)
                     {
-                        stepDistance = 28f;
+                        stepDistance = _advanceDistance;
                     }
 
-                    float previous = Utilities.SwingEase.ApplyWeighted(0f, stepDistance, PatternUseTicks - 1,
+                    // Repeated network samples cannot advance a dash twice.
+                    int previousTick = _lastAdvanceTick;
+                    _lastAdvanceTick = PatternUseTicks;
+                    float previous = Utilities.SwingEase.ApplyWeighted(0f, stepDistance, previousTick,
                         step.AttackTicks, step.EaseInTicks, step.EaseOutTicks, step.EaseOutDecay);
                     float current = Utilities.SwingEase.ApplyWeighted(0f, stepDistance, PatternUseTicks,
                         step.AttackTicks, step.EaseInTicks, step.EaseOutTicks, step.EaseOutDecay);
@@ -1995,7 +2271,16 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     NPC.velocity.X = facing * (current - previous);
                 }
 
-                FaceTarget(target);
+                if (CurrentUsePhase == UsePhase.Using && Categorize(activeItem) == WeaponCategory.SwingMelee)
+                {
+                    NPC.direction = UseState.Direction;
+                    NPC.spriteDirection = NPC.direction;
+                }
+                else
+                {
+                    FaceTarget(target);
+                }
+
                 return;
             }
 
@@ -2202,6 +2487,22 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         /// <summary>Server: face the target while standing (moving, SF4 faces the way it walks). Callers: the planted,
         /// winded and in-position branches of the movement block.</summary>
+        private static bool IsEchoFocus(Item item)
+        {
+            if (item.IsAir || item.accessory || item.ammo != AmmoID.None)
+            {
+                return false;
+            }
+
+            if (item.ModItem is MimicRune)
+            {
+                return true;
+            }
+
+            bool whip = item.shoot > ProjectileID.None && ProjectileID.Sets.IsAWhip[item.shoot];
+            return !whip && item.damage > 0 && (item.sentry || item.CountsAsClass(DamageClass.Summon));
+        }
+
         internal static bool HasSummonerLoadout(Player player)
         {
             if (player.GetModPlayer<tsorcRevampPlayer>().startingClass == StartingClass.Summoner
@@ -2210,17 +2511,33 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 return true;
             }
 
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 Item item = player.inventory[slot];
 
-                if (!item.IsAir && item.damage > 0 && item.CountsAsClass(DamageClass.Summon))
+                if (IsEchoFocus(item))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static bool EchoSiteClear(Vector2 feet)
+        {
+            int tileX = (int)(feet.X / 16f);
+            int tileY = (int)(feet.Y / 16f);
+
+            if (!WorldGen.InWorld(tileX, tileY, 5))
+            {
+                return false;
+            }
+
+            Tile floor = Main.tile[tileX, tileY];
+            bool supported = floor.HasUnactuatedTile && (Main.tileSolid[floor.TileType] || Main.tileSolidTop[floor.TileType]);
+            Vector2 topLeft = feet - new Vector2(22f, 64f);
+            return supported && !Collision.SolidCollision(topLeft, 44, 64) && !Collision.LavaCollision(topLeft, 44, 64);
         }
 
         private bool TryQueueEcho(Player target)
@@ -2249,6 +2566,19 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     }
                 }
 
+                // Roll once per encounter. A placement retry keeps the same echo and never refills a spent roster.
+                if (_echoBag.Count == 0)
+                {
+                    int fallback = ModContent.NPCType<StuddedLeatherWarrior>();
+
+                    if (Main.rand.NextBool())
+                    {
+                        fallback = ModContent.NPCType<Blaidd>();
+                    }
+
+                    _echoBag.Add(fallback);
+                }
+
                 for (int i = _echoBag.Count - 1; i > 0; i--)
                 {
                     int swapIndex = Main.rand.Next(i + 1);
@@ -2271,31 +2601,36 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 towardTarget = NPC.direction;
             }
 
-            float pointX = NPC.Center.X + towardTarget * SummonPointDistance;
-            int pointTileX = (int)(pointX / 16f);
-            int feetTileY = (int)((NPC.Bottom.Y - 1f) / 16f);
+            int feetTileY = (int)(NPC.Bottom.Y / 16f);
 
-            // Refuse unsafe ground rather than producing an invader inside a wall or over a pit.
+            // Prefer nearby ground at our elevation on either side before looking down ledges.
             for (int drop = 0; drop <= SummonGroundSearchTiles; drop++)
             {
-                int groundTileY = feetTileY + drop;
-                Vector2 summonFeet = new Vector2(pointX, groundTileY * 16f);
-
-                if (!WorldGen.InWorld(pointTileX, groundTileY, 5)
-                    || !UsefulFunctions.IsTileReallySolid(pointTileX, groundTileY)
-                    || Collision.SolidCollision(summonFeet - new Vector2(22f, 64f), 44, 64))
+                for (int offset = 3; offset <= 10; offset++)
                 {
-                    continue;
-                }
+                    for (int side = 1; side >= -1; side -= 2)
+                    {
+                        float pointX = NPC.Center.X + towardTarget * side * offset * 16f;
+                        Vector2 feet = new Vector2(pointX, (feetTileY + drop) * 16f);
 
-                _summonPoint = summonFeet;
-                _queuedInvaderType = _echoBag[0];
-                _summonStaffShown = (_summonStaffShown + 1) % Math.Max(1, _summonStaffCount);
-                State = InvaderState.SummoningAdd;
-                NPC.netUpdate = true;
-                return true;
+                        if (!EchoSiteClear(feet) || !Collision.CanHitLine(NPC.Center, 1, 1, feet - new Vector2(0f, 24f), 1, 1))
+                        {
+                            continue;
+                        }
+
+                        _summonBlocked = false;
+                        _summonPoint = feet;
+                        _queuedInvaderType = _echoBag[0];
+                        _summonStaffShown = (_summonStaffShown + 1) % Math.Max(1, _summonStaffCount);
+                        State = InvaderState.SummoningAdd;
+                        NPC.netUpdate = true;
+                        return true;
+                    }
+                }
             }
 
+            _summonBlocked = true;
+            NPC.netUpdate = true;
             _summonCooldown = 60;
             return false;
         }
@@ -2315,7 +2650,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             // A fresh serial per decision, so the owner's tell for an older action can never launch this one.
             _moveSerial++;
 
-            if (_memory == CombatMemory.SummonEcho || _memory == CombatMemory.DarkHarvest)
+            if (_cutIndex > 0 || _memory == CombatMemory.PursuitSlash || _memory == CombatMemory.DarkHarvest)
             {
                 return;
             }
@@ -2406,7 +2741,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                     bool lowHealth = NPC.life <= NPC.lifeMax * HighSlamHealthFraction;
                     bool highSlamInBand = horizontalGap >= HighSlamMinDistance && horizontalGap <= highSlamAdmission;
-                    bool highSlamWanted = lowHealth && _highSlamCooldown == 0 && highSlamInBand && Main.rand.Next(100) < HighSlamChancePercent;
+                    int slamChance = lowHealth ? HighSlamChancePercent : 25;
+                    bool highSlamWanted = _highSlamCooldown == 0 && highSlamInBand && Main.rand.Next(100) < slamChance;
                     bool pursuitInBand = horizontalGap > reach + PursuitMinExtraDistance && horizontalGap <= pursuitAdmission;
                     bool pursuitWanted = _pursuitCooldown == 0 && pursuitInBand && Main.rand.Next(100) < PursuitChancePercent;
 
@@ -2439,7 +2775,10 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     bool forcedBlocked = heightAbove >= ApexForcedBlockedHeightAbove && !lineClear;
                     bool randomJump = !_lastRangedMoveWasJump && Main.rand.Next(100) < ApexRandomChancePercent;
 
-                    if (forcedHigh || forcedBlocked || randomJump)
+                    float crowdRange = Math.Max(112f, MinimumFiringDistance(weapon));
+                    _retreatVolley = distance < crowdRange && !_lastRangedMoveWasJump && lineClear;
+
+                    if (_retreatVolley || forcedHigh || forcedBlocked || randomJump)
                     {
                         ComputeLaunchVelocity(MoveAction.ApexShot, target, out Vector2 apexVelocity, out float apexDescent, out _);
 
@@ -2450,6 +2789,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     }
 
                     _lastRangedMoveWasJump = chosen == MoveAction.ApexShot;
+                    _retreatVolley &= _lastRangedMoveWasJump;
                 }
             }
 
@@ -2498,6 +2838,12 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 float standDistance = Math.Max(preferredDistance, MinimumFiringDistance(ActiveWeapon) + ShotDistanceMargin);
                 float standX = target.Center.X - towardTarget * standDistance;
                 float hopTicks = 2f * ticksToApex;
+                if (_retreatVolley)
+                {
+                    float retreat = MathHelper.Clamp(standDistance - Math.Abs(gapX), 80f, 128f);
+                    standX = NPC.Center.X - towardTarget * retreat;
+                }
+
                 velocityX = MathHelper.Clamp((standX - NPC.Center.X) / hopTicks, -ApexMaxForwardSpeed, ApexMaxForwardSpeed);
             }
             else if (action == MoveAction.HighSlam)
@@ -2907,7 +3253,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             bool groundOnlyWeapon = flailOrYoyo || category == WeaponCategory.SummonStaff || category == WeaponCategory.Unusable;
             bool lowLife = NPC.life < NPC.lifeMax * EstusDrinkLifeFraction;
             bool wantsEstus = lowLife && _estusCharges > 0 && _estusHealTicksLeft == 0;
-            bool ritualDue = _summonsUnlocked && _summonCard && _summonCooldown == 0 && _activeEcho == null;
+            bool ritualDue = EchoDue && !_summonBlocked;
             bool sortieDone = _sortieAttacks >= SortieMaxAttacks;
             bool budgetLow = _flight.FlightTicksRemaining < FlightLowBudgetTicks;
             bool idleTooLong = _airIdleTicks > AirIdleLandTicks;
@@ -2964,7 +3310,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             bool groundOnlyWeapon = flailOrYoyo || category == WeaponCategory.SummonStaff || category == WeaponCategory.Unusable;
             bool lowLife = NPC.life < NPC.lifeMax * EstusDrinkLifeFraction;
             bool wantsEstus = lowLife && _estusCharges > 0 && _estusHealTicksLeft == 0;
-            bool ritualDue = _summonsUnlocked && _summonCard && _summonCooldown == 0 && _activeEcho == null;
+            bool ritualDue = EchoDue && !_summonBlocked;
 
             if (groundOnlyWeapon || wantsEstus || ritualDue)
             {
@@ -3092,75 +3438,58 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             return sample.aiStyle == ProjAIStyleID.Spear;
         }
 
-        private void SelectCombatMemory(bool includeSummon = true)
+        private bool CanReachCut(Player target, Item weapon, float step)
         {
-            WeaponCategory category = Categorize(ActiveWeapon);
-            bool magic = ActiveWeapon != null && ActiveWeapon.CountsAsClass(DamageClass.Magic);
-            List<CombatMemory> available = new List<CombatMemory>();
+            if (weapon == null)
+            {
+                return false;
+            }
+
+            float reach = GetStrikeReach(weapon);
+            Vector2 nearest = Vector2.Clamp(NPC.Center, target.Hitbox.TopLeft(), target.Hitbox.BottomRight());
+            Vector2 gap = nearest - NPC.Center;
+            float forward = Math.Max(0f, Math.Abs(gap.X) - step * 0.8f);
+            return forward * forward + gap.Y * gap.Y <= reach * reach;
+        }
+
+        private void SelectCombatMemory(Player target)
+        {
+            Item weapon = ActiveWeapon;
+            WeaponCategory category = Categorize(weapon);
 
             if (category == WeaponCategory.Whip)
             {
-                available.Add(CombatMemory.DarkHarvest);
+                _memory = CombatMemory.DarkHarvest;
             }
             else if (category == WeaponCategory.SwingMelee || category == WeaponCategory.HeldProjectileMelee)
             {
-                available.Add(CombatMemory.LumeliaQuickslash);
-                available.Add(CombatMemory.LumeliaUnderOver);
-                available.Add(CombatMemory.MarikHeavy);
+                float distance = Math.Abs(target.Center.X - NPC.Center.X);
+                bool level = Math.Abs(target.Center.Y - NPC.Center.Y) <= 40f;
+                bool slide = category == WeaponCategory.SwingMelee && _pursuitLockout == 0
+                    && NPC.velocity.Y == 0f && level && distance >= 80f && distance <= 224f
+                    && Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1)
+                    && IsRollPathSafe(Math.Sign(target.Center.X - NPC.Center.X));
 
-                if (NPC.life < NPC.lifeMax * 0.5f)
+                if (slide && (_swapCombo || Main.rand.NextBool()))
                 {
-                    available.Add(CombatMemory.MarikFury);
+                    _memory = CombatMemory.PursuitSlash;
+                    _pursuitLockout = 150;
+                }
+                else
+                {
+                    // Every style is available immediately. Longer chains become common after the first fifth.
+                    bool fury = NPC.life <= NPC.lifeMax * 0.8f || Main.rand.NextBool(3);
+                    _cuts.TryDraw(move => move != CombatMemory.MarikFury || fury, out _memory);
                 }
             }
-            else if (magic || category == WeaponCategory.Channelled)
+            else if (weapon.CountsAsClass(DamageClass.Magic) || category == WeaponCategory.Channelled)
             {
-                available.Add(CombatMemory.NinjaCast);
-                available.Add(CombatMemory.MarikCast);
+                _casts.TryDraw(move => true, out _memory);
             }
             else
             {
-                available.Add(CombatMemory.WarriorCrossbow);
-                available.Add(CombatMemory.OwlBow);
-
-                if (category != WeaponCategory.Channelled)
-                {
-                    available.Add(CombatMemory.RangedQuickVolley);
-                    available.Add(CombatMemory.RangedFlurry);
-                }
+                _volleys.TryDraw(move => true, out _memory);
             }
-
-            if (includeSummon && _summonsUnlocked && _summonCard && _summonCooldown == 0 && _activeEcho == null)
-            {
-                available.Add(CombatMemory.SummonEcho);
-            }
-
-            _attackBag.RemoveAll(memory => !available.Contains(memory));
-
-            if (_attackBag.Count == 0)
-            {
-                _attackBag.AddRange(available);
-
-                for (int i = _attackBag.Count - 1; i > 0; i--)
-                {
-                    int swapIndex = Main.rand.Next(i + 1);
-                    CombatMemory saved = _attackBag[i];
-                    _attackBag[i] = _attackBag[swapIndex];
-                    _attackBag[swapIndex] = saved;
-                }
-
-                if (_hasPreviousMemory && _attackBag.Count > 1 && _attackBag[0] == _previousMemory)
-                {
-                    CombatMemory saved = _attackBag[0];
-                    _attackBag[0] = _attackBag[1];
-                    _attackBag[1] = saved;
-                }
-            }
-
-            _memory = _attackBag[0];
-            _attackBag.RemoveAt(0);
-            _previousMemory = _memory;
-            _hasPreviousMemory = true;
 
             if (ModContent.GetInstance<tsorcRevampConfig>().DebugMode)
             {
@@ -3170,72 +3499,88 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         protected override void ConfigureUsePattern(Item weapon, WeaponCategory category, ref UsePattern pattern)
         {
-            // These are current encounter timings, applied to the copied weapon's real ItemCheck and projectile art.
-            // Held weapons retain their own simulation; ordinary blades replay the source's Weighted clock below.
+            // Each cut gets its own held pose. The server can reverse facing or drop the chain between uses.
+            _spentAction = _actionSerial;
+            pattern.GapTicks = 0;
+
             switch (_memory)
             {
                 case CombatMemory.LumeliaQuickslash:
                 case CombatMemory.LumeliaUnderOver:
                 case CombatMemory.MarikHeavy:
                 case CombatMemory.MarikFury:
+                case CombatMemory.PursuitSlash:
                     MeleeCombo combo = CurrentMemoryCombo;
-                    pattern.TellTicks = combo.Steps[0].TelegraphTicks;
-                    pattern.BurstMax = combo.Steps.Length;
+                    pattern.TellTicks = Math.Max(MinimumTellTicks, combo.Steps[0].TelegraphTicks);
+                    pattern.BurstMax = 1;
                     pattern.RecoveryTicks = combo.RecoveryTicks;
                     pattern.AimLockTicks = 12;
-                    pattern.GapTicks = 12;
+
+                    if (_memory == CombatMemory.PursuitSlash)
+                    {
+                        pattern.TellTicks = 34;
+                        pattern.RecoveryTicks = 32;
+                    }
+                    else if (_memory == CombatMemory.MarikHeavy)
+                    {
+                        pattern.TellTicks = 44;
+                        pattern.RecoveryTicks = 36;
+                    }
 
                     if (category == WeaponCategory.HeldProjectileMelee)
                     {
-                        pattern.BurstMax = 1;
                         pattern.TellTicks = Math.Max(40, pattern.TellTicks);
+                    }
+                    else if (_cutIndex + 1 < combo.Steps.Length)
+                    {
+                        pattern.RecoveryTicks = 10;
                     }
 
                     break;
                 case CombatMemory.WarriorCrossbow:
-                    pattern.TellTicks = 28;
+                    pattern.TellTicks = 30;
                     pattern.BurstMax = 2;
-                    pattern.GapTicks = 16;
                     pattern.RecoveryTicks = 32;
                     pattern.AimLockTicks = 10;
                     break;
                 case CombatMemory.OwlBow:
                     pattern.TellTicks = 34;
                     pattern.BurstMax = 3;
-                    pattern.GapTicks = 14;
                     pattern.RecoveryTicks = 34;
                     pattern.AimLockTicks = 10;
                     break;
                 case CombatMemory.RangedQuickVolley:
-                    pattern.TellTicks = 26;
+                    pattern.TellTicks = 30;
                     pattern.BurstMax = 3;
-                    pattern.GapTicks = 6;
-                    pattern.RecoveryTicks = 30;
+                    pattern.RecoveryTicks = 24;
                     pattern.AimLockTicks = 8;
                     break;
                 case CombatMemory.RangedFlurry:
-                    // Sustained player-like rapid fire: 5 shots for normal bows/guns, up to 7 for fast auto-fire weapons.
                     pattern.TellTicks = 32;
-                    pattern.BurstMax = weapon.useTime <= 12 ? 7 : 5;
-                    pattern.GapTicks = weapon.useTime <= 12 ? 0 : 4;
+                    pattern.BurstMax = 1 + 90 / Math.Max(1, weapon.useTime);
                     pattern.RecoveryTicks = 40;
                     pattern.AimLockTicks = 8;
                     break;
                 case CombatMemory.NinjaCast:
-                    pattern.TellTicks = 60;
+                    pattern.TellTicks = 36;
                     pattern.BurstMax = 1;
-                    pattern.RecoveryTicks = 50;
+                    pattern.RecoveryTicks = 28;
                     pattern.ChannelTicks = 36;
-                    pattern.AimLockTicks = 24;
+                    pattern.AimLockTicks = 16;
                     break;
                 case CombatMemory.MarikCast:
-                    pattern.TellTicks = 75;
+                    pattern.TellTicks = 54;
                     pattern.BurstMax = 2;
-                    pattern.GapTicks = 30;
-                    pattern.RecoveryTicks = 82;
-                    pattern.ChannelTicks = 36;
+                    pattern.RecoveryTicks = 48;
+                    pattern.ChannelTicks = 60;
                     pattern.AimLockTicks = 24;
                     break;
+            }
+
+            if (category == WeaponCategory.Channelled)
+            {
+                pattern.TellTicks = Math.Max(60, pattern.TellTicks);
+                pattern.AimLockTicks = 24;
             }
 
             if (category == WeaponCategory.NearInstantShot)
@@ -3251,24 +3596,28 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 pattern.ChannelTicks = Math.Max(pattern.ChannelTicks, fullChargeTicks);
             }
 
-            _memoryStartUses = UsesStartedTotal;
-
+            // Native ItemCheck handles each interval. Every attack begins with a full warning.
             // A movement action waiting for its tell: tag this tell with the action's serial (the server launches on it)
             // and give it the action's own timing. One use, built on the jump, dive or pass; the hold is ShouldHoldTell.
             bool moveActionWaiting = _moveAction != MoveAction.None && _movePhase == MovePhase.Tell;
 
-            if (!moveActionWaiting)
+            if (moveActionWaiting)
             {
-                return;
+                _ownerTellSerial = _moveSerial;
             }
 
-            _ownerTellSerial = _moveSerial;
+            MoveAction nextMove = moveActionWaiting ? _moveAction : MoveAction.None;
 
-            switch (_moveAction)
+            switch (nextMove)
             {
                 case MoveAction.ApexShot:
                     pattern.TellTicks = Math.Max(pattern.TellTicks, ApexMinTellTicks);
-                    pattern.BurstMax = 1;
+                    pattern.BurstMax = _retreatVolley ? 3 : 1;
+
+                    if (_retreatVolley)
+                    {
+                        pattern.RecoveryTicks = 28;
+                    }
                     pattern.GapTicks = 0;
                     break;
                 case MoveAction.PursuitLeap:
@@ -3302,6 +3651,15 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     pattern.RecoveryTicks = StrafeVolleyRecoveryTicks;
                     break;
             }
+
+            pattern.TellTicks = Math.Max(MinimumTellTicks, pattern.TellTicks);
+            int remaining = Math.Max(1, _ownerBudget - pattern.TellTicks);
+            pattern.BurstTicks = Math.Min(120, remaining);
+
+            if (_echoSupport)
+            {
+                pattern.RecoveryTicks += 15;
+            }
         }
 
         /// <summary>Owner side, past the authored tell: keep holding the use for a launched movement action until its
@@ -3310,6 +3668,11 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// Not launched yet: keep holding. Touched down: swing now.</summary>
         protected override bool ShouldHoldTell()
         {
+            if (_moveAction == MoveAction.None && Categorize(ActiveWeapon) == WeaponCategory.SwingMelee)
+            {
+                return _cutDecision != _actionSerial;
+            }
+
             bool holdsForThisAction = _moveAction != MoveAction.None && _ownerTellSerial == _moveSerial;
 
             if (!holdsForThisAction)
@@ -3412,7 +3775,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             get
             {
                 MeleeCombo combo = CurrentMemoryCombo;
-                int stepIndex = Math.Clamp(UsesStartedTotal - _memoryStartUses - 1, 0, combo.Steps.Length - 1);
+                int stepIndex = Math.Clamp(_cutIndex, 0, combo.Steps.Length - 1);
                 return combo.Steps[stepIndex];
             }
         }
@@ -3457,18 +3820,24 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         // ── Host side: stamina flags, roll cost, the target for the wrapper ─────────────────────────
 
+        private int _budgetSerial = -1;
+
         protected override void UpdateOwnerSide(Player owner)
         {
+            if (_budgetSerial != _actionSerial)
+            {
+                _budgetSerial = _actionSerial;
+                _ownerBudget = _actionBudget;
+            }
+            else if (_ownerBudget > 0 && State == InvaderState.Fight)
+            {
+                _ownerBudget--;
+            }
+
             if (_localHostRevision != _hostRevision)
             {
                 _localHostRevision = _hostRevision;
                 ResetUseWrapper();
-            }
-
-            // Starting class is client-local. The established owner-state stream carries this fact to the server.
-            if (HasSummonerLoadout(owner))
-            {
-                _summonerEligible = true;
             }
 
             // Winded: its own stamina pool ran low → no new attacks, and the server's movement gives it a breather.
@@ -3538,9 +3907,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 flags |= OwnerFlagUseFailed;
             }
 
-            if (_summonerEligible)
+            if (Feinted)
             {
-                flags |= OwnerFlagSummoner;
+                flags |= OwnerFlagFeint;
             }
 
             if (ShotBlockedByTerrain)
@@ -3593,10 +3962,22 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         {
             targetCenter = NPC.Center;
 
+            // Do not replay a completed action while its recovery report is travelling to the server.
+            if (CurrentUsePhase == UsePhase.Ready && (_spentAction == _actionSerial || _ownerBudget < MinimumTellTicks))
+            {
+                return false;
+            }
+
             // Only while fighting; winded = no new attacks until the pool recovers.
             bool winded = (OwnerFlags & OwnerFlagWinded) != 0;
 
-            if (State != InvaderState.Fight || winded || _chooseAction || _whipRecovery > 0 || _memory == CombatMemory.DarkHarvest)
+            if (CurrentUsePhase == UsePhase.Using && _ownerBudget <= 0)
+            {
+                return false;
+            }
+
+            if (State != InvaderState.Fight || winded || _chooseAction || _summonRecovery > 0
+                || _whipRecovery > 0 || _memory == CombatMemory.DarkHarvest)
             {
                 return false;
             }
@@ -3646,6 +4027,16 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             bool meleeMoveAction = _moveAction == MoveAction.PursuitLeap || _moveAction == MoveAction.HighSlam
                 || _moveAction == MoveAction.AirPass || _moveAction == MoveAction.AirSlam;
 
+            if (_memory == CombatMemory.PursuitSlash)
+            {
+                maximumDistance = 224f;
+            }
+            else if (!meleeMoveAction && Categorize(weapon) == WeaponCategory.SwingMelee
+                && CanReachCut(target, weapon, 42f))
+            {
+                maximumDistance = Math.Max(maximumDistance, distance);
+            }
+
             if (meleeMoveAction)
             {
                 maximumDistance = Math.Max(maximumDistance, MeleeMoveActionMaxDistance);
@@ -3673,6 +4064,13 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         protected override void DecorateDisplayClone(Player clone)
         {
             base.DecorateDisplayClone(clone);
+
+            if (State == InvaderState.SwitchingWeapon)
+            {
+                float progress = Math.Clamp(_stateTimer / (float)WeaponSwitchTicks, 0f, 1f);
+                float raise = MathHelper.SmoothStep(0f, 1f, progress);
+                clone.SetCompositeArmFront(true, Player.CompositeArmStretchAmount.Full, -1.35f * raise * NPC.direction);
+            }
 
             if (State == InvaderState.Whipping)
             {
@@ -4239,7 +4637,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             _dissolveTicks = 30;
             _dissolving = true;
             npc.dontTakeDamage = true;
-            npc.damage = 0;
+            ExpertDamage.Contact(npc, 0);
             npc.netUpdate = true;
         }
 
@@ -4297,7 +4695,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 _dissolveTicks = Math.Max(0, _dissolveTicks - 1);
                 npc.alpha = 255 - _dissolveTicks * 255 / 30;
                 npc.dontTakeDamage = true;
-                npc.damage = 0;
+                ExpertDamage.Contact(npc, 0);
                 npc.velocity *= 0.8f;
 
                 if (!Main.dedServ)

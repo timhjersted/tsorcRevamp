@@ -32,7 +32,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.dontTakeDamage = true;
             NPC.lifeMax = 500000;
             NPC.scale = 1.2f;
-            EnemyDamage.SetContact(NPC, 200);
+            ExpertDamage.Contact(NPC, 200);
             NPC.behindTiles = false;
             AttackModeCounter = 3;
         }

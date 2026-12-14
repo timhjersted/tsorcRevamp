@@ -2368,7 +2368,7 @@ namespace tsorcRevamp.NPCs
             }
 
             // minRange: 5 tiles so the blink can land inside small rooms (default 11 is too large for tight spaces).
-            QueueTeleport(npc, 50, true, globalNPC.TeleportTelegraphTime, globalNPC.PrefersHighGround, minRange: 5);
+            QueueTeleport(npc, globalNPC.TeleportReacquireRangeTiles, true, globalNPC.TeleportTelegraphTime, globalNPC.PrefersHighGround, minRange: 5);
 
             // QueueTeleport only sets TeleportCountdown when it actually found a valid destination.
             if (globalNPC.TeleportCountdown <= 0)
@@ -2387,7 +2387,7 @@ namespace tsorcRevamp.NPCs
                 TeleportStyle.Relaxed => 3600,                                                 // 60s
                 TeleportStyle.Aggressive => npc.life < npc.lifeMax / 2 ? 300 : 600,            // 10s, 5s when wounded
                 TeleportStyle.RecoveryOnly => 600,                                             // 10s between recovery blinks
-                _ => 0,                                                                        // Normal: none (preserves legacy canTeleport feel — blink whenever it gives up)
+                _ => globalNPC.NormalTeleportCooldownTicks,                                    // Normal: 0 by default (legacy canTeleport feel — blink whenever it gives up)
             };
             return true;
         }

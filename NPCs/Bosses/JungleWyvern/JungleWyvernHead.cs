@@ -28,7 +28,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
         public const int DamageRearContact = 70;   // Body2, Body3, Tail
         public const int DamageBreath = 92;
         public const int DamagePoisonFlames = 100;
-        public int CursedFlamesDamage = EnemyDamage.Projectile(DamageBreath);
+        public int CursedFlamesDamage = ExpertDamage.Projectile(DamageBreath);
         public override void SetStaticDefaults()
         {
             //NPCID.Sets.ImmuneToRegularBuffs[Type] = true;
@@ -44,7 +44,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.width = 45;
             NPC.height = 45;
             NPC.timeLeft = 22000;
-            EnemyDamage.SetContact(NPC, DamageHeadContact);
+            ExpertDamage.Contact(NPC, DamageHeadContact);
             NPC.defense = 16;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;

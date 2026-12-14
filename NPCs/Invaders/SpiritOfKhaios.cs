@@ -270,9 +270,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override float MeleeEngageRange => 80f;
         protected override float ComboMaxStartRange => 440f;
 
-        protected override int MeleeDamage => EnemyDamage.Projectile(300);
-        protected override int RangedDamage => EnemyDamage.Projectile(240);
-        protected override int MagicDamage => EnemyDamage.Projectile(230);
+        protected override int MeleeDamage => ExpertDamage.Projectile(300);
+        protected override int RangedDamage => ExpertDamage.Projectile(240);
+        protected override int MagicDamage => ExpertDamage.Projectile(230);
 
         // Forgotten Thunder Bow grip & string texels measured from ForgottenThunderBow.png (30x78).
         // Blue riser grip centered at (24, 39) -> (0.80, 0.50); pale-gold string column at x 6..7, y 8..69.
@@ -1051,7 +1051,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         shieldOrigin,
                         Vector2.Zero,
                         ModContent.ProjectileType<KhaiosShieldLightBeam>(),
-                        EnemyDamage.Projectile(250),
+                        ExpertDamage.Projectile(250),
                         4f,
                         Main.myPlayer,
                         NPC.whoAmI);
@@ -1190,7 +1190,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         bowOrigin,
                         lockedSplitShotDir * 19.5f,
                         ModContent.ProjectileType<KhaiosThunderLance>(),
-                        EnemyDamage.Projectile(280),
+                        ExpertDamage.Projectile(280),
                         4f,
                         Main.myPlayer);
                 }
@@ -1228,8 +1228,8 @@ namespace tsorcRevamp.NPCs.Invaders
 
             if (customMoveElapsed == StormLatticeSpawnTick && target != null && Main.netMode != NetmodeID.MultiplayerClient)
             {
-                int arcDamage = EnemyDamage.Projectile(260);
-                int orbDamage = EnemyDamage.Projectile(200);
+                int arcDamage = ExpertDamage.Projectile(260);
+                int orbDamage = ExpertDamage.Projectile(200);
                 Projectile.NewProjectile(
                     NPC.GetSource_FromAI(),
                     target.Center,
@@ -1273,7 +1273,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 bool belowHalf = NPC.lifeMax > 0 && NPC.life <= NPC.lifeMax / 2;
                 int starCount = belowHalf ? 4 : 3;
-                int starDamage = EnemyDamage.Projectile(250);
+                int starDamage = ExpertDamage.Projectile(250);
 
                 for (int i = 0; i < starCount; i++)
                 {
@@ -1386,7 +1386,7 @@ namespace tsorcRevamp.NPCs.Invaders
                             strikePos,
                             Vector2.Zero,
                             ModContent.ProjectileType<GwynLightningStrike>(),
-                            EnemyDamage.Projectile(270),
+                            ExpertDamage.Projectile(270),
                             4f,
                             Main.myPlayer);
                     }
@@ -1711,7 +1711,7 @@ namespace tsorcRevamp.NPCs.Invaders
             // Thunder Dive calls twin floor sparks outward on touchdown.
             if (ActiveMeleeComboName == ThunderDiveName && Main.netMode != NetmodeID.MultiplayerClient)
             {
-                int sparkDamage = EnemyDamage.Projectile(240);
+                int sparkDamage = ExpertDamage.Projectile(240);
                 for (int dir = -1; dir <= 1; dir += 2)
                 {
                     Projectile.NewProjectile(

@@ -9,7 +9,7 @@ namespace tsorcRevamp.Utilities
     /// Converts damage declared for Expert Mode into the values Terraria expects before player
     /// defense, damage variation, and other hit modifiers are applied.
     /// </summary>
-    public static class EnemyDamage
+    public static class ExpertDamage
     {
         /// <summary>
         /// Use as the damage argument to Projectile.NewProjectile for one hostile projectile hit.
@@ -23,7 +23,9 @@ namespace tsorcRevamp.Utilities
         public static int Projectile(int expertDamageBeforeDefense)
         {
             if (expertDamageBeforeDefense < 0)
+            {
                 throw new ArgumentOutOfRangeException(nameof(expertDamageBeforeDefense));
+            }
 
             // Vanilla already scales the hit by difficulty: Projectile.Damage doubles the spawn damage, and
             // CombinedHooks.ModifyHitByProjectile multiplies it by EnemyDamageMultiplier (1 / 2 / 3, or the
@@ -38,10 +40,12 @@ namespace tsorcRevamp.Utilities
         /// after Terraria's automatic NPC stat scaling. Terraria does not multiply NPC.damage
         /// again when contact occurs.
         /// </summary>
-        public static void SetContact(NPC npc, int expertDamageBeforeDefense)
+        public static void Contact(NPC npc, int expertDamageBeforeDefense)
         {
             if (expertDamageBeforeDefense < 0)
+            {
                 throw new ArgumentOutOfRangeException(nameof(expertDamageBeforeDefense));
+            }
 
             int scaledDamage = ScaleContact(expertDamageBeforeDefense);
             bool changed = npc.damage != scaledDamage || npc.defDamage != scaledDamage;
@@ -49,7 +53,9 @@ namespace tsorcRevamp.Utilities
             npc.damage = scaledDamage;
             npc.defDamage = npc.damage;
             if (npc.active && changed)
+            {
                 npc.netUpdate = true;
+            }
         }
 
         internal static int ScaleContact(int expertDamageBeforeDefense)
@@ -72,12 +78,14 @@ namespace tsorcRevamp.Utilities
         {
             if (ExpertValue.HasValue)
             {
-                int scaledDamage = EnemyDamage.ScaleContact(ExpertValue.Value);
+                int scaledDamage = ExpertDamage.ScaleContact(ExpertValue.Value);
                 bool changed = npc.damage != scaledDamage || npc.defDamage != scaledDamage;
                 npc.damage = scaledDamage;
                 npc.defDamage = npc.damage;
                 if (changed)
+                {
                     npc.netUpdate = true;
+                }
             }
         }
     }

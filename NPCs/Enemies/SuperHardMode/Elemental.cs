@@ -171,7 +171,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         protected override int MeleeWeaponItemType => ModContent.ItemType<BarrowBlade>();
         protected override int RangedWeaponItemType => -1;
         protected override int MagicWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(BladeExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(BladeExpertDamage);
         protected override int RangedDamage => 0;
         protected override int EstusChargesMax => 0;
         protected override int CasualStrollChance => 0;
@@ -1367,7 +1367,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     palm,
                     lockedAim * FireballSpeed,
                     ModContent.ProjectileType<ElementalFireball>(),
-                    EnemyDamage.Projectile(FireballExpertDamage),
+                    ExpertDamage.Projectile(FireballExpertDamage),
                     2f,
                     Main.myPlayer);
             }
@@ -1435,7 +1435,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     palm,
                     launchDir * 2.4f,
                     ModContent.ProjectileType<QuaraBurstBubble>(),
-                    EnemyDamage.Projectile(WaterBubbleExpertDamage),
+                    ExpertDamage.Projectile(WaterBubbleExpertDamage),
                     2f,
                     Main.myPlayer,
                     spellTargetIndex);
@@ -1551,7 +1551,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     chosen,
                     Vector2.Zero,
                     ModContent.ProjectileType<ElementalBoulder>(),
-                    EnemyDamage.Projectile(StoneBoulderExpertDamage),
+                    ExpertDamage.Projectile(StoneBoulderExpertDamage),
                     4f,
                     Main.myPlayer,
                     StoneBoulderTelegraphTicks,

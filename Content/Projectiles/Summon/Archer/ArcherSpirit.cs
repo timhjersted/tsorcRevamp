@@ -37,13 +37,19 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
         private const float OwnerTargetBox = 640f;
 
         // ── Arrow ────────────────────────────────────────────────────────────────────────────────────────────
-        // ArcherSpiritArrow runs vanilla arrow AI: straight for 15t, then +0.1 px/t² gravity.
+        // ArcherSpiritArrow runs vanilla Frostburn Arrow AI: straight until its 17th tick, then +0.085 px/t² gravity.
+        // The delay is 16 here because the drop sum below counts the 17th tick as falling tick 1.
         private const float ArrowSpeed = 13f;
-        private const float ArrowGravityDelayTicks = 15f;
-        private const float ArrowGravity = 0.1f;
-        // Half the target's vertical speed: a jump or a bob bends back within the flight time.
-        private const float ArrowVerticalLeadFraction = 0.5f;
+        private const float ArrowGravityDelayTicks = 16f;
+        private const float ArrowGravity = 0.085f;
         private const int ArrowInterceptPasses = 4;
+        // Crude lead (below the leading-aim perk): half the target's vertical speed, since a jump or a bob bends back
+        // within the flight time and full linear vertical lead overshoots it.
+        private const float CrudeVerticalLeadFraction = 0.5f;
+        // Leading-aim perk: clamp the measured vertical acceleration (px/t²) and the total vertical lead (px), so one
+        // noisy tick (a landing, a knockback) cannot throw the aim point off-screen. Gravity on most NPCs is ~0.3-0.4.
+        private const float LeadMaxAccelerationY = 0.6f;
+        private const float LeadMaxVerticalPixels = 192f;
 
         // ── Rig pose (values copied from HunterArcherPuppet so the spirit carries and draws like the hunters) ─
         // Facing-space angles: 0 = level forward, + = down. At 1.2 rad the far forearm points down-forward and the
@@ -125,6 +131,10 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
         public int patrolTimer = 0;
         public int patrolDirection = 0;
         public int lastTargetWhoAmI = -1;
+        // Leading-aim perk input: the current target's vertical velocity last tick and its change since then.
+        // Owner-side only (only the owner fires), so never synced.
+        private float _targetLastVelocityY;
+        private float _targetAccelerationY;
         public bool isAiming = false;
         public bool isBackingAway = false;
         public bool isReturning = false;
@@ -272,6 +282,18 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
                 // Update sticky target tracker
                 if (foundTarget && targetNPC != null)
                 {
+                    // Measure acceleration only while it is the same target as last tick; a target switch starts at 0
+                    // so one enemy's fall never bends the aim at the next.
+                    if (targetNPC.whoAmI == lastTargetWhoAmI)
+                    {
+                        _targetAccelerationY = targetNPC.velocity.Y - _targetLastVelocityY;
+                    }
+                    else
+                    {
+                        _targetAccelerationY = 0f;
+                    }
+
+                    _targetLastVelocityY = targetNPC.velocity.Y;
                     lastTargetWhoAmI = targetNPC.whoAmI;
                     // Fall through platforms if the target is below us
                     Projectile.shouldFallThrough = targetNPC.position.Y + targetNPC.height > Projectile.position.Y + Projectile.height;
@@ -396,20 +418,9 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
                                             player.manaRegenDelay = (int)player.maxRegenDelay;
                                         }
 
-                                        // The arrow leaves the drawn bow grip, aimed to intercept: lead the target by the
-                                        // flight time and lift the aim point by the arrow's drop after its straight phase.
+                                        // The arrow leaves the drawn bow grip toward the same solved aim point the bow is held at.
                                         Vector2 origin = GetBowGrip(Projectile.spriteDirection, _bowAngle);
-                                        Vector2 aimAt = targetCenter;
-
-                                        for (int i = 0; i < ArrowInterceptPasses; i++)
-                                        {
-                                            float flightTicks = Vector2.Distance(origin, aimAt) / ArrowSpeed;
-                                            Vector2 lead = new Vector2(targetNPC.velocity.X, targetNPC.velocity.Y * ArrowVerticalLeadFraction) * flightTicks;
-                                            float fallingTicks = Math.Max(0f, flightTicks - ArrowGravityDelayTicks);
-                                            // Discrete fall: sum of 0.1 * k for k = 1..n.
-                                            float gravityDrop = ArrowGravity * fallingTicks * (fallingTicks + 1f) * 0.5f;
-                                            aimAt = targetCenter + lead - new Vector2(0f, gravityDrop);
-                                        }
+                                        Vector2 aimAt = SolveAimPoint(targetNPC, origin, reinforcementLevel);
 
                                         Vector2 shotDirection = (aimAt - origin).SafeNormalize(new Vector2(Projectile.spriteDirection, 0f));
                                         Vector2 shootVel = shotDirection * ArrowSpeed;
@@ -435,6 +446,8 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
                                             damage,
                                             2f,
                                             Projectile.owner,
+                                            0f,
+                                            0f,
                                             frostbitePerkFlag
                                         );
                                     }
@@ -652,7 +665,11 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
 
                 if (_poseAiming)
                 {
-                    _poseAimDirection = (targetNPC.Center - Projectile.Center).SafeNormalize(new Vector2(Projectile.spriteDirection, 0f));
+                    // Hold the bow at the solved aim point (lead + drop), so the bow and the arrow agree. The
+                    // direction is synced, so remote clients see the same lead.
+                    Vector2 poseGrip = GetBowGrip(Projectile.spriteDirection, _bowAngle);
+                    Vector2 poseAimPoint = SolveAimPoint(targetNPC, poseGrip, (int)Projectile.ai[0]);
+                    _poseAimDirection = (poseAimPoint - poseGrip).SafeNormalize(new Vector2(Projectile.spriteDirection, 0f));
                 }
 
                 _poseWindup = aimWindupTimer;
@@ -789,6 +806,76 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
         /// (avoids flip-flopping), then the highest-HP visible enemy in range. With nothing visible it walks
         /// toward the nearest unseen enemy near the owner, and switches the moment one comes into view.
         /// </summary>
+        // Where to aim an arrow from origin so it meets targetNPC, lifted by the arrow's drop. Each pass re-solves the
+        // flight time against the newly predicted position. Below the leading-aim perk the lead is crude: linear, full
+        // horizontal and half vertical. With the perk it is a real intercept: full velocity, measured vertical
+        // acceleration while airborne (jump arcs, falls, bobbing flyers), and a falling target stops at the floor it
+        // will land on. Shared by the firing code and the bow pose so both point at the same spot.
+        private Vector2 SolveAimPoint(NPC targetNPC, Vector2 origin, int reinforcementLevel)
+        {
+            Vector2 targetCenter = targetNPC.Center;
+            bool leadsShots = reinforcementLevel >= Content.Items.Weapons.Summon.ArcherSpiritBell.LeadingAimPerkLevel;
+
+            // Grounded targets get no vertical acceleration term: their velocity.Y is 0 and a landing spike would
+            // otherwise aim the arrow into the floor.
+            float leadAccelerationY = 0f;
+            if (targetNPC.velocity.Y != 0f)
+            {
+                leadAccelerationY = MathHelper.Clamp(_targetAccelerationY, -LeadMaxAccelerationY, LeadMaxAccelerationY);
+            }
+
+            Vector2 aimAt = targetCenter;
+
+            for (int i = 0; i < ArrowInterceptPasses; i++)
+            {
+                float flightTicks = Vector2.Distance(origin, aimAt) / ArrowSpeed;
+
+                float leadX = targetNPC.velocity.X * flightTicks;
+                float leadY = targetNPC.velocity.Y * CrudeVerticalLeadFraction * flightTicks;
+
+                if (leadsShots)
+                {
+                    leadY = targetNPC.velocity.Y * flightTicks + 0.5f * leadAccelerationY * flightTicks * flightTicks;
+                    leadY = MathHelper.Clamp(leadY, -LeadMaxVerticalPixels, LeadMaxVerticalPixels);
+
+                    // A falling target lands before the arrow arrives: cut the predicted fall at the first solid tile
+                    // or platform under its feet, in the column it is predicted to be in.
+                    if (leadY > 0f)
+                    {
+                        float feetY = targetNPC.Bottom.Y;
+                        int column = (int)((targetCenter.X + leadX) / 16f);
+                        int startRow = (int)(feetY / 16f);
+                        int endRow = (int)((feetY + leadY) / 16f);
+
+                        for (int row = startRow; row <= endRow; row++)
+                        {
+                            if (!WorldGen.InWorld(column, row))
+                            {
+                                break;
+                            }
+
+                            Tile floorTile = Main.tile[column, row];
+                            bool platform = floorTile.HasTile && Main.tileSolidTop[floorTile.TileType];
+
+                            if (UsefulFunctions.IsTileReallySolid(column, row) || platform)
+                            {
+                                float fallToFloor = Math.Max(0f, row * 16f - feetY);
+                                leadY = Math.Min(leadY, fallToFloor);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                float fallingTicks = Math.Max(0f, flightTicks - ArrowGravityDelayTicks);
+                // Discrete fall: sum of ArrowGravity * k for k = 1..n.
+                float gravityDrop = ArrowGravity * fallingTicks * (fallingTicks + 1f) * 0.5f;
+                aimAt = targetCenter + new Vector2(leadX, leadY - gravityDrop);
+            }
+
+            return aimAt;
+        }
+
         private NPC FindTarget(Player owner, out bool visible)
         {
             NPC minionTarget = Projectile.OwnerMinionAttackTargetNPC;

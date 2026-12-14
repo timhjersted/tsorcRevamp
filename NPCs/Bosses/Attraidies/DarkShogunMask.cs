@@ -421,7 +421,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         for (int i = 0; i < 3; i++)
                         {
                             Vector2 spawnPoint = NPC.Center + spawnOffset;
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, NPC.Center, 6), ModContent.ProjectileType<NebulaShot>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, NPC.Center, 6), ModContent.ProjectileType<NebulaShot>(), ExpertDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
                             spawnOffset = spawnOffset.RotatedBy(MathHelper.TwoPi / 3f);
                         }
                     }
@@ -436,7 +436,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         for (int i = 0; i < 4; i++)
                         {
                             Vector2 spawnPoint = NPC.Center + spawnOffset;
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                             spawnOffset = spawnOffset.RotatedBy(MathHelper.PiOver2);
                         }
                     }
@@ -445,7 +445,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 case 2:
                     if (vulnerableTimer % DetonatorInterval == 0)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), TakePendingSpawnPoint(), Vector2.Zero, ModContent.ProjectileType<SolarDetonator>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), TakePendingSpawnPoint(), Vector2.Zero, ModContent.ProjectileType<SolarDetonator>(), ExpertDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
                     }
                     break;
 
@@ -453,7 +453,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                     if (vulnerableTimer % LanceInterval == 0)
                     {
                         Vector2 spawnPoint = TakePendingSpawnPoint();
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<StardustShot>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, NPC.target, 45);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<StardustShot>(), ExpertDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, NPC.target, 45);
                     }
                     break;
             }
@@ -487,12 +487,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 if (slowBolt || offBeatBolt)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                 }
 
                 if (rapidBolt)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(RapidBoltDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(RapidBoltDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                 }
             }
 

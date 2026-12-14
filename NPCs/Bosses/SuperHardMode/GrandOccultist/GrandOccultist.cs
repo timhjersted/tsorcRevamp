@@ -57,6 +57,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
         protected override string InvaderTitle => "Grand Occultist of Oolacile";
 
         #region Tuning constants
+
+        // Expert hits before defense
+        private const int AbyssalSlamExpertDamage = 208;
+        private const int AbyssalReturnExpertDamage = 184;
+        private const int CorruptionFlurryExpertDamage = 176;
+        private const int FlurryFinisherExpertDamage = 208;
+        private const int DarkJudgmentExpertDamage = 300;
+        private const int StaffAxeWeaveExpertDamage = 176;
+        private const int ThrownAxeExpertDamage = 184;
+        private const int FlaskExpertDamage = 100;
+        private const int StaffExpertDamage = 224;
+
         // ── Movement ───────────────────────────────────────────────────────────────
         private const float CasterTopSpeed = 2.0f;
         private const float CasterAcceleration = 0.09f;
@@ -350,9 +362,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
         protected override int MeleeWeaponItemType =>
             _axeDrawn ? ModContent.ItemType<EnemyOccultistAxe>() : -1;
 
-        protected override int MeleeDamage => 52;
-        protected override int RangedDamage => 25;
-        protected override int MagicDamage => 56;
+        protected override int MeleeDamage => ExpertDamage.Projectile(AbyssalSlamExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(FlaskExpertDamage);
+        protected override int MagicDamage => ExpertDamage.Projectile(StaffExpertDamage);
 
         // A boss never disengages to drink.
         protected override int EstusChargesMax => 0;
@@ -537,7 +549,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
             int easeOutTicks,
             float easeOutDecay,
             int pauseAfter = 0,
-            float damageMult = 1f)
+            int expertDamage = AbyssalSlamExpertDamage)
         {
             int attackTicks = easeInTicks + easeOutTicks;
             float liveTailTicks = easeOutTicks * MathF.Log(1f / 0.3f) / easeOutDecay;
@@ -550,7 +562,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 TelegraphTicks = telegraphTicks,
                 AttackTicks = attackTicks,
                 PostStepPause = pauseAfter,
-                DamageMult = damageMult,
+                ExpertDamageOverride = expertDamage,
                 ReachMult = 1f,
                 ForwardPushMult = 0f, // no push: with no melee brake the navigator keeps walking in through the swing
                 SwingSpeedMult = 1f,
@@ -601,7 +613,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 Steps = new[]
                 {
                     AxeStep(ComboMotion.OverheadArc, 32, 11, 30, 7f, pauseAfter: 12),
-                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 28, 7f, damageMult: 0.9f),
+                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 28, 7f, expertDamage: AbyssalReturnExpertDamage),
                 },
             },
             new MeleeCombo
@@ -615,9 +627,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 MoveBrake = 0.2f,
                 Steps = new[]
                 {
-                    AxeStep(ComboMotion.OverheadArc, 36, 10, 26, 7f, pauseAfter: 14, damageMult: 0.85f),
-                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 24, 7f, pauseAfter: 14, damageMult: 0.85f),
-                    AxeStep(ComboMotion.OverheadArc, 0, 9, 24, 7f, damageMult: 1f),
+                    AxeStep(ComboMotion.OverheadArc, 36, 10, 26, 7f, pauseAfter: 14, expertDamage: CorruptionFlurryExpertDamage),
+                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 24, 7f, pauseAfter: 14, expertDamage: CorruptionFlurryExpertDamage),
+                    AxeStep(ComboMotion.OverheadArc, 0, 9, 24, 7f, expertDamage: FlurryFinisherExpertDamage),
                 },
             },
             new MeleeCombo
@@ -633,7 +645,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 MoveBrake = 0.4f,
                 Steps = new[]
                 {
-                    AxeStep(ComboMotion.GroundSlam, 46, 14, 34, 6f, damageMult: 1.9f),
+                    AxeStep(ComboMotion.GroundSlam, 46, 14, 34, 6f, expertDamage: DarkJudgmentExpertDamage),
                 },
             },
             new MeleeCombo
@@ -647,9 +659,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 MoveBrake = 0.2f,
                 Steps = new[]
                 {
-                    AxeStep(ComboMotion.OverheadArc, 34, 10, 26, 7f, pauseAfter: 34, damageMult: 0.85f),
-                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 24, 7f, pauseAfter: 34, damageMult: 0.85f),
-                    AxeStep(ComboMotion.OverheadArc, 0, 10, 26, 7f, damageMult: 0.85f),
+                    AxeStep(ComboMotion.OverheadArc, 34, 10, 26, 7f, pauseAfter: 34, expertDamage: StaffAxeWeaveExpertDamage),
+                    AxeStep(ComboMotion.UnderhandArc, 0, 9, 24, 7f, pauseAfter: 34, expertDamage: StaffAxeWeaveExpertDamage),
+                    AxeStep(ComboMotion.OverheadArc, 0, 10, 26, 7f, expertDamage: StaffAxeWeaveExpertDamage),
                 },
             },
             new MeleeCombo
@@ -668,7 +680,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 {
                     // One coherent step owns release, embed, the readable pause, and the retrieval leap.
                     // There is deliberately no bonus pickup swing: reclaiming the axe ends in a punishable recovery.
-                    AxeStep(ComboMotion.ThrownWeaponRetrieve, 46, 0, 240, 7f, damageMult: 0f),
+                    AxeStep(ComboMotion.ThrownWeaponRetrieve, 46, 0, 240, 7f, expertDamage: 0),
                 },
             },
         };
@@ -707,7 +719,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
                 origin,
                 velocity,
                 ThrownComboWeaponProjectileType,
-                (int)(MeleeDamage * 0.9f),
+                ExpertDamage.Projectile(ThrownAxeExpertDamage),
                 6f,
                 Main.myPlayer,
                 0f,
@@ -2755,7 +2767,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
         #region Melee hooks
         protected override void DoComboMeleeHit(MeleeComboStep step)
         {
-            if (step.DamageMult <= 0f)
+            if (!step.DealsDamage)
             {
                 return;
             }
@@ -2821,7 +2833,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GrandOccultist
             MeleeCombo combo, MeleeComboStep step, int elapsed, int total)
         {
             base.OnMeleeComboAttackTick(combo, step, elapsed, total);
-            if (step.DamageMult <= 0f)
+            if (!step.DealsDamage)
             {
                 return;
             }

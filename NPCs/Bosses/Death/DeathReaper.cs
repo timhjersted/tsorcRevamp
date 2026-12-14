@@ -830,7 +830,7 @@ namespace tsorcRevamp.NPCs.Bosses.Death
                 NPC.life = NPC.lifeMax;
             }
             NPC.defense = owner.ReaperDefenseStat;
-            EnemyDamage.SetContact(NPC, owner.ReaperContactDamage);
+            ExpertDamage.Contact(NPC, owner.ReaperContactDamage);
             NPC.netUpdate = true;
         }
 
@@ -852,7 +852,7 @@ namespace tsorcRevamp.NPCs.Bosses.Death
                 return;
             }
 
-            EnemyDamage.SetContact(NPC, owner.ReaperContactDamage);
+            ExpertDamage.Contact(NPC, owner.ReaperContactDamage);
         }
 
         void ApplyConfiguredFacing(DeathBossBase owner)

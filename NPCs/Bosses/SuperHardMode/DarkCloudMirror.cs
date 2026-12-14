@@ -13,8 +13,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
     [AutoloadBossHead]
     class DarkCloudMirror : ModNPC
     {
-        // Half of the boss's 300 Expert Anti-Mat hit, converted to spawn damage by EnemyDamage.Projectile.
-        int antiMatDamage = EnemyDamage.Projectile(150);
+        // Half of the boss's 300 Expert Anti-Mat hit, converted to spawn damage by ExpertDamage.Projectile.
+        int antiMatDamage = ExpertDamage.Projectile(150);
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[NPC.type] = 16;
@@ -34,7 +34,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.height = 40;
             NPC.width = 20;
             Music = 12;
-            EnemyDamage.SetContact(NPC, 110);
+            ExpertDamage.Contact(NPC, 110);
             NPC.defense = 160;
             NPC.lifeMax = 30000;
             NPC.HitSound = SoundID.NPCHit1;

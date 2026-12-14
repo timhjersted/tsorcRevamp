@@ -46,11 +46,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         // and the Primordial Crystals, plus every projectile he fires except the breath (tsorcGlobalProjectile.OnHitPlayer, by SourceNPCType).
         public const int FrostBuildupPerHit = 25;
         private const int ExpertContactDamage = 300;
-        public static readonly int BreathDamage = EnemyDamage.Projectile(192);
-        public static readonly int SmallShardDamage = EnemyDamage.Projectile(188);
-        public static readonly int IceStormDamage = EnemyDamage.Projectile(200);
-        public static readonly int LargeShardDamage = EnemyDamage.Projectile(284);
-        public static readonly int RamDiveDamage = EnemyDamage.Projectile(ExpertContactDamage);
+        public static readonly int BreathDamage = ExpertDamage.Projectile(192);
+        public static readonly int SmallShardDamage = ExpertDamage.Projectile(188);
+        public static readonly int IceStormDamage = ExpertDamage.Projectile(200);
+        public static readonly int LargeShardDamage = ExpertDamage.Projectile(284);
+        public static readonly int RamDiveDamage = ExpertDamage.Projectile(ExpertContactDamage);
 
         public static int seathPieceSeperation = -5;
 
@@ -408,7 +408,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             NPC.aiStyle = NPCAIStyleID.Worm;
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22500;
-            EnemyDamage.SetContact(NPC, ExpertContactDamage);
+            ExpertDamage.Contact(NPC, ExpertContactDamage);
             NPC.defense = 0;
             NPC.HitSound = SoundID.NPCHit6;
             NPC.DeathSound = SoundID.Item119;

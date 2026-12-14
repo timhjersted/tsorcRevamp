@@ -729,7 +729,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         // outward from the impact instead of a whole row popping at once (+1 because 0 means "form at once").
                         float waitTicks = 1f + column * GroundPoundEruptionStaggerTicks;
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(x, groundY - 20f), Vector2.Zero,
-                            ModContent.ProjectileType<ArtoriasCurseCloud>(), EnemyDamage.Projectile(GroundPoundEruptionDamage), 0f,
+                            ModContent.ProjectileType<ArtoriasCurseCloud>(), ExpertDamage.Projectile(GroundPoundEruptionDamage), 0f,
                             Main.myPlayer, waitTicks, GroundPoundEruptionRiseSpeed);
                     }
                 }
@@ -764,7 +764,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
                 if (damage <= 0)
                 {
-                    damage = EnemyDamage.Projectile(LandingColumnDamage);
+                    damage = ExpertDamage.Projectile(LandingColumnDamage);
                 }
             }
 
@@ -837,7 +837,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Vector2 wavePosition = new Vector2(NPC.Center.X, NPC.Bottom.Y - 20f);
-                    int waveDamage = EnemyDamage.Projectile(CursebreakerWaveDamage);
+                    int waveDamage = ExpertDamage.Projectile(CursebreakerWaveDamage);
                     for (int direction = -1; direction <= 1; direction += 2)
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), wavePosition, Vector2.Zero,
@@ -883,7 +883,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // Rising Uppercut / Skyward Lunge run on the generic Custom phase and drive the blade themselves.
             (Phase == AttackPhase.Custom && _aerialStage != AerialStage.None);
 
-        protected override int MeleeDamage => EnemyDamage.Projectile(120);
+        protected override int MeleeDamage => ExpertDamage.Projectile(120);
 
         // ── Follow-up swings after a miss ───────────────────────────────────────────
         // A combo that never connected chains: 75% into a second swing, then 40% into a third (never more). He sprints in
@@ -1555,7 +1555,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             NPC.aiStyle = -1;
             NPC.knockBackResist = 0;
-            EnemyDamage.SetContact(NPC, 0); // all damage via weapon hitboxes
+            ExpertDamage.Contact(NPC, 0); // all damage via weapon hitboxes
             NPC.defense = 75;
             NPC.height = 40;
             NPC.width = 30;
@@ -1745,7 +1745,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 else if (grounded)
                 {
                     // A damaging quick fracture, not the column (Skyward Lunge only).
-                    SpawnLandingImpactVFX(NPC.Bottom, JumpSlashImpactWidth, JumpSlashImpactHeight, EnemyDamage.Projectile(JumpSlashImpactDamage));
+                    SpawnLandingImpactVFX(NPC.Bottom, JumpSlashImpactWidth, JumpSlashImpactHeight, ExpertDamage.Projectile(JumpSlashImpactDamage));
                     _jumpSlashImpactPending = false;
                 }
             }
@@ -2168,7 +2168,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 float angle = MathHelper.TwoPi * i / AbyssSurgeTendrilCount;
                 Vector2 velocity = angle.ToRotationVector2() * AbyssSurgeTendrilSpeed;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity,
-                    ModContent.ProjectileType<ArtoriasAbyssTendril>(), EnemyDamage.Projectile(TendrilGrabDamage), 0f,
+                    ModContent.ProjectileType<ArtoriasAbyssTendril>(), ExpertDamage.Projectile(TendrilGrabDamage), 0f,
                     Main.myPlayer, NPC.whoAmI);
             }
 
@@ -2495,7 +2495,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 return;
             }
 
-            int damage = EnemyDamage.Projectile(isStab ? PierceStabDamage : PierceContactDamage);
+            int damage = ExpertDamage.Projectile(isStab ? PierceStabDamage : PierceContactDamage);
             int hitDir = NPC.direction;
             int hitboxIndex = Projectile.NewProjectile(
                 NPC.GetSource_FromThis(),
@@ -2579,7 +2579,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     target.Center,
                     new Vector2(NPC.direction * 0.01f, 0f),
                     ModContent.ProjectileType<PuppetMeleeHitbox>(),
-                    EnemyDamage.Projectile(PierceFlickDamage),
+                    ExpertDamage.Projectile(PierceFlickDamage),
                     6f,
                     Main.myPlayer,
                     target.width + 12f,
@@ -2704,7 +2704,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 Vector2 bladeTip = PuppetWeaponTipPosition(ArtoriasSwordArcRadius);
                 Vector2 cloudVelocity = new Vector2(Main.rand.NextFloat(-0.6f, 0.6f), Main.rand.NextFloat(-2.2f, -1.4f));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), bladeTip, cloudVelocity,
-                    ModContent.ProjectileType<ArtoriasCurseCloud>(), EnemyDamage.Projectile(CurseCloudDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasCurseCloud>(), ExpertDamage.Projectile(CurseCloudDamage), 0f, Main.myPlayer);
             }
 
             if (Main.dedServ || !Main.rand.NextBool(2))
@@ -2792,7 +2792,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Vector2 wavePosition = new Vector2(NPC.Center.X, NPC.Bottom.Y - 20f);
-                    int waveDamage = EnemyDamage.Projectile(CurseWaveDamage);
+                    int waveDamage = ExpertDamage.Projectile(CurseWaveDamage);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), wavePosition, Vector2.Zero,
                         ModContent.ProjectileType<Content.Projectiles.Enemy.Chaos.ChaosShockwave>(), waveDamage, 0f, Main.myPlayer, 1f, 8f, 1f);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), wavePosition, Vector2.Zero,
@@ -2813,20 +2813,20 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             {
                 Vector2 blastCenter = NPC.Bottom - new Vector2(0f, ArtoriasAbyssBlast.Radius * 0.35f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), blastCenter, Vector2.Zero,
-                    ModContent.ProjectileType<ArtoriasAbyssBlast>(), EnemyDamage.Projectile(FlipBlastDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasAbyssBlast>(), ExpertDamage.Projectile(FlipBlastDamage), 0f, Main.myPlayer);
             }
             else
             {
                 Vector2 pillarCenter = NPC.Bottom - new Vector2(0f, ArtoriasAbyssPillar.Height * 0.5f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), pillarCenter, Vector2.Zero,
-                    ModContent.ProjectileType<ArtoriasAbyssPillar>(), EnemyDamage.Projectile(FlipPillarDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasAbyssPillar>(), ExpertDamage.Projectile(FlipPillarDamage), 0f, Main.myPlayer);
 
                 // The pillar's partner: two purple flame walls peel off left and right along the ground from the feet,
                 // growing tall as they travel (ArtoriasAbyssBlaze pins its feet to the spawn Y).
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom, new Vector2(-FlipBlazeSpeed, 0f),
-                    ModContent.ProjectileType<ArtoriasAbyssBlaze>(), EnemyDamage.Projectile(FlipBlazeDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasAbyssBlaze>(), ExpertDamage.Projectile(FlipBlazeDamage), 0f, Main.myPlayer);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom, new Vector2(FlipBlazeSpeed, 0f),
-                    ModContent.ProjectileType<ArtoriasAbyssBlaze>(), EnemyDamage.Projectile(FlipBlazeDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasAbyssBlaze>(), ExpertDamage.Projectile(FlipBlazeDamage), 0f, Main.myPlayer);
             }
 
             // The slam releases a Homing Volley from where the blade struck: the same HomingAbyssOrb (HomingVolleyOrbDamage,
@@ -2913,7 +2913,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             Player target = Main.player[NPC.target];
             Vector2 vel = UsefulFunctions.Aim(NPC.Center, target.Center, AbyssSlashSpeed);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, vel,
-                ModContent.ProjectileType<AbyssSlash>(), EnemyDamage.Projectile(AbyssSlashDamage), 0f, Main.myPlayer, NPC.whoAmI + 1);
+                ModContent.ProjectileType<AbyssSlash>(), ExpertDamage.Projectile(AbyssSlashDamage), 0f, Main.myPlayer, NPC.whoAmI + 1);
         }
 
         void FireAbyssOrbFinisher()
@@ -2933,7 +2933,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 // ai[1] is offset by +1 (0 = "no owner") since ArtoriasAbyssBlast's own orb-fan
                 // spawns this same projectile without an owner - see ArtoriasFlameOrb.OnHitPlayer.
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, vel,
-                    ModContent.ProjectileType<ArtoriasFlameOrb>(), EnemyDamage.Projectile(AbyssOrbFinisherDamage), 0f, Main.myPlayer, 0f, NPC.whoAmI + 1);
+                    ModContent.ProjectileType<ArtoriasFlameOrb>(), ExpertDamage.Projectile(AbyssOrbFinisherDamage), 0f, Main.myPlayer, 0f, NPC.whoAmI + 1);
             }
         }
 
@@ -2983,7 +2983,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             Vector2 origin = PuppetHandPosition;
             Vector2 vel = UsefulFunctions.Aim(origin, target.Center, TendrilLaunchSpeed);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
-                ModContent.ProjectileType<ArtoriasAbyssTendril>(), EnemyDamage.Projectile(TendrilGrabDamage), 0f,
+                ModContent.ProjectileType<ArtoriasAbyssTendril>(), ExpertDamage.Projectile(TendrilGrabDamage), 0f,
                 Main.myPlayer, NPC.whoAmI, 0f, TendrilTopSpeed);
         }
 
@@ -3927,7 +3927,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             }
 
             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                ModContent.ProjectileType<ArtoriasChargeNova>(), EnemyDamage.Projectile(damage), 6f, Main.myPlayer, radius);
+                ModContent.ProjectileType<ArtoriasChargeNova>(), ExpertDamage.Projectile(damage), 6f, Main.myPlayer, radius);
         }
 
         // ── Abyss Shard: ground-spike combos, unlocked permanently at 60% HP ────────
@@ -4029,7 +4029,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 return;
             }
             Projectile.NewProjectile(NPC.GetSource_FromThis(), worldPos, Vector2.Zero,
-                ModContent.ProjectileType<AbyssShard>(), EnemyDamage.Projectile(AbyssShardDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<AbyssShard>(), ExpertDamage.Projectile(AbyssShardDamage), 0f, Main.myPlayer);
         }
 
         // ── Homing Volley: dodgeback + overhead chop that fires one of 3 delayed-homing patterns ──
@@ -4166,7 +4166,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 return;
             }
             Projectile.NewProjectile(NPC.GetSource_FromThis(), position, velocity,
-                ModContent.ProjectileType<HomingAbyssOrb>(), EnemyDamage.Projectile(HomingVolleyOrbDamage), 0f,
+                ModContent.ProjectileType<HomingAbyssOrb>(), ExpertDamage.Projectile(HomingVolleyOrbDamage), 0f,
                 Main.myPlayer, straightTicks, HomingVolleyCurveTicks);
         }
 
@@ -4240,7 +4240,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             Vector2 wavePosition = new Vector2(NPC.Center.X + NPC.direction * MiasmaWaveSpawnAhead, NPC.Bottom.Y - 20f);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), wavePosition, Vector2.Zero,
                 ModContent.ProjectileType<Content.Projectiles.Enemy.Chaos.ChaosShockwave>(),
-                EnemyDamage.Projectile(MiasmaWaveDamage), 0f, Main.myPlayer,
+                ExpertDamage.Projectile(MiasmaWaveDamage), 0f, Main.myPlayer,
                 NPC.direction, 0f, MiasmaWaveTravelPx);
         }
 
@@ -4367,7 +4367,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             Vector2 vel = angle.ToRotationVector2() * SpiralFanShotSpeed;
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
-                ModContent.ProjectileType<AbyssSlash>(), EnemyDamage.Projectile(SpiralFanShotDamage), 0f,
+                ModContent.ProjectileType<AbyssSlash>(), ExpertDamage.Projectile(SpiralFanShotDamage), 0f,
                 Main.myPlayer, 0f, 1f, _spiralFanDir);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, Vector2.Zero,
                 ModContent.ProjectileType<ArtoriasFanSourceVFX>(), 0, 0f,

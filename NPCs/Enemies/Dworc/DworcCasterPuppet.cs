@@ -925,7 +925,7 @@ namespace tsorcRevamp.NPCs.Enemies.Dworc
                 }
 
                 Projectile.NewProjectile(source, PuppetHandPosition, launchVelocity, ModContent.ProjectileType<DworcFlask>(),
-                    EnemyDamage.Projectile(expertDamage), 3f, Main.myPlayer, (int)move, NPC.whoAmI, SpawnToken);
+                    ExpertDamage.Projectile(expertDamage), 3f, Main.myPlayer, (int)move, NPC.whoAmI, SpawnToken);
                 return;
             }
 
@@ -967,7 +967,7 @@ namespace tsorcRevamp.NPCs.Enemies.Dworc
                 }
             }
 
-            Projectile.NewProjectile(source, StaffTip, velocity, projectileType, EnemyDamage.Projectile(damage), 0f, Main.myPlayer);
+            Projectile.NewProjectile(source, StaffTip, velocity, projectileType, ExpertDamage.Projectile(damage), 0f, Main.myPlayer);
         }
 
         private void FinishMove()

@@ -17,8 +17,11 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
 {
     public partial class GhostOfTheDarkmoonKnight : PuppetNPC, IHumanoidMeleeHitEffects
     {
-        public const int CutExpertDamage = 240, LeapExpertDamage = 300;
-        public const int CrescentBladeExpertDamage = 280, CrescentExpertDamage = 256, BoltExpertDamage = 240;
+        public const int CutExpertDamage = 200;
+        public const int LeapExpertDamage = 248;
+        public const int CrescentBladeExpertDamage = 232;
+        public const int CrescentExpertDamage = 184;
+        public const int BoltExpertDamage = 176;
         const string CutName = "Mooncut", LeapName = "Moonstep Cleave", CrescentName = "Crescent Severance";
         enum Move : byte { Cut, Leap, Crescent, Barrage }
         enum Cast : byte { None, Barrage, Vigil }
@@ -51,7 +54,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyBarrowWightSword>();
         protected override int RangedWeaponItemType => -1;
         protected override int MagicWeaponItemType => _cast == Cast.Barrage ? -1 : MeleeWeaponItemType;
-        protected override int MeleeDamage => EnemyDamage.Projectile(CutExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(CutExpertDamage);
         protected override int RangedDamage => 0;
         protected override bool HoldAttackSelection => true;
         protected override bool ShowWeaponDuringNeutral => false;

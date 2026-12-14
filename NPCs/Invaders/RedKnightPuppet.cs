@@ -28,7 +28,7 @@ namespace tsorcRevamp.NPCs.Invaders
     {
         #region Defaults
         // Declared Expert Mode damage before player defense: KnightAttackStats carries these to the controller, which
-        // wraps every spawn in EnemyDamage.Projectile. These defaults are Red Knight's HM values; subclasses override.
+        // wraps every spawn in ExpertDamage.Projectile. These defaults are Red Knight's HM values; subclasses override.
         public int redKnightsSpearDamage = 80;  // Spear combos, lunges & spear throws (real expert damage)
         public int redMagicDamage = 60;         // Poison/cinder rain, stormbolts & standards (real expert damage)
         public int redKnightsGreatDamage = 72;  // Great lunges, royal spears & shadow hands (real expert damage)
@@ -181,7 +181,7 @@ namespace tsorcRevamp.NPCs.Invaders
         // ItemID.Spear is only the held-item identity; the drawn shaft is BlackKnightSpear (SpearDrawTexturePath).
         protected override int MeleeWeaponItemType => ItemID.Spear;
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(redKnightsSpearDamage); // PuppetNPC spawns its blade hitboxes with this raw value
+        protected override int MeleeDamage => ExpertDamage.Projectile(redKnightsSpearDamage); // PuppetNPC spawns its blade hitboxes with this raw value
         protected override int RangedDamage => 0;
         protected override void DoMeleeAttack() { } // All melee is the combo pool above.
         protected override void DoRangedAttack() { }

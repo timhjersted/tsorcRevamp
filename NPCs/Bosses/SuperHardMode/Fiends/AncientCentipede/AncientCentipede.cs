@@ -19,7 +19,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 {
     public sealed class AncientCentipede : ModNPC, IStaggerable, IDebugAttackLabel
     {
-        // Real Expert damage per hit, before defense; spawns pass these through EnemyDamage.Projectile.
+        // Real Expert damage per hit, before defense; spawns pass these through ExpertDamage.Projectile.
         // The body itself never hurts (NPC.damage = 0): every hit is one of these attack hitboxes.
         public const int DamageStrike = 220;      // bite / lunge / claws / charge
         public const int DamageRearSlam = 300;
@@ -486,7 +486,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 for (int index = 1; index <= 19; index += 2)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), SpinePoint(index), Vector2.Zero,
-                        ModContent.ProjectileType<AncientCentipedeSpike>(), EnemyDamage.Projectile(DamageSpike), 0f, Main.myPlayer, NPC.whoAmI, index, Identity);
+                        ModContent.ProjectileType<AncientCentipedeSpike>(), ExpertDamage.Projectile(DamageSpike), 0f, Main.myPlayer, NPC.whoAmI, index, Identity);
                 }
             }
             NPC.netUpdate = true;
@@ -677,7 +677,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     {
                         PreparePose();
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, Vector2.Zero,
-                            ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(DamageTurnSmash), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                            ModContent.ProjectileType<AncientCentipedeContact>(), ExpertDamage.Projectile(DamageTurnSmash), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                         NPC.netUpdate = true;
                     }
                 }
@@ -724,7 +724,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     NPC.velocity = Vector2.Zero;
                     PreparePose();
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), Foot(landingFoot), Vector2.Zero,
-                        ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(DamageLeapLanding), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                        ModContent.ProjectileType<AncientCentipedeContact>(), ExpertDamage.Projectile(DamageLeapLanding), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                     NPC.netUpdate = true;
                 }
                 if (landingClock >= 0)
@@ -1374,7 +1374,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     contactDamage = DamageTailWhip;
                 }
                 int projectile = Projectile.NewProjectile(NPC.GetSource_FromAI(), ContactPoint(), Vector2.Zero,
-                    ModContent.ProjectileType<AncientCentipedeContact>(), EnemyDamage.Projectile(contactDamage), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
+                    ModContent.ProjectileType<AncientCentipedeContact>(), ExpertDamage.Projectile(contactDamage), 0f, Main.myPlayer, NPC.whoAmI, Identity, Sequence);
                 if (Action == Move.Charge)
                 {
                     tsorcGlobalProjectile.SetDefenseTraits(projectile, AttackDefenseTraits.BypassesActiveShield);
@@ -1391,7 +1391,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     float spread = MathHelper.ToRadians((index - 2) * 14f) + Main.rand.NextFloat(-0.025f, 0.025f);
                     Vector2 velocity = axis.RotatedBy(spread) * DemonBreath.Speed;
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity,
-                        ModContent.ProjectileType<CentipedeBlightBreath>(), EnemyDamage.Projectile(DamageBreath), 0f, Main.myPlayer, NPC.whoAmI, Identity);
+                        ModContent.ProjectileType<CentipedeBlightBreath>(), ExpertDamage.Projectile(DamageBreath), 0f, Main.myPlayer, NPC.whoAmI, Identity);
                 }
             }
             if (authority && Clock >= tell + strike + recovery)

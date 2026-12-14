@@ -65,7 +65,7 @@ namespace tsorcRevamp.NPCs.Enemies
         const float BackstepWallProbe = 48f;      // px behind it that must be open to hop
 
         // ── Values ────────────────────────────────────────────────────────────────────────────────────────
-        const int BlightFlameExpertDamage = 72;   // Expert damage before defense, converted once by EnemyDamage
+        const int BlightFlameExpertDamage = 72;   // Expert damage before defense, converted once by ExpertDamage
         const float FlameMaxRange = 224f;         // px; it kites 8-14 tiles, so it fights at the edge of this
         const float FlameSpeed = 7f;
         const int MaxRaisedWarriors = 3;          // its own warriors, standing or piled
@@ -830,7 +830,7 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 Vector2 velocity = lockedFlameAngle.ToRotationVector2() * FlameSpeed;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), palm, velocity, ModContent.ProjectileType<BoneChaplainBlightFlame>(),
-                    EnemyDamage.Projectile(BlightFlameExpertDamage), 1f, Main.myPlayer);
+                    ExpertDamage.Projectile(BlightFlameExpertDamage), 1f, Main.myPlayer);
             }
 
             if (!Main.dedServ)

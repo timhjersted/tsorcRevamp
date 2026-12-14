@@ -1472,7 +1472,7 @@ namespace tsorcRevamp.Utilities.Balance
                 subtleShmScale = tsorcRevampWorld.SubtleSHMScale,
                 hmBossesDowned = ProgressionScaling.HardmodeBossesDowned,
                 enemyProgressLifeScale = ProgressionScaling.CurrentLifeScale,
-                damageTakenScale = ProgressionScaling.DamageTakenScale,
+                damageTakenScale = ProgressionScaling.DamageTakenScale(bossAttack: true),
                 gameModeLifeMult = Main.GameModeInfo.EnemyMaxLifeMultiplier,
                 newEnemyBalance = true,
                 enemyDamageMult = Main.GameModeInfo.EnemyDamageMultiplier,

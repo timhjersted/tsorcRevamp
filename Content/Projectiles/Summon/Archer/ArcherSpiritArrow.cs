@@ -48,9 +48,10 @@ namespace tsorcRevamp.Content.Projectiles.Summon.Archer
 
         public override void OnHitNPC(NPC target, NPC.HitInfo hit, int damageDone)
         {
-            // +2 milestone perk (ai[0] >= 1f) upgrades Frostburn into Frostbite.
+            // +2 milestone perk (ai[2] == 1) upgrades Frostburn into Frostbite. Not ai[0]: vanilla arrow AI counts
+            // flight ticks in ai[0], so a flag there read as set on every arrow after its first tick.
             int debuffId = BuffID.Frostburn;
-            if (Projectile.ai[0] >= 1f)
+            if (Projectile.ai[2] >= 1f)
             {
                 debuffId = BuffID.Frostburn2;
             }

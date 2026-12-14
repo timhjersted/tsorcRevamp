@@ -15,24 +15,69 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
         // SwingPreview: 224deg envelope; Mooncut tell26, Weighted8/28 k6, peak27.5deg/t,
         // live15 + harmless21 + recovery24. Crescent tell40, Weighted8/32 k6,
         // peak25.6deg/t, live16 + harmless24 + recovery36; wave releases at peak8.
-        static MeleeComboStep CutStep(ComboMotion motion, int tell, int tail, float damage) => new MeleeComboStep
+        static MeleeComboStep CutStep(ComboMotion motion, int tell, int tail, int expertDamage) => new MeleeComboStep
         {
-            Motion = motion, TelegraphTicks = tell, AttackTicks = 8 + tail,
-            DamageMult = damage, ReachMult = 1f, SwingSpeedMult = 1f,
-            Ease = SwingEaseStyle.Weighted, EaseInTicks = 8, EaseOutTicks = tail, EaseOutDecay = 6f,
+            Motion = motion,
+            TelegraphTicks = tell,
+            AttackTicks = 8 + tail,
+            ExpertDamageOverride = expertDamage,
+            ReachMult = 1f,
+            SwingSpeedMult = 1f,
+            Ease = SwingEaseStyle.Weighted,
+            EaseInTicks = 8,
+            EaseOutTicks = tail,
+            EaseOutDecay = 6f,
             HitWindowEnd = (8f + tail * 1.204f / 6f) / (8 + tail),
         };
-        static readonly MeleeCombo[] Combos = {
-            new MeleeCombo { Name = CutName, BaseWeight = 100, Preferred = ComboRangeBand.Close,
-                RecoveryTicks = 24, InitialFlashColor = Accent, Steps = new[] { CutStep(ComboMotion.OverheadArc, 26, 28, 1f) } },
-            new MeleeCombo { Name = LeapName, BaseWeight = 100, Preferred = ComboRangeBand.Mid, RangedStartOnly = true,
-                RecoveryTicks = 52, InitialFlashColor = Accent, Steps = new[] { new MeleeComboStep {
-                    Motion = ComboMotion.LeapSlam, TelegraphTicks = 40, AttackTicks = 120, DamageMult = 1.25f,
-                    ReachMult = 1f, SwingSpeedMult = 1f, LeapForwardSpeedMult = 1f, LeapHeightMult = 1f,
-                    LeapStrikeRange = 115f, LeapApexRetargetStrength = 1f } } },
-            new MeleeCombo { Name = CrescentName, BaseWeight = 100, Preferred = ComboRangeBand.Any, RangedStartOnly = true,
-                RecoveryTicks = 36, InitialFlashColor = Accent, Steps = new[] { CutStep(ComboMotion.UnderhandArc, 40, 32, 280f / 240f) } },
+
+        static readonly MeleeCombo[] Combos =
+        {
+            new MeleeCombo
+            {
+                Name = CutName,
+                BaseWeight = 100,
+                Preferred = ComboRangeBand.Close,
+                RecoveryTicks = 24,
+                InitialFlashColor = Accent,
+                Steps = new[] { CutStep(ComboMotion.OverheadArc, 26, 28, CutExpertDamage) }
+            },
+            new MeleeCombo
+            {
+                Name = LeapName,
+                BaseWeight = 100,
+                Preferred = ComboRangeBand.Mid,
+                RangedStartOnly = true,
+                RecoveryTicks = 52,
+                InitialFlashColor = Accent,
+                Steps = new[]
+                {
+                    new MeleeComboStep
+                    {
+                        Motion = ComboMotion.LeapSlam,
+                        TelegraphTicks = 40,
+                        AttackTicks = 120,
+                        ExpertDamageOverride = LeapExpertDamage,
+                        ReachMult = 1f,
+                        SwingSpeedMult = 1f,
+                        LeapForwardSpeedMult = 1f,
+                        LeapHeightMult = 1f,
+                        LeapStrikeRange = 115f,
+                        LeapApexRetargetStrength = 1f
+                    }
+                }
+            },
+            new MeleeCombo
+            {
+                Name = CrescentName,
+                BaseWeight = 100,
+                Preferred = ComboRangeBand.Any,
+                RangedStartOnly = true,
+                RecoveryTicks = 36,
+                InitialFlashColor = Accent,
+                Steps = new[] { CutStep(ComboMotion.UnderhandArc, 40, 32, CrescentBladeExpertDamage) }
+            }
         };
+
         protected override bool CanSelectMeleeCombo(MeleeCombo combo, float distance, float healthFraction) => combo.Name == _requestedCombo;
         protected override bool CanDamageWithMeleeStep(MeleeComboStep step, float progress) => progress < step.HitWindowEnd;
         protected override void DoMeleeAttack() { }
@@ -165,7 +210,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             if (Server && combo.Name == CrescentName && elapsed >= 8 && _releasedMask == 0)
             {
                 _releasedMask = 1;
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), PuppetWeaponTipPosition(63), _castAim * 12f, ModContent.ProjectileType<DarkmoonCrescent>(), EnemyDamage.Projectile(CrescentExpertDamage), 3f, Main.myPlayer, NPC.whoAmI, _serial);
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), PuppetWeaponTipPosition(63), _castAim * 12f, ModContent.ProjectileType<DarkmoonCrescent>(), ExpertDamage.Projectile(CrescentExpertDamage), 3f, Main.myPlayer, NPC.whoAmI, _serial);
                 Snapshot();
             }
         }

@@ -201,7 +201,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.width = hitboxWidth;
             NPC.height = hitboxHeight;
             NPC.scale = 1f;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             NPC.noGravity = true;
             NPC.noTileCollide = true;
             NPC.lavaImmune = true;

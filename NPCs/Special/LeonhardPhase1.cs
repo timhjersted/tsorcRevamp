@@ -75,7 +75,7 @@ namespace tsorcRevamp.NPCs.Special
             NPC.aiStyle = -1;
             NPC.height = 40;
             NPC.width = 20;
-            EnemyDamage.SetContact(NPC, NPC.downedBoss1 || NPC.downedBoss2 ? DamageContactLate : DamageContactEarly); //Low contact damage, the slashes will be doing the damage
+            ExpertDamage.Contact(NPC, NPC.downedBoss1 || NPC.downedBoss2 ? DamageContactLate : DamageContactEarly); //Low contact damage, the slashes will be doing the damage
             if (NPC.downedBoss1 || NPC.downedBoss2) { NPC.lifeMax = 3500; }
             else { NPC.lifeMax = 2500; }
             NPC.defense = 8;
@@ -124,7 +124,7 @@ namespace tsorcRevamp.NPCs.Special
                     }
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.TopRight + new Vector2(-6, 8), new Vector2(leftOrRightVel, Main.rand.Next(-3, -2)), ModContent.ProjectileType<ShatteredMoonlightProjectile>(), EnemyDamage.Projectile(DamageShatteredBlade), 0, Main.myPlayer, 2);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.TopRight + new Vector2(-6, 8), new Vector2(leftOrRightVel, Main.rand.Next(-3, -2)), ModContent.ProjectileType<ShatteredMoonlightProjectile>(), ExpertDamage.Projectile(DamageShatteredBlade), 0, Main.myPlayer, 2);
                     }
                 }
                 else
@@ -136,7 +136,7 @@ namespace tsorcRevamp.NPCs.Special
                     }
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.position + new Vector2(6, 8), new Vector2(leftOrRightVel, Main.rand.Next(-3, -2)), ModContent.ProjectileType<ShatteredMoonlightProjectile>(), EnemyDamage.Projectile(DamageShatteredBlade), 0, Main.myPlayer, 2);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.position + new Vector2(6, 8), new Vector2(leftOrRightVel, Main.rand.Next(-3, -2)), ModContent.ProjectileType<ShatteredMoonlightProjectile>(), ExpertDamage.Projectile(DamageShatteredBlade), 0, Main.myPlayer, 2);
                     }
                 }                
             }
@@ -403,12 +403,12 @@ namespace tsorcRevamp.NPCs.Special
                         {
                             if (Math.Abs(NPC.velocity.X) < 4.5f) //If not moving at extreme speed, use this proj
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), EnemyDamage.Projectile(DamageSlash), 0f, Main.myPlayer, 0, NPC.whoAmI);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), ExpertDamage.Projectile(DamageSlash), 0f, Main.myPlayer, 0, NPC.whoAmI);
                             }
 
                             else //If moving at extreme speeds, use this higher damage projectile
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), EnemyDamage.Projectile(DamageSlashFast), 0f, Main.myPlayer, 0, NPC.whoAmI);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), ExpertDamage.Projectile(DamageSlashFast), 0f, Main.myPlayer, 0, NPC.whoAmI);
                             }
                         }
 
@@ -416,12 +416,12 @@ namespace tsorcRevamp.NPCs.Special
                         {
                             if (Math.Abs(NPC.velocity.X) < 4.5f) //If not moving at extreme speed, use this proj
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), EnemyDamage.Projectile(DamageSlashEarly), 0f, Main.myPlayer, 0, NPC.whoAmI);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), ExpertDamage.Projectile(DamageSlashEarly), 0f, Main.myPlayer, 0, NPC.whoAmI);
                             }
 
                             else //If moving at extreme speeds, use this higher damage projectile
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), EnemyDamage.Projectile(DamageSlash), 0f, Main.myPlayer, 0, NPC.whoAmI);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnPosition, velocity, ModContent.ProjectileType<GreySlash>(), ExpertDamage.Projectile(DamageSlash), 0f, Main.myPlayer, 0, NPC.whoAmI);
                             }
                         }
                     }
@@ -515,12 +515,12 @@ namespace tsorcRevamp.NPCs.Special
                                     {
                                         if (NPC.direction == 1)
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(9, Main.rand.Next(-4, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(9, Main.rand.Next(-4, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
 
                                         else
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-9, Main.rand.Next(-4, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-9, Main.rand.Next(-4, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
                                     }
 
@@ -528,12 +528,12 @@ namespace tsorcRevamp.NPCs.Special
                                     {
                                         if (NPC.direction == 1)
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(7, Main.rand.Next(-3, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(7, Main.rand.Next(-3, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
 
                                         else
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-7, Main.rand.Next(-3, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-7, Main.rand.Next(-3, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
                                     }
 
@@ -541,12 +541,12 @@ namespace tsorcRevamp.NPCs.Special
                                     {
                                         if (NPC.direction == 1)
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(5, Main.rand.Next(-2, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(5, Main.rand.Next(-2, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
 
                                         else
                                         {
-                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-5, Main.rand.Next(-2, -1)), ModContent.ProjectileType<EnemyFirebomb>(), EnemyDamage.Projectile(DamageFirebomb), 0);
+                                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -14), new Vector2(-5, Main.rand.Next(-2, -1)), ModContent.ProjectileType<EnemyFirebomb>(), ExpertDamage.Projectile(DamageFirebomb), 0);
                                         }
                                     }
                                 }

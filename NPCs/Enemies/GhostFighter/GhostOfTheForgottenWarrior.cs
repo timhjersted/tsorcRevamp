@@ -39,7 +39,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyEphemeralAxe>();
         protected override int RangedWeaponItemType => -1;
         public int WarriorDamage => tsorcRevampWorld.SuperHardMode ? 200 : Main.hardMode ? 120 : 80;
-        protected override int MeleeDamage => EnemyDamage.Projectile(WarriorDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(WarriorDamage);
         protected override int RangedDamage => 0;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Axe;
         protected override float TopSpeed => tsorcRevampWorld.SuperHardMode ? 1.8f : Main.hardMode ? 1.1f : 0.8f;
@@ -255,7 +255,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                 float distance = Math.Min(560f, gap.Length() + 200f);
                 _axeIndex = Projectile.NewProjectile(NPC.GetSource_FromAI(), origin,
                     gap.SafeNormalize(new Vector2(NPC.direction, 0f)) * 14f,
-                    ModContent.ProjectileType<ForgottenWarriorRecallAxe>(), EnemyDamage.Projectile((int)(WarriorDamage * 0.9f)),
+                    ModContent.ProjectileType<ForgottenWarriorRecallAxe>(), ExpertDamage.Projectile((int)(WarriorDamage * 0.9f)),
                     3f, Main.myPlayer, NPC.whoAmI, 0f, distance);
                 if (_axeIndex < Main.maxProjectiles)
                 {

@@ -56,7 +56,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
         // ── Aggression ───────────────────────────────────────────────────────────
         // Expert hit per 1.0x swing, before defense (Artorias's own is 120).
-        protected override int MeleeDamage => EnemyDamage.Projectile(150);
+        protected override int MeleeDamage => ExpertDamage.Projectile(150);
         // Runs from 140px out (base 420) and sprints harder while closing to engage range. The base combo
         // gate still refuses to swing beyond MeleeEngageRange, so it closes the gap first, jumping as needed.
         protected override float RunDistance => 140f;

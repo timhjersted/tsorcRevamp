@@ -175,7 +175,7 @@ namespace tsorcRevamp.NPCs.Enemies.Dworc
                 {
                     int expertDamage = abyss ? DworcCasterPuppet.AbyssSpiritExpertDamage : DworcCasterPuppet.ShamanSpiritExpertDamage;
                     Projectile.NewProjectile(NPC.GetSource_Death(), fuseCenter, Vector2.Zero,
-                        ModContent.ProjectileType<DworcSpiritExplosion>(), EnemyDamage.Projectile(expertDamage), 0f, Main.myPlayer);
+                        ModContent.ProjectileType<DworcSpiritExplosion>(), ExpertDamage.Projectile(expertDamage), 0f, Main.myPlayer);
                     finishingDeath = true;
                     if (Main.netMode == NetmodeID.Server)
                     {

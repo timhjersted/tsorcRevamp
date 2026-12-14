@@ -927,7 +927,7 @@ namespace tsorcRevamp.NPCs.Invaders
         private void SpawnSpearProjectile(Vector2 source, Vector2 velocity, tsorcRevampGlobalNPC globalNPC)
         {
             int projectileIndex = Projectile.NewProjectile(NPC.GetSource_FromThis(), source, velocity,
-                ModContent.ProjectileType<BlackThrowingSpear>(), EnemyDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<BlackThrowingSpear>(), ExpertDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
             tsorcGlobalProjectile.SetDefenseTraits(projectileIndex, globalNPC.ActiveAttackDefenseTraits);
         }
 
@@ -1029,7 +1029,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     continue;
                 }
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), source, velocity,
-                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), EnemyDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), ExpertDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
             }
         }
 
@@ -1070,7 +1070,7 @@ namespace tsorcRevamp.NPCs.Invaders
             }
 
             Projectile.NewProjectile(NPC.GetSource_FromThis(), AttackHandWorld, BombLaunchVelocity(AttackHandWorld),
-                ModContent.ProjectileType<EnemyMoonfuryBomb>(), EnemyDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<EnemyMoonfuryBomb>(), ExpertDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
         }
 
         /// <summary>
@@ -1172,7 +1172,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     }
 
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, fallVelocity,
-                        ModContent.ProjectileType<EnemyBlackCursedBreath>(), EnemyDamage.Projectile(redMagicDamage), knockback, Main.myPlayer, 1f);
+                        ModContent.ProjectileType<EnemyBlackCursedBreath>(), ExpertDamage.Projectile(redMagicDamage), knockback, Main.myPlayer, 1f);
 
                     // Brief "portal opening" flash at the same spawn point, on top of the drop's own frozen-spin windup.
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, Vector2.Zero,
@@ -1275,12 +1275,12 @@ namespace tsorcRevamp.NPCs.Invaders
             Vector2 skullVelocity = UsefulFunctions.BallisticTrajectory(source, aim, 2f, fallback: true)
                 + Main.rand.NextVector2Circular(1, 5);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), source, skullVelocity,
-                ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), EnemyDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer, 1f);
+                ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), ExpertDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer, 1f);
 
             Vector2 breathVelocity = UsefulFunctions.BallisticTrajectory(source, aim, 2f, fallback: true)
                 + Main.rand.NextVector2Circular(-5, 5);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), source, breathVelocity,
-                ModContent.ProjectileType<EnemyBlackCursedBreath>(), EnemyDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer, 2f);
+                ModContent.ProjectileType<EnemyBlackCursedBreath>(), ExpertDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer, 2f);
         }
 
         /// <summary>
@@ -1762,7 +1762,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 float angle = (i - (CrystalStormCount - 1) / 2f) * (CrystalStormSpread / (CrystalStormCount - 1));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), source, baseVelocity.RotatedBy(angle),
-                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), EnemyDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), ExpertDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
             }
             NPC.netUpdate = true;
         }
@@ -1776,7 +1776,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
             int index = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, new Vector2(direction, 0f),
-                ModContent.ProjectileType<GreatBlackKnightSpearHitbox>(), EnemyDamage.Projectile(redKnightsGreatDamage), 4f, Main.myPlayer, reach, height);
+                ModContent.ProjectileType<GreatBlackKnightSpearHitbox>(), ExpertDamage.Projectile(redKnightsGreatDamage), 4f, Main.myPlayer, reach, height);
             tsorcGlobalProjectile.SetDefenseTraits(index, globalNPC.ActiveAttackDefenseTraits);
         }
     }

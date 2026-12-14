@@ -412,7 +412,7 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.netAlways = true;
             NPC.dontTakeDamage = true;
             NPC.Opacity = 0f;
-            EnemyDamage.SetContact(NPC, Contact);
+            ExpertDamage.Contact(NPC, Contact);
         }
 
         public override bool CanHitPlayer(Player target, ref int cooldownSlot)
@@ -442,7 +442,7 @@ namespace tsorcRevamp.NPCs.Bosses
         {
             bool active = CapturedSoul.Tick(NPC, ref diveVelocity, out Player target);
             bool diving = CapturedSoul.IsDiving(NPC);
-            EnemyDamage.SetContact(NPC, diving ? DiveHit : Contact);
+            ExpertDamage.Contact(NPC, diving ? DiveHit : Contact);
             if (target == null || diving)
             {
                 return;
@@ -631,7 +631,7 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.netAlways = true;
             NPC.dontTakeDamage = true;
             NPC.Opacity = 0f;
-            EnemyDamage.SetContact(NPC, Contact);
+            ExpertDamage.Contact(NPC, Contact);
         }
 
         public override bool CanHitPlayer(Player target, ref int cooldownSlot)
@@ -675,7 +675,7 @@ namespace tsorcRevamp.NPCs.Bosses
             bool active = CapturedSoul.Tick(NPC, ref diveVelocity, out Player target);
             int timer = (int)NPC.ai[2];
             bool diving = CapturedSoul.IsDiving(NPC);
-            EnemyDamage.SetContact(NPC, diving ? DiveHit : Contact);
+            ExpertDamage.Contact(NPC, diving ? DiveHit : Contact);
             DebugAttackLabel = (int)NPC.ai[1] switch
             {
                 CapturedSoul.First => "Trident Rain",
@@ -781,7 +781,7 @@ namespace tsorcRevamp.NPCs.Bosses
                         }
 
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), hand, velocity,
-                            ModContent.ProjectileType<CapturedTrident>(), EnemyDamage.Projectile(TridentHit),
+                            ModContent.ProjectileType<CapturedTrident>(), ExpertDamage.Projectile(TridentHit),
                             0.5f, Main.myPlayer, NPC.whoAmI, rain ? 0f : 1f);
                     }
                 }
@@ -816,7 +816,7 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.lifeMax = 1;
             NPC.lavaImmune = true;
             NPC.knockBackResist = 0f;
-            EnemyDamage.SetContact(NPC, 160);
+            ExpertDamage.Contact(NPC, 160);
         }
 
         public override void HitEffect(NPC.HitInfo hit)

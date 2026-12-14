@@ -237,7 +237,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                         {
                             spawnVec = spawnVec.RotatedBy(MathHelper.PiOver2);
                             Vector2 aimVec = -Vector2.Normalize(spawnVec);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -285,7 +285,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                         projVelocity = projVelocity.RotatedBy(startRotation + MathHelper.ToRadians(15) * ShotCount);
 
                         //Fire it
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<FrozenSaw>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<FrozenSaw>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                     }
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
                     OrbTimer = 0;
@@ -310,7 +310,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                         {
                             Vector2 spawnPos = delayedTargetPosition;
                             spawnPos.X += Main.rand.Next(-50, 50);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.Zero, ModContent.ProjectileType<EnemySpellLightning4Bolt>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.Zero, ModContent.ProjectileType<EnemySpellLightning4Bolt>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                             SoundEngine.PlaySound(SoundID.Item20 with { Volume = 1f, Pitch = 0f }, spawnPos); 
                         }
                         lightningDelayTimer = -1;
@@ -328,13 +328,13 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                         Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         if (dragonAlive)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<JellyfishLightning>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<JellyfishLightning>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                         }
                         else
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 4, ModContent.ProjectileType<Ice4Icicle>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 4, ModContent.ProjectileType<Ice4Icicle>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 4, ModContent.ProjectileType<Ice4Icicle>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 4, ModContent.ProjectileType<Ice4Icicle>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
                         }
                     }
                 }
@@ -350,7 +350,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                             Vector2 spawnPos = Main.player[NPC.target].Center;
                             spawnPos.Y += -600;
                             spawnPos.X += -800 + (250 * i);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FrozenSaw>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FrozenSaw>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                         }
                     }
                 }                
@@ -366,7 +366,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                 {
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<WyvernIcicle>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<WyvernIcicle>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer, 1);
                     }
                 }
 
@@ -377,7 +377,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                     projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(frozenSawDamage), 0f, Main.myPlayer);
                     }
                 }
             }

@@ -45,11 +45,34 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override RangedStyle RangedAnimStyle => RangedStyle.Staff;
         protected override RangedStyle SecondaryRangedAnimStyle => RangedStyle.Staff;
 
-        // Real Expert damage per hit, before defense. The pierce adds 28 to the basic sword hit.
-        protected override int MeleeDamage => EnemyDamage.Projectile(380);
-        protected override int RangedDamage => EnemyDamage.Projectile(232);
-        protected override int SecondaryRangedDamage => EnemyDamage.Projectile(272);
-        protected override int MagicDamage => EnemyDamage.Projectile(280);
+        // Expert hits before defense. The standalone sword and the grab have independent values.
+        private const int SwordExpertDamage = 380;
+        private const int PierceExpertDamage = 264;
+        private const int CinderCleaveExpertDamage = 264;
+        private const int DownUpFirstExpertDamage = 236;
+        private const int DownUpSecondExpertDamage = 296;
+        private const int UpDownFirstExpertDamage = 236;
+        private const int UpDownSecondExpertDamage = 316;
+        private const int BorrowedFuryFirstExpertDamage = 212;
+        private const int BorrowedFurySecondExpertDamage = 236;
+        private const int BorrowedFuryFinisherExpertDamage = 316;
+        private const int SeveringPursuitExpertDamage = 296;
+        private const int CinderPursuitSlamExpertDamage = 296;
+        private const int HighLeapingCinderfallExpertDamage = 340;
+        private const int BackstepRepriseExpertDamage = 296;
+        private const int SoulOfLordsFirstExpertDamage = 212;
+        private const int SoulOfLordsSecondExpertDamage = 212;
+        private const int SoulOfLordsThirdExpertDamage = 232;
+        private const int SoulOfLordsFourthExpertDamage = 256;
+        private const int SoulOfLordsFinisherExpertDamage = 360;
+        private const int RangedExpertDamage = 232;
+        private const int SecondaryRangedExpertDamage = 272;
+        private const int MagicExpertDamage = 280;
+
+        protected override int MeleeDamage => ExpertDamage.Projectile(SwordExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(RangedExpertDamage);
+        protected override int SecondaryRangedDamage => ExpertDamage.Projectile(SecondaryRangedExpertDamage);
+        protected override int MagicDamage => ExpertDamage.Projectile(MagicExpertDamage);
 
         bool SecondPhase => _secondPhaseStarted;
         bool UsesAshenMemory => _memory == CinderMemory.AshenWarrior;
@@ -361,7 +384,7 @@ namespace tsorcRevamp.NPCs.Invaders
             int easeOutTicks,
             float easeOutDecay,
             int pauseAfter = 0,
-            float damageMult = 1f,
+            int expertDamage = SwordExpertDamage,
             float reachMult = 1.12f,
             float forwardPushMult = 0.55f)
         {
@@ -375,7 +398,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 TelegraphTicks = telegraphTicks,
                 AttackTicks = attackTicks,
                 PostStepPause = pauseAfter,
-                DamageMult = damageMult,
+                ExpertDamageOverride = expertDamage,
                 ReachMult = reachMult,
                 ForwardPushMult = forwardPushMult,
                 SwingSpeedMult = 1f,
@@ -390,7 +413,7 @@ namespace tsorcRevamp.NPCs.Invaders
         static MeleeComboStep LeapSwordStep(
             int telegraphTicks,
             int timeoutTicks,
-            float damageMult,
+            int expertDamage,
             float reachMult,
             float leapHeightMult,
             float leapForwardSpeedMult,
@@ -404,7 +427,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 TelegraphTicks = telegraphTicks,
                 AttackTicks = timeoutTicks,
                 PostStepPause = 0,
-                DamageMult = damageMult,
+                ExpertDamageOverride = expertDamage,
                 ReachMult = reachMult,
                 ForwardPushMult = 0f,
                 SwingSpeedMult = 1f,
@@ -431,7 +454,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.12f,
                 Steps = new[]
                 {
-                    WeightedSwordStep(ComboMotion.OverheadArc, 28, 8, 32, 7f, 0, 1.08f, 1.12f, 0.55f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 28, 8, 32, 7f, 0, CinderCleaveExpertDamage, 1.12f, 0.55f),
                 },
             },
             new MeleeCombo
@@ -445,8 +468,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.14f,
                 Steps = new[]
                 {
-                    WeightedSwordStep(ComboMotion.OverheadArc, 32, 8, 32, 7f, 10, 0.95f, 1.12f, 0.55f),
-                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 7, 29, 7f, 0, 1.28f, 1.16f, 0.65f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 32, 8, 32, 7f, 10, DownUpFirstExpertDamage, 1.12f, 0.55f),
+                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 7, 29, 7f, 0, DownUpSecondExpertDamage, 1.16f, 0.65f),
                 },
             },
             new MeleeCombo
@@ -460,8 +483,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.14f,
                 Steps = new[]
                 {
-                    WeightedSwordStep(ComboMotion.UnderhandArc, 32, 8, 32, 7f, 10, 0.92f, 1.10f, 0.55f),
-                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 9, 36, 7f, 0, 1.35f, 1.20f, 0.70f),
+                    WeightedSwordStep(ComboMotion.UnderhandArc, 32, 8, 32, 7f, 10, UpDownFirstExpertDamage, 1.10f, 0.55f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 9, 36, 7f, 0, UpDownSecondExpertDamage, 1.20f, 0.70f),
                 },
             },
             new MeleeCombo
@@ -476,9 +499,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.08f,
                 Steps = new[]
                 {
-                    WeightedSwordStep(ComboMotion.OverheadArc, 34, 8, 32, 7f, 10, 0.85f, 1.10f, 0.60f),
-                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 7, 29, 7f, 10, 0.95f, 1.14f, 0.70f),
-                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 10, 38, 7f, 0, 1.40f, 1.24f, 0.85f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 34, 8, 32, 7f, 10, BorrowedFuryFirstExpertDamage, 1.10f, 0.60f),
+                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 7, 29, 7f, 10, BorrowedFurySecondExpertDamage, 1.14f, 0.70f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 10, 38, 7f, 0, BorrowedFuryFinisherExpertDamage, 1.24f, 0.85f),
                 },
             },
             new MeleeCombo
@@ -500,7 +523,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         TelegraphTicks = PursuitTellTicks,
                         AttackTicks = PursuitAttackTicks,
                         PostStepPause = 0,
-                        DamageMult = 1.35f,
+                        ExpertDamageOverride = SeveringPursuitExpertDamage,
                         ReachMult = 1.25f,
                         ForwardPushMult = 0f,
                         SwingSpeedMult = 1f,
@@ -522,7 +545,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.06f,
                 Steps = new[]
                 {
-                    LeapSwordStep(34, 85, 1.32f, 1.22f, 0.64f, 1.85f),
+                    LeapSwordStep(34, 85, CinderPursuitSlamExpertDamage, 1.22f, 0.64f, 1.85f),
                 },
             },
             new MeleeCombo
@@ -539,7 +562,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.12f,
                 Steps = new[]
                 {
-                    LeapSwordStep(42, 115, 1.48f, 1.26f, 1.15f, 1.15f, 2.1f, 1.0f),
+                    LeapSwordStep(42, 115, HighLeapingCinderfallExpertDamage, 1.26f, 1.15f, 1.15f, 2.1f, 1.0f),
                 },
             },
             new MeleeCombo
@@ -566,7 +589,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         SwingSpeedMult = 1f,
                         Ease = SwingEaseStyle.Linear,
                     },
-                    WeightedSwordStep(ComboMotion.HorizontalSweep, 0, 7, 32, 7f, 0, 1.35f, 1.22f, 1.45f),
+                    WeightedSwordStep(ComboMotion.HorizontalSweep, 0, 7, 32, 7f, 0, BackstepRepriseExpertDamage, 1.22f, 1.45f),
                 },
             },
             new MeleeCombo
@@ -582,11 +605,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.05f,
                 Steps = new[]
                 {
-                    WeightedSwordStep(ComboMotion.OverheadArc, 38, 8, 32, 7f, 10, 0.78f, 1.10f, 0.60f),
-                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 8, 32, 7f, 10, 0.78f, 1.12f, 0.70f),
-                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 7, 29, 7f, 10, 0.88f, 1.14f, 0.75f),
-                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 9, 35, 7f, 10, 1.00f, 1.18f, 0.85f),
-                    LeapSwordStep(0, 90, 1.55f, 1.30f, 0.75f, 2.0f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 38, 8, 32, 7f, 10, SoulOfLordsFirstExpertDamage, 1.10f, 0.60f),
+                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 8, 32, 7f, 10, SoulOfLordsSecondExpertDamage, 1.12f, 0.70f),
+                    WeightedSwordStep(ComboMotion.OverheadArc, 0, 7, 29, 7f, 10, SoulOfLordsThirdExpertDamage, 1.14f, 0.75f),
+                    WeightedSwordStep(ComboMotion.UnderhandArc, 0, 9, 35, 7f, 10, SoulOfLordsFourthExpertDamage, 1.18f, 0.85f),
+                    LeapSwordStep(0, 90, SoulOfLordsFinisherExpertDamage, 1.30f, 0.75f, 2.0f),
                 },
             },
         };
@@ -816,7 +839,7 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.height = 40;
             NPC.width = 30;
             NPC.scale = 1.15f;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             NPC.defense = BaseDefense;
             NPC.lifeMax = 450000;
             NPC.knockBackResist = 0f;
@@ -1086,7 +1109,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            if (step.DamageMult <= 0f || step.Motion == ComboMotion.LeapSlam)
+            if (!step.DealsDamage || step.Motion == ComboMotion.LeapSlam)
             {
                 return;
             }
@@ -1532,7 +1555,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     target.Center + angle.ToRotationVector2() * radius,
                     encodedAngle,
                     ModContent.ProjectileType<CinderRemoteFlame>(),
-                    EnemyDamage.Projectile(FireBreathDamage),
+                    ExpertDamage.Projectile(FireBreathDamage),
                     0f,
                     Main.myPlayer,
                     target.whoAmI,
@@ -1971,7 +1994,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 target.Center,
                 new Vector2(NPC.direction * 0.01f, 0f),
                 ModContent.ProjectileType<PuppetMeleeHitbox>(),
-                EnemyDamage.Projectile(408),
+                ExpertDamage.Projectile(PierceExpertDamage),
                 6f,
                 Main.myPlayer,
                 target.width + 12f,
@@ -2027,7 +2050,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                     baseVelocity.RotatedBy(MathHelper.ToRadians(i * 9f)),
-                    ModContent.ProjectileType<ArtoriasDarkBead>(), EnemyDamage.Projectile(DarkBeadDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasDarkBead>(), ExpertDamage.Projectile(DarkBeadDamage), 0f, Main.myPlayer);
             }
             SoundEngine.PlaySound(SoundID.Item80 with { Volume = 0.4f, Pitch = 0.1f }, NPC.Center);
         }
@@ -2038,7 +2061,7 @@ namespace tsorcRevamp.NPCs.Invaders
             Vector2 velocity = UsefulFunctions.Aim(origin, target.Center, 7.5f);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
                 ModContent.ProjectileType<PhantomFireStaffSeeker>(),
-                EnemyDamage.Projectile(PhantomSeekerDamage), 0f, Main.myPlayer, target.whoAmI, Main.rand.NextFloat(MathHelper.TwoPi));
+                ExpertDamage.Projectile(PhantomSeekerDamage), 0f, Main.myPlayer, target.whoAmI, Main.rand.NextFloat(MathHelper.TwoPi));
             SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
         }
 
@@ -2063,7 +2086,7 @@ namespace tsorcRevamp.NPCs.Invaders
             float horizontalSpeed = MathHelper.Clamp((landingPoint.X - StaffTipPosition.X) / airTime, -18f, 18f);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTipPosition,
                 new Vector2(horizontalSpeed, verticalSpeed), ModContent.ProjectileType<CinderGreenRain>(),
-                EnemyDamage.Projectile(damage), 5f, Main.myPlayer, target.whoAmI, landingOffset);
+                ExpertDamage.Projectile(damage), 5f, Main.myPlayer, target.whoAmI, landingOffset);
             SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.2f, Pitch = 0.5f }, NPC.Center);
         }
 
@@ -2217,7 +2240,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     Vector2 origin = StaffTipPosition;
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                         UsefulFunctions.BallisticTrajectory(origin, target.Center, 6f, 1.06f, true, true),
-                        ModContent.ProjectileType<PhasedMatterBlast>(), EnemyDamage.Projectile(DisruptDamage), 5f, Main.myPlayer);
+                        ModContent.ProjectileType<PhasedMatterBlast>(), ExpertDamage.Projectile(DisruptDamage), 5f, Main.myPlayer);
                     SoundEngine.PlaySound(SoundID.Item79 with { Volume = 0.2f, Pitch = 0.4f }, NPC.Center);
                     break;
                 }
@@ -2235,7 +2258,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         {
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                                 aim.RotatedBy(MathHelper.ToRadians(fanIndex * 20f)),
-                                ProjectileID.DesertDjinnCurse, EnemyDamage.Projectile(LostSoulDamage), 7f, Main.myPlayer);
+                                ProjectileID.DesertDjinnCurse, ExpertDamage.Projectile(LostSoulDamage), 7f, Main.myPlayer);
                         }
                     }
                     SoundEngine.PlaySound(SoundID.Item24 with { Volume = 0.6f, Pitch = 0.5f }, NPC.Center);
@@ -2264,7 +2287,7 @@ namespace tsorcRevamp.NPCs.Invaders
                             Vector2 aimPoint = _elandAimAnchor + new Vector2(side * bracket, 0f);
                             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, aimPoint, 13.5f, 0.25f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                                ModContent.ProjectileType<PoisonSpitBall>(), EnemyDamage.Projectile(ElandVenomDamage), 0f,
+                                ModContent.ProjectileType<PoisonSpitBall>(), ExpertDamage.Projectile(ElandVenomDamage), 0f,
                                 Main.myPlayer, 0.25f, ElandVenomSplash.ComboBDamageTicks);
                         }
                     }
@@ -2276,7 +2299,7 @@ namespace tsorcRevamp.NPCs.Invaders
                             Vector2 aimPoint = liveAnchor + new Vector2(ElandVenomSpreadX[i], 0f);
                             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, aimPoint, 13.5f, 0.25f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                                ModContent.ProjectileType<PoisonSpitBall>(), EnemyDamage.Projectile(ElandVenomDamage), 0f,
+                                ModContent.ProjectileType<PoisonSpitBall>(), ExpertDamage.Projectile(ElandVenomDamage), 0f,
                                 Main.myPlayer, 0.25f, ElandVenomSplash.ComboBDamageTicks);
                         }
                     }
@@ -2290,7 +2313,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     Vector2 offset = ElandStickyOffsets[Math.Clamp(shotIndex, 0, ElandStickyOffsets.Length - 1)];
                     Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, _elandAimAnchor + offset, 13f, 0.30f);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                        ModContent.ProjectileType<StickySpitBall>(), EnemyDamage.Projectile(ElandStickyDamage), 0f,
+                        ModContent.ProjectileType<StickySpitBall>(), ExpertDamage.Projectile(ElandStickyDamage), 0f,
                         Main.myPlayer, 0.30f);
                     SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.35f, Pitch = -0.1f }, origin);
                     break;
@@ -2307,7 +2330,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     float angle = MathHelper.Lerp(MathHelper.ToRadians(-145f), MathHelper.ToRadians(-35f), _magicShotProgress);
                     Vector2 velocity = angle.ToRotationVector2() * 12.5f;
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), iceOrigin, velocity,
-                        ModContent.ProjectileType<EnemySpellIce3Ball>(), EnemyDamage.Projectile(IceStormDamage), 0f, Main.myPlayer);
+                        ModContent.ProjectileType<EnemySpellIce3Ball>(), ExpertDamage.Projectile(IceStormDamage), 0f, Main.myPlayer);
                     SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.3f }, NPC.Center);
                     break;
                 }
@@ -2338,7 +2361,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     spawnPosition,
                     Vector2.Zero,
                     ModContent.ProjectileType<CinderShadowRift>(),
-                    EnemyDamage.Projectile(ShadowShotDamage),
+                    ExpertDamage.Projectile(ShadowShotDamage),
                     2f,
                     Main.myPlayer,
                     target.whoAmI,
@@ -2387,7 +2410,7 @@ namespace tsorcRevamp.NPCs.Invaders
             Player target = Main.player[NPC.target];
             Vector2 hand = PuppetHandPosition;
             Vector2 breathVel = UsefulFunctions.Aim(hand, target.Center, 9f) + Main.rand.NextVector2Circular(1.5f, 1.5f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), hand, breathVel, ModContent.ProjectileType<FireBreath>(), EnemyDamage.Projectile(FireBreathDamage), 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), hand, breathVel, ModContent.ProjectileType<FireBreath>(), ExpertDamage.Projectile(FireBreathDamage), 0f, Main.myPlayer);
             SoundEngine.PlaySound(SoundID.Item34 with { Volume = 0.12f, Pitch = 0.2f }, NPC.Center);
         }
 
@@ -2400,7 +2423,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             Player target = Main.player[NPC.target];
             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 18f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<SwordOfCinder>(), EnemyDamage.Projectile(SwordProjectileDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<SwordOfCinder>(), ExpertDamage.Projectile(SwordProjectileDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
         }
 
         protected override void DoSpiralFanFire(int shotIndex)
@@ -2419,7 +2442,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Vector2 velocity = baseVelocity.RotatedBy(MathHelper.ToRadians(-((spread / (bulletCount - 1)) * i)));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                    ModContent.ProjectileType<CinderWispTelegraph>(), EnemyDamage.Projectile(OrangeProjDamage), 1f, Main.myPlayer);
+                    ModContent.ProjectileType<CinderWispTelegraph>(), ExpertDamage.Projectile(OrangeProjDamage), 1f, Main.myPlayer);
             }
         }
 

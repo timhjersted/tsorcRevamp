@@ -84,7 +84,7 @@ namespace tsorcRevamp.NPCs.Enemies{
 		{
 			NPC.width = 20;
 			NPC.height = 40;
-            EnemyDamage.SetContact(NPC, StageDamage(ContactDamage));
+            ExpertDamage.Contact(NPC, StageDamage(ContactDamage));
             NPC.defense = tsorcRevampWorld.SuperHardMode ? 44 : Main.hardMode ? 12 : 4;
 			NPC.lifeMax = 155;
             NPC.HitSound = SoundID.NPCHit1;
@@ -321,7 +321,7 @@ namespace tsorcRevamp.NPCs.Enemies{
             {
                 Vector2 vel = AimBolt(player, 9f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, vel,
-                    ModContent.ProjectileType<MinotaurEmberBolt>(), EnemyDamage.Projectile(StageDamage(BoltDamage)), 1f, Main.myPlayer);
+                    ModContent.ProjectileType<MinotaurEmberBolt>(), ExpertDamage.Projectile(StageDamage(BoltDamage)), 1f, Main.myPlayer);
                 SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.5f, Pitch = 0.3f }, NPC.Center);
             }
             if (AttackTimer >= BoltsTelegraphTicks + 16 + 24) //short recovery, no armor
@@ -358,7 +358,7 @@ namespace tsorcRevamp.NPCs.Enemies{
                         for (int dir = -1; dir <= 1; dir += 2)
                         {
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom + new Vector2(dir * 16f, -16f), Vector2.Zero,
-                                ModContent.ProjectileType<MinotaurFlameWave>(), EnemyDamage.Projectile(StageDamage(WaveDamage)), 2f, Main.myPlayer, dir, 8f);
+                                ModContent.ProjectileType<MinotaurFlameWave>(), ExpertDamage.Projectile(StageDamage(WaveDamage)), 2f, Main.myPlayer, dir, 8f);
                         }
                     }
                 }
@@ -429,7 +429,7 @@ namespace tsorcRevamp.NPCs.Enemies{
                         float y = FindGroundY(new Vector2(x, target.Bottom.Y - 48f), 15);
                         if (y < 0f) continue;
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(x, y - 14f), Vector2.Zero,
-                            ModContent.ProjectileType<MinotaurFloorFlame>(), EnemyDamage.Projectile(StageDamage(WaveDamage)), 1f, Main.myPlayer,
+                            ModContent.ProjectileType<MinotaurFloorFlame>(), ExpertDamage.Projectile(StageDamage(WaveDamage)), 1f, Main.myPlayer,
                             FloorTelegraphTicks + Math.Abs(offset) * 3);
                     }
                 }
@@ -495,7 +495,7 @@ namespace tsorcRevamp.NPCs.Enemies{
             {
                 Vector2 vel = AimBolt(player, 9.5f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, vel,
-                    ModContent.ProjectileType<MinotaurEmberBolt>(), EnemyDamage.Projectile(StageDamage(BoltDamage)), 1f, Main.myPlayer);
+                    ModContent.ProjectileType<MinotaurEmberBolt>(), ExpertDamage.Projectile(StageDamage(BoltDamage)), 1f, Main.myPlayer);
                 SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.5f, Pitch = 0.4f }, NPC.Center);
             }
             if (AttackTimer >= BlinkTelegraphTicks + BlinkShotDelay + 8 + 22) //recovery, no armor
@@ -508,12 +508,12 @@ namespace tsorcRevamp.NPCs.Enemies{
         {
             int expertDamage = StageDamage(charging ? ChargeContactDamage : ContactDamage);
             if (Main.netMode != NetmodeID.MultiplayerClient)
-                EnemyDamage.SetContact(NPC, expertDamage);
+                ExpertDamage.Contact(NPC, expertDamage);
             else
             {
                 // Mirror the synced attack and world stage with the same difficulty conversion.
                 // The rush has its own +40 baseline; it no longer deals twice normal contact.
-                NPC.damage = EnemyDamage.ScaleContact(expertDamage);
+                NPC.damage = ExpertDamage.ScaleContact(expertDamage);
                 NPC.defDamage = NPC.damage;
             }
         }
@@ -640,7 +640,7 @@ namespace tsorcRevamp.NPCs.Enemies{
                         {
                             Vector2 vel = (MathHelper.TwoPi * i / 8f + Main.rand.NextFloat(0.2f)).ToRotationVector2() * 7f;
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, vel,
-                                ModContent.ProjectileType<MinotaurCinder>(), EnemyDamage.Projectile(StageDamage(CinderDamage)), 1f, Main.myPlayer, 0.2f);
+                                ModContent.ProjectileType<MinotaurCinder>(), ExpertDamage.Projectile(StageDamage(CinderDamage)), 1f, Main.myPlayer, 0.2f);
                         }
                     }
                 }

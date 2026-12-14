@@ -29,7 +29,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         }
         public override void SetDefaults()
         {
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 25;
             AnimationType = -1;
@@ -214,7 +214,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
         //Phase 2: Fire aura
         void Charging()
         {
-            NPC.damage = EnemyDamage.ScaleContact(DamageCharge); // per-tick toggle off the AI's 0 reset: no net sync needed
+            NPC.damage = ExpertDamage.ScaleContact(DamageCharge); // per-tick toggle off the AI's 0 reset: no net sync needed
             if (PhaseTwo)
             {
                 rotationTarget = (NPC.Center - target.Center).ToRotation() + MathHelper.PiOver2;
@@ -237,7 +237,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     NPC.velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 21);
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), EnemyDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), ExpertDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
                     }
                     NPC.netUpdate = true;
                 }
@@ -290,7 +290,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 offset = new Vector2(-50, 0).RotatedBy((NPC.Center - target.Center).ToRotation());
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + offset, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<CursedMalestrom>(), EnemyDamage.Projectile(CursedMalestromDamage), 0.5f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + offset, UsefulFunctions.Aim(NPC.Center, target.Center, 3), ModContent.ProjectileType<CursedMalestrom>(), ExpertDamage.Projectile(CursedMalestromDamage), 0.5f, Main.myPlayer);
                     }
                 }
             }
@@ -306,7 +306,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                         float angle = -MathHelper.Pi / 3;
                         for (int i = 0; i < 3; i++)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 4).RotatedBy(angle), ModContent.ProjectileType<SpazCursedFireball>(), EnemyDamage.Projectile(CursedFireballDamage), 0.5f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(60, 0).RotatedBy(NPC.rotation + MathHelper.PiOver2), UsefulFunctions.Aim(NPC.Center, target.Center, 4).RotatedBy(angle), ModContent.ProjectileType<SpazCursedFireball>(), ExpertDamage.Projectile(CursedFireballDamage), 0.5f, Main.myPlayer);
                             angle += MathHelper.Pi / 3;
                         }
                     }
@@ -441,7 +441,7 @@ namespace tsorcRevamp.NPCs.Bosses.Triad
                 NPC.velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 27);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), EnemyDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SpazFireJet>(), ExpertDamage.Projectile(FireJetDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
                 }
                 NPC.netUpdate = true;
             }

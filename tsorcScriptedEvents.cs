@@ -1609,7 +1609,7 @@ namespace tsorcRevamp
             if (thisEvent.eventNPCs[0].npc.type == ModContent.NPCType<NPCs.Invaders.RedKnight>())
             {
                 NPCs.Invaders.RedKnight ourRedKnight = (NPCs.Invaders.RedKnight)thisEvent.eventNPCs[0].npc.ModNPC;
-                // Real expert damage (the Red Knight wraps its spawns in EnemyDamage.Projectile).
+                // Real expert damage (the Red Knight wraps its spawns in ExpertDamage.Projectile).
                 ourRedKnight.redKnightsSpearDamage = 60;
                 ourRedKnight.redMagicDamage = 44;
                 ourRedKnight.redKnightsGreatDamage = 52;

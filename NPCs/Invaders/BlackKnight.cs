@@ -41,7 +41,7 @@ namespace tsorcRevamp.NPCs.Invaders
         public override string BossHeadTexture => UsefulFunctions.RefactorableFilepath(typeof(BlackKnight)) + "_Head_Boss";
 
         #region Defaults
-        // Declared Expert Mode damage before player defense and damage variation: spawns go through EnemyDamage.Projectile.
+        // Declared Expert Mode damage before player defense and damage variation: spawns go through ExpertDamage.Projectile.
         // Scripted events overwrite these (tsorcScriptedEvents BlackKnightCustomAction), in the same units.
         public int redKnightsSpearDamage = 60;  // Combo swings, spear throw & Moonfury bomb (real expert damage)
         public int redMagicDamage = 56;         // Homing crystals, Gravefall rain & plague columns (real expert damage)
@@ -79,7 +79,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override int MeleeWeaponItemType => ModContent.ItemType<BlackBlade>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(redKnightsSpearDamage); // PuppetNPC spawns its blade hitboxes with this raw value
+        protected override int MeleeDamage => ExpertDamage.Projectile(redKnightsSpearDamage); // PuppetNPC spawns its blade hitboxes with this raw value
         protected override int RangedDamage => 0;
         protected override void DoMeleeAttack() { } // All melee is the combo pool below.
         protected override void DoRangedAttack() { }

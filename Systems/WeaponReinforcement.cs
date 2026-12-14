@@ -544,6 +544,10 @@ namespace tsorcRevamp.Systems
                         [2] = new ReinforcementPerk
                         {
                             LocalizationKey = "Items.ArcherSpiritBell.ReinforcementPerk2"
+                        },
+                        [ArcherSpiritBell.LeadingAimPerkLevel] = new ReinforcementPerk
+                        {
+                            LocalizationKey = "Items.ArcherSpiritBell.ReinforcementPerk3"
                         }
                     }
                 },

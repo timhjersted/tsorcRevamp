@@ -25,7 +25,7 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
             NPC.height = 70;
             NPC.aiStyle = 6;
             NPC.timeLeft = 22750;
-            EnemyDamage.SetContact(NPC, DamageContactIdle);
+            ExpertDamage.Contact(NPC, DamageContactIdle);
             NPC.defense = 999999;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
@@ -125,8 +125,8 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 timeLock = true;
                 SoundDelay = 0;
                 NPC.dontTakeDamage = false;
-                EnemyDamage.SetContact(NPC, DamageContact);
-                Main.npc[srs].damage = EnemyDamage.ScaleContact(DamageContact);
+                ExpertDamage.Contact(NPC, DamageContact);
+                Main.npc[srs].damage = ExpertDamage.ScaleContact(DamageContact);
 
                 if (!tailSpawned)
                 {
@@ -161,8 +161,8 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 NPC.position += NPC.velocity * 1.5f;
                 speedBoost = true;
                 SoundDelay++;
-                EnemyDamage.SetContact(NPC, DamageContactBoosted);
-                Main.npc[srs].damage = EnemyDamage.ScaleContact(DamageContactBoosted);
+                ExpertDamage.Contact(NPC, DamageContactBoosted);
+                Main.npc[srs].damage = ExpertDamage.ScaleContact(DamageContactBoosted);
                 if (SoundDelay > 14)
                 {
                     Terraria.Audio.SoundEngine.PlaySound(new Terraria.Audio.SoundStyle("tsorcRevamp/Sounds/Custom/SpeedBooster") with { Volume = 1f }, NPC.Center);
@@ -197,7 +197,7 @@ namespace tsorcRevamp.NPCs.Bosses.Serris
                 float angle = (float)Math.Atan2(speedY, speedX);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, speedX, speedY, ModContent.ProjectileType<GravityDistortion>(), EnemyDamage.Projectile(distortionDamage), 0f, Main.myPlayer, 0, speed);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, speedX, speedY, ModContent.ProjectileType<GravityDistortion>(), ExpertDamage.Projectile(distortionDamage), 0f, Main.myPlayer, 0, speed);
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item91 with { Volume = 0.7f, Pitch = -0.8f }, NPC.Center);
                 }
             }

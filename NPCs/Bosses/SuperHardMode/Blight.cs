@@ -43,7 +43,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             NPC.height = 110;
             NPC.aiStyle = -1;
             NPC.timeLeft = 22500;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.defense = 90;
             NPC.HitSound = SoundID.NPCHit3;
             NPC.DeathSound = SoundID.Zombie53;
@@ -83,7 +83,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             chargeDamage = 0;
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
-                EnemyDamage.SetContact(NPC, DamageContact);
+                ExpertDamage.Contact(NPC, DamageContact);
             }
             NPC.netUpdate = true;
         }
@@ -170,7 +170,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         NPC.velocity.X = (float)(Math.Cos(rotation) * 12) * -1;
                         NPC.velocity.Y = (float)(Math.Sin(rotation) * 12) * -1;
                         NPC.ai[1] = 1f;
-                        EnemyDamage.SetContact(NPC, DamageCharge);
+                        ExpertDamage.Contact(NPC, DamageCharge);
                         NPC.netUpdate = true;
                     }
                     if (chargeDamageFlag == true)
@@ -180,7 +180,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     if (chargeDamage >= 50)
                     {
                         chargeDamageFlag = false;
-                        EnemyDamage.SetContact(NPC, DamageContactAfterCharge);
+                        ExpertDamage.Contact(NPC, DamageContactAfterCharge);
                         chargeDamage = 0;
                         NPC.netUpdate = true;
                     }
@@ -236,7 +236,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                             NPC.velocity.X = (float)(Math.Cos(rotation) * 12) * -1;
                             NPC.velocity.Y = (float)(Math.Sin(rotation) * 12) * -1;
                             NPC.ai[1] = 1f;
-                            EnemyDamage.SetContact(NPC, DamageCharge);
+                            ExpertDamage.Contact(NPC, DamageCharge);
                             NPC.netUpdate = true;
                         }
                         if (chargeDamageFlag == true)
@@ -246,7 +246,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         if (chargeDamage >= 50)
                         {
                             chargeDamageFlag = false;
-                            EnemyDamage.SetContact(NPC, DamageContactAfterCharge);
+                            ExpertDamage.Contact(NPC, DamageContactAfterCharge);
                             chargeDamage = 0;
                             NPC.netUpdate = true;
                         }
@@ -361,7 +361,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     {
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + 20, NPC.position.Y + 50), new Vector2(Main.rand.Next(-5, 5), Main.rand.Next(-5, 5)), ModContent.ProjectileType<PhantomSeeker>(), EnemyDamage.Projectile(DamagePhantomSeeker), 0f, Main.myPlayer, NPC.target, Main.rand.Next(700) / 100f); //Phantom Seeker
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + 20, NPC.position.Y + 50), new Vector2(Main.rand.Next(-5, 5), Main.rand.Next(-5, 5)), ModContent.ProjectileType<PhantomSeeker>(), ExpertDamage.Projectile(DamagePhantomSeeker), 0f, Main.myPlayer, NPC.target, Main.rand.Next(700) / 100f); //Phantom Seeker
                             //Main.projectile[num54].rotation = Main.rand.Next(700) / 100f;
                         } 
                     }
@@ -378,7 +378,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         float posX = Main.player[NPC.target].position.X + Main.rand.Next(-1400, 1400);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), posX, Main.player[NPC.target].position.Y - 650, 0, 5, ModContent.ProjectileType<Comet>(), EnemyDamage.Projectile(DamageComet), 0f, Main.myPlayer, 0, 5.5f); //Comet
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), posX, Main.player[NPC.target].position.Y - 650, 0, 5, ModContent.ProjectileType<Comet>(), ExpertDamage.Projectile(DamageComet), 0f, Main.myPlayer, 0, 5.5f); //Comet
                     }
                 }
             }
@@ -395,7 +395,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     {
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + 20, NPC.position.Y + 50), new Vector2(0, 0), ModContent.ProjectileType<PhantomSpiral>(), EnemyDamage.Projectile(DamageDarkAstronomy), 0f, Main.myPlayer, NPC.whoAmI, Main.rand.Next(200, 2500), Main.rand.Next(700) / 100f); //Phantom Spiral
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + 20, NPC.position.Y + 50), new Vector2(0, 0), ModContent.ProjectileType<PhantomSpiral>(), ExpertDamage.Projectile(DamageDarkAstronomy), 0f, Main.myPlayer, NPC.whoAmI, Main.rand.Next(200, 2500), Main.rand.Next(700) / 100f); //Phantom Spiral
                         }
                     }
                 }
@@ -419,7 +419,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         float n = (float)Math.Cos(j) * -s;
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + Main.rand.Next(-25, 25), NPC.position.Y + Main.rand.Next(50, 150)), new Vector2(m, n), ModContent.ProjectileType<Comet>(), EnemyDamage.Projectile(DamageAntimatter), 0f, Main.myPlayer, Main.rand.Next(50, 100) / 75f, 10, 300); //Antimatter Cannon
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.position.X + Main.rand.Next(-25, 25), NPC.position.Y + Main.rand.Next(50, 150)), new Vector2(m, n), ModContent.ProjectileType<Comet>(), ExpertDamage.Projectile(DamageAntimatter), 0f, Main.myPlayer, Main.rand.Next(50, 100) / 75f, 10, 300); //Antimatter Cannon
                         }
                     }
                 }
@@ -469,7 +469,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                                 Vector2 targetVec = UsefulFunctions.Aim(fissureLocation, NPC.Center, 5.5f);
                                 Vector2 spawnPos = fissureLocation + Main.rand.NextVector2Circular(50, 50);
                                 float distance = Vector2.Distance(NPC.Center, spawnPos) / 5.5f;
-                                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), spawnPos, targetVec, ModContent.ProjectileType<Comet>(), EnemyDamage.Projectile(DamageDarkAstronomy), 0, Main.myPlayer, ai0: -(int)distance, ai2: 1000);
+                                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), spawnPos, targetVec, ModContent.ProjectileType<Comet>(), ExpertDamage.Projectile(DamageDarkAstronomy), 0, Main.myPlayer, ai0: -(int)distance, ai2: 1000);
                             }
                         }
                         realityTearFrequency *= 0.96f;

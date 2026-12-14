@@ -333,7 +333,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 Vector2 formPoint = NPC.Center + new Vector2(lockedFacing * RuneBladeLunge.FormDistance, RuneBladeLunge.FormLift);
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), formPoint, Vector2.Zero, ModContent.ProjectileType<RuneBladeLunge>(),
-                    EnemyDamage.Projectile(LungeDamage), 0f, Main.myPlayer, NPC.whoAmI, NPC.target);
+                    ExpertDamage.Projectile(LungeDamage), 0f, Main.myPlayer, NPC.whoAmI, NPC.target);
                 RequestNetworkSnapshot();
                 return;
             }
@@ -378,7 +378,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
 
             Projectile.NewProjectile(NPC.GetSource_FromAI(), gripPoint, Vector2.Zero, ModContent.ProjectileType<IllusionRuneBlade>(),
-                EnemyDamage.Projectile(CutDamage), 0f, Main.myPlayer, NPC.whoAmI, sideAndFacing, bladeAge);
+                ExpertDamage.Projectile(CutDamage), 0f, Main.myPlayer, NPC.whoAmI, sideAndFacing, bladeAge);
         }
 
         public override void SendExtraAI(BinaryWriter writer)

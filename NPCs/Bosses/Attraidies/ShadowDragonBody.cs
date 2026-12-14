@@ -10,6 +10,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 {
     public class ShadowDragonBody : ModNPC
     {
+        private const int ContactExpertDamage = 200;
         public int Timer = -1000;
 
         const int ObscureSawDamage = 108; // Real Expert damage per hit, before defense
@@ -27,7 +28,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.width = 32;
             NPC.height = 32;
             NPC.aiStyle = 6;
-            EnemyDamage.SetContact(NPC, 240); // Real Expert damage per hit, before defense
+            ExpertDamage.Contact(NPC, ContactExpertDamage); // Real Expert damage per hit, before defense
             NPC.defense = 20;
             NPC.boss = true;
             NPC.noGravity = true;
@@ -80,7 +81,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 rotation += (Main.rand.Next(-50, 50) / 100);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)(Math.Cos(rotation) * speed * -1.0), (float)(Math.Sin(rotation) * speed * -1.0), ModContent.ProjectileType<ObscureSaw>(), EnemyDamage.Projectile(ObscureSawDamage), 0f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)(Math.Cos(rotation) * speed * -1.0), (float)(Math.Sin(rotation) * speed * -1.0), ModContent.ProjectileType<ObscureSaw>(), ExpertDamage.Projectile(ObscureSawDamage), 0f, Main.myPlayer);
                 }
                 Timer = -300 - Main.rand.Next(300);
             }

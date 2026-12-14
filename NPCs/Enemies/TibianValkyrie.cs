@@ -44,7 +44,7 @@ namespace tsorcRevamp.NPCs.Enemies
     /// </summary>
     public class TibianValkyrie : PuppetNPC, IHumanoidMeleeHitEffects
     {
-        // ── Damage: real Expert damage before defense, converted once by EnemyDamage.Projectile ──────────────
+        // ── Damage: real Expert damage before defense, converted once by ExpertDamage.Projectile ──────────────
         // Columns: before Eye of Cthulhu / pre-Hardmode / Hardmode / Super Hardmode.
         static readonly int[] AxeCutExpert = { 32, 48, 96, 168 };
         static readonly int[] SpearThrustExpert = { 28, 40, 80, 140 };
@@ -340,7 +340,7 @@ namespace tsorcRevamp.NPCs.Enemies
         protected override int LegsArmorItemType => ModContent.ItemType<TibianValkyrieGreaves>();
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyGildedIronSpear>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(SpearThrustExpert[DamageTier()]);
+        protected override int MeleeDamage => ExpertDamage.Projectile(SpearThrustExpert[DamageTier()]);
         protected override int RangedDamage => 0;
         protected override bool HoldAttackSelection => true;
         protected override bool ShowWeaponDuringNeutral => true;
@@ -2558,7 +2558,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 // One 6t-live floor hitbox spanning 48px (72px SHM) either side of her feet; a jump clears it.
                 float shockHalf = IsSuperHardMode ? ShockHalfWidthSuperHardMode : ShockHalfWidth;
                 int width = (int)(shockHalf * 2f) + NPC.width;
-                int shockDamage = EnemyDamage.Projectile((int)(SkyfallExpert[tier] * ShockDamageFraction));
+                int shockDamage = ExpertDamage.Projectile((int)(SkyfallExpert[tier] * ShockDamageFraction));
                 Vector2 center = NPC.Bottom + new Vector2(0f, -8f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), center, Vector2.Zero, ModContent.ProjectileType<PuppetMeleeHitbox>(),
                     shockDamage, 2f, Main.myPlayer, width, 16f, PuppetMeleeHitbox.EncodeHand(PuppetHandSlot.Back));
@@ -2671,7 +2671,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
                 if (Server)
                 {
-                    int damage = EnemyDamage.Projectile(JavelinExpert[DamageTier()]);
+                    int damage = ExpertDamage.Projectile(JavelinExpert[DamageTier()]);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), launchSource, _javelinVelocity,
                         ModContent.ProjectileType<TibianValkyrieJavelin>(), damage, 3f, Main.myPlayer);
                     Snapshot();
@@ -2969,7 +2969,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
                 Vector2 hitPoint = MeleeBladeCollision.ClosestPointOnSegment(hitOrigin, hitTip, player.Center);
                 int box = (int)width;
-                int damage = EnemyDamage.Projectile(expertDamage);
+                int damage = ExpertDamage.Projectile(expertDamage);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), hitPoint, Vector2.Zero, ModContent.ProjectileType<PuppetMeleeHitbox>(),
                     damage, 3f, Main.myPlayer, box, box, PuppetMeleeHitbox.EncodeHand(hand));
                 _hitPlayers.Add(i);

@@ -5,6 +5,8 @@ using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
+using tsorcRevamp.Content.Projectiles;
+using tsorcRevamp.NPCs;
 using tsorcRevamp.NPCs.Bosses;
 using tsorcRevamp.NPCs.Bosses.PrimeV2;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode;
@@ -32,9 +34,8 @@ namespace tsorcRevamp.Systems
     ///   on its own NPC copy, and a client keeps its own lifeMax when the spawn packet says life == lifeMax, so the value must
     ///   come from synced world state, never from a server-only hook.
     ///
-    /// Enemy damage (DamageTakenScale): one rule for every hit an NPC or hostile projectile lands on a player, bosses included,
-    ///   contact and attacks alike: +2% per Hardmode boss and the SHM subtle ramp (+20% over the twelve) on top. This replaced
-    ///   the per-class SHMScale multipliers on attack damage and the subtle ramp on contact damage. Always on.
+    /// Enemy damage (DamageTakenScale): only ordinary enemies gain 2% per Hardmode gate. In Super Hardmode,
+    ///   bosses and ordinary enemies both start at 1.0 and scale to 1.2 over twelve SHM kills.
     ///
     /// Bosses keep their own SHM HP and defense ramp in tsorcRevampGlobalNPC.SetDefaults (SHM namespace only).
     /// </summary>
@@ -314,26 +315,70 @@ namespace tsorcRevamp.Systems
             return CurrentLifeScale;
         }
 
-        /// <summary>
-        /// Multiplier on damage the player takes from NPCs and hostile projectiles: +2% per Hardmode boss, plus the SHM subtle
-        /// ramp's bonus on top (additive, so 1 + 0.14 + 0.20 = 1.34 at the end of the game).
-        /// </summary>
-        public static float DamageTakenScale
+        /// <summary>Include boss-owned NPCs such as The Machine's arms and Death's scythe, even when they have their own life.</summary>
+        internal static bool IsBossSource(NPC attacker)
         {
-            get
+            if (attacker.boss || NPCID.Sets.ShouldBeCountedAsBoss[attacker.type])
             {
-                int hardmodeDowned = Math.Min(HardmodeBossesDowned, HardmodeBossCount);
-                float hardmodeBonus = HardmodeDamageTakenPerBoss * hardmodeDowned;
-                float shmBonus = SubtleShmScale - 1f;
-
-                return 1f + hardmodeBonus + shmBonus;
+                return true;
             }
+
+            // Eater segments can split into independent worms without a realLife link.
+            if (attacker.type is NPCID.EaterofWorldsHead or NPCID.EaterofWorldsBody or NPCID.EaterofWorldsTail)
+            {
+                return true;
+            }
+
+            int headIndex = attacker.realLife;
+            if (headIndex >= 0 && headIndex < Main.maxNPCs && Main.npc[headIndex].boss)
+            {
+                return true;
+            }
+
+            return attacker.TryGetGlobalNPC(out tsorcRevampGlobalNPC combat) && combat.SpawnedByBoss;
+        }
+
+        /// <summary>Classify the actual hit so unrelated enemies in a boss arena keep their own progression.</summary>
+        internal static bool IsBossSource(PlayerDeathReason source)
+        {
+            int npcIndex = source.SourceNPCIndex;
+            if (npcIndex >= 0 && npcIndex < Main.maxNPCs)
+            {
+                return IsBossSource(Main.npc[npcIndex]);
+            }
+
+            int projectileIndex = source.SourceProjectileLocalIndex;
+            if (projectileIndex < 0 || projectileIndex >= Main.maxProjectiles)
+            {
+                return false;
+            }
+
+            Projectile projectile = Main.projectile[projectileIndex];
+            return projectile.TryGetGlobalProjectile(out tsorcGlobalProjectile attack) && attack.BossSource;
+        }
+
+        /// <summary>SHM replaces the Hardmode bonus for all attackers, including bosses.</summary>
+        public static float DamageTakenScale(bool bossAttack)
+        {
+            if (tsorcRevampWorld.SuperHardMode)
+            {
+                return SubtleShmScale;
+            }
+
+            if (bossAttack)
+            {
+                return 1f;
+            }
+
+            int hardmodeDowned = Math.Min(HardmodeBossesDowned, HardmodeBossCount);
+            float hardmodeBonus = HardmodeDamageTakenPerBoss * hardmodeDowned;
+
+            return 1f + hardmodeBonus;
         }
     }
 
     /// <summary>
-    /// The damage half of progress scaling: one multiplier on every enemy hit, so contact damage, projectiles and puppet weapon
-    /// hitboxes all ramp together without per-enemy code. Runs on the hit player's own client, which reads the same synced counts.
+    /// The hit player's client uses synced world progress and attack ownership for contact, shots and puppet hitboxes.
     /// </summary>
     public class ProgressionScalingPlayer : ModPlayer
     {
@@ -351,7 +396,8 @@ namespace tsorcRevamp.Systems
                 return;
             }
 
-            modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale;
+            bool bossAttack = ProgressionScaling.IsBossSource(damageSource);
+            modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale(bossAttack);
         }
     }
 }

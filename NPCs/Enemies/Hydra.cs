@@ -217,7 +217,7 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             NPC.width = 170;
             NPC.height = 130;
-            EnemyDamage.SetContact(NPC, ContactDamage);
+            ExpertDamage.Contact(NPC, ContactDamage);
             NPC.defense = 30;
             NPC.lifeMax = 100000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -629,7 +629,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
             void SpawnFireball(Vector2 velocity, int expertDamage)
             {
-                int damage = EnemyDamage.Projectile(expertDamage);
+                int damage = ExpertDamage.Projectile(expertDamage);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, velocity, projType, damage, 0f, Main.myPlayer);
             }
 
@@ -712,7 +712,7 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 case AttackID.ConsecratedLight:
                     Vector2 spawnPos = FrontHeadWorldPosition != Vector2.Zero ? FrontHeadWorldPosition : NPC.Center;
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.UnitY, ModContent.ProjectileType<EnemyConsecratedLight>(), EnemyDamage.Projectile(140), 0f, Main.myPlayer, 0f, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.UnitY, ModContent.ProjectileType<EnemyConsecratedLight>(), ExpertDamage.Projectile(140), 0f, Main.myPlayer, 0f, NPC.whoAmI);
                     holyBeamActiveTimer = 135;
                     break;
             }
@@ -829,7 +829,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
             // Shifted 32px lower (204f Y offset instead of 236f) so the bottom edge of lightning animation hits the ground
             Vector2 spawnPosition = position - new Vector2(0f, 204f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, Vector2.Zero, ModContent.ProjectileType<ConsecratedLightning>(), EnemyDamage.Projectile(SmiteDamage), 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, Vector2.Zero, ModContent.ProjectileType<ConsecratedLightning>(), ExpertDamage.Projectile(SmiteDamage), 0f, Main.myPlayer);
         }
 
         // Turning slam: brace 0-17, rear to 57 degrees by 49, flip at 57, drop 63-86.
@@ -1427,7 +1427,7 @@ namespace tsorcRevamp.NPCs.Enemies
                         // Reflect projectile: turn hostile, set damage to 20% of player max HP, point straight back at player!
                         proj.friendly = false;
                         proj.hostile = true;
-                        proj.damage = EnemyDamage.Projectile(reflectedDamage);
+                        proj.damage = ExpertDamage.Projectile(reflectedDamage);
                         proj.netUpdate = true;
 
                         float currentSpeed = Math.Max(proj.velocity.Length(), 14f);

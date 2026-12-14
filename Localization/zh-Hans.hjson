@@ -8069,6 +8069,7 @@ Mods: {
 				// DisplayName: Archer Spirit Bell
 				// ArrowDamage: "{0} summon damage per arrow"
 				// ReinforcementPerk2: Arrows inflict Frostbite and fire faster
+				// ReinforcementPerk3: The spirit leads its shots, aiming where moving enemies will be
 				/* Tooltip:
 					'''
 					Summons an Archer Spirit to fight for you
@@ -8085,8 +8086,11 @@ Mods: {
 				/* Tooltip:
 					'''
 					Summons a Soul Mimic: a liquid-metal copy of you
-					It copies your hotbar weapons when summoned and picks one that can reach its target
-					It has {3} times your max health, your defense, stamina and mana, drinks its own Estus and Cerulean, and dodge rolls
+					It copies usable weapons from your inventory when summoned
+					It switches weapons to match its target and available ammo
+					With only summon staffs, it uses a leather whip
+					It has {3} times your max health and copies your defense, stamina and mana
+					It dodge rolls and drinks its own Estus and Cerulean
 					Takes all your summoner slots, up to {0}
 					Lasts {1} minutes, then dissolves
 					Cannot be used again for {2} minutes (resets on death)

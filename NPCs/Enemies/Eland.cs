@@ -28,7 +28,7 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             NPC.npcSlots = 5;
             NPC.lifeMax = 500;
-            EnemyDamage.SetContact(NPC, Main.hardMode ? 60 : 40);
+            ExpertDamage.Contact(NPC, Main.hardMode ? 60 : 40);
             NPC.defense = 6;
             NPC.knockBackResist = 0.4f;
             NPC.width = 30;
@@ -51,7 +51,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 NPC.lifeMax = 20000;
                 NPC.defense = 20;
                 NPC.value = 25000; // -> 2500 base souls in Expert Mode before player bonuses
-                EnemyDamage.SetContact(NPC, 100);
+                ExpertDamage.Contact(NPC, 100);
             }
 
             tsorcRevampGlobalNPC elandGlobalNPC = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
@@ -729,7 +729,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     ? ElandVenomSplash.ComboBDamageTicks
                     : 0f;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, currentProjType,
-                    EnemyDamage.Projectile(currentDamage), 0f, Main.myPlayer, currentGravity, cloudDamageTicks);
+                    ExpertDamage.Projectile(currentDamage), 0f, Main.myPlayer, currentGravity, cloudDamageTicks);
             }
             SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.5f }, NPC.Center);
         }
@@ -830,7 +830,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 Vector2 aimPoint = frozenTarget + new Vector2(dirSign * ChargeSuppressionDistances[i], (i - 2) * 10f);
                 Vector2 velocity = UsefulFunctions.BallisticTrajectory(NPC.Center, aimPoint, 9f, 0.25f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity,
-                    ModContent.ProjectileType<PoisonSpitBall>(), EnemyDamage.Projectile(damage), 0f, Main.myPlayer, 0.25f);
+                    ModContent.ProjectileType<PoisonSpitBall>(), ExpertDamage.Projectile(damage), 0f, Main.myPlayer, 0.25f);
             }
             SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.5f }, NPC.Center);
         }
@@ -866,7 +866,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 float rotation = MathHelper.TwoPi * i / burstCount;
                 Vector2 velocity = new Vector2((float)Math.Cos(rotation), (float)Math.Sin(rotation)) * (0.5f + Main.rand.NextFloat(-0.15f, 0.15f));
                 Projectile.NewProjectile(NPC.GetSource_Death(), center, velocity,
-                    ModContent.ProjectileType<PoisonBurstCloud>(), EnemyDamage.Projectile(damage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<PoisonBurstCloud>(), ExpertDamage.Projectile(damage), 0f, Main.myPlayer);
             }
         }
 

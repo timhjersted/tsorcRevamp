@@ -16,6 +16,8 @@ namespace tsorcRevamp.Content.Items.Weapons.Summon
     {
         public const float SlotsRequired = 2f;
         public const int BaseDamage = 24;
+        // Reinforcement level that unlocks the spirit's leading aim (ArcherSpirit's intercept prediction).
+        public const byte LeadingAimPerkLevel = 3;
 
         public override LocalizedText Tooltip => base.Tooltip.WithFormatArgs(
             ArcherSpirit.BaseManaPerArrow,

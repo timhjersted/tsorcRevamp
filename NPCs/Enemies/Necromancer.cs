@@ -55,7 +55,7 @@ namespace tsorcRevamp.NPCs.Enemies
         const int SacrificeStaggerableTicks = 40; //likewise interruptible
         const int NovaTelegraphTicks = 25;
 
-        //Projectile damage, declared as Expert damage before defense (EnemyDamage.Projectile divides by 4)
+        //Projectile damage, declared as Expert damage before defense (ExpertDamage.Projectile divides by 4)
         const int StrikeExpertDamage = 72;
         const int BoneExpertDamage = 56;
         const int HandExpertDamage = 60;
@@ -770,7 +770,7 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 Vector2 velocity = (Target.Center - palm).SafeNormalize(new Vector2(NPC.direction, 0f)) * 8f;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), palm, velocity,
-                    ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), EnemyDamage.Projectile(StrikeExpertDamage), 1f, Main.myPlayer);
+                    ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), ExpertDamage.Projectile(StrikeExpertDamage), 1f, Main.myPlayer);
             }
         }
 
@@ -803,7 +803,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     {
                         Vector2 velocity = aim.RotatedBy(i * 0.175f) * 8.5f;
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), palm, velocity,
-                            ModContent.ProjectileType<NecroBoneShard>(), EnemyDamage.Projectile(BoneExpertDamage), 2f, Main.myPlayer, 0.12f);
+                            ModContent.ProjectileType<NecroBoneShard>(), ExpertDamage.Projectile(BoneExpertDamage), 2f, Main.myPlayer, 0.12f);
                     }
                 }
 
@@ -922,7 +922,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 if (authority)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), Target.Center, Vector2.Zero,
-                        ModContent.ProjectileType<NecroSiphonPulse>(), EnemyDamage.Projectile(SiphonPulseExpertDamage), 0f, Main.myPlayer);
+                        ModContent.ProjectileType<NecroSiphonPulse>(), ExpertDamage.Projectile(SiphonPulseExpertDamage), 0f, Main.myPlayer);
                     HealSelf(SiphonHealFraction);
                 }
 
@@ -1155,7 +1155,7 @@ namespace tsorcRevamp.NPCs.Enemies
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                    ModContent.ProjectileType<NecroCurseNova>(), EnemyDamage.Projectile(NovaExpertDamage), 9f, Main.myPlayer, 112f);
+                    ModContent.ProjectileType<NecroCurseNova>(), ExpertDamage.Projectile(NovaExpertDamage), 9f, Main.myPlayer, 112f);
             }
         }
         #endregion
@@ -1185,7 +1185,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
 
             Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(x, groundY - 23f), Vector2.Zero,
-                ModContent.ProjectileType<NecroGraveHand>(), EnemyDamage.Projectile(HandExpertDamage), 1f, Main.myPlayer, 28f);
+                ModContent.ProjectileType<NecroGraveHand>(), ExpertDamage.Projectile(HandExpertDamage), 1f, Main.myPlayer, 28f);
         }
 
         ///<summary>Server only: ghouls this Necromancer raised (ownership is server-local state).</summary>

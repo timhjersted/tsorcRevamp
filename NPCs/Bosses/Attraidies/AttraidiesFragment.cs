@@ -24,7 +24,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const float OrbitRadius = 700f;
         private const float OrbitRate = 0.006f;
         private const int ShotTellTicks = 30;
-        private static readonly int NebulaShotDamage = EnemyDamage.Projectile(180);
+        private static readonly int NebulaShotDamage = ExpertDamage.Projectile(180);
         private const int AuraSize = 350;
 
         private static readonly Color FragmentColor = new Color(170, 80, 255);

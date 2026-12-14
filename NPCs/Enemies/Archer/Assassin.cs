@@ -29,9 +29,26 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
     public class Assassin : HunterArcherPuppet, IHitReactor
     {
         // ── Arrow of Bard shot ───────────────────────────────────────────────────────────────────────────────
-        // Legacy ArcherAI values: raw 50 (= 200 Expert), 14 px/t, a 100t cycle with the aim and the green flash
+        // Arrow of Bard: 14 px/t, a 100t cycle with the aim and the green flash
         // 30t before the release. Draw 50 + release 6 + recovery 30 + cooldown 14 = 100t.
-        private const int ArrowExpertDamage = 200;
+        private const int HardmodeArrowExpertDamage = 180;
+        private const int SuperHardmodeArrowExpertDamage = 200;
+
+        private static int ArrowExpertDamage
+        {
+            get
+            {
+                if (tsorcRevampWorld.SuperHardMode)
+                {
+                    return SuperHardmodeArrowExpertDamage;
+                }
+                else
+                {
+                    return HardmodeArrowExpertDamage;
+                }
+            }
+        }
+
         private const float ArrowSpeedPixels = 14f;
         private const int DrawTicks = 50;
         private const int AimLockTickCount = 30;
@@ -152,7 +169,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
         protected override int AimLockTicks => AimLockTickCount;
         protected override bool HyperArmorFromAimLock => true;
         protected override int RangedWeaponItemType => ModContent.ItemType<EnemyAssassinBow>();
-        protected override int RangedDamage => EnemyDamage.Projectile(ArrowExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(ArrowExpertDamage);
         protected override float RangedRange => MaxShotRange;
         // Shoots point-blank, as the legacy archer did.
         protected override float MinRangedRange => 0f;
@@ -190,7 +207,7 @@ namespace tsorcRevamp.NPCs.Enemies.Archer
             NPC.value = 5000; // life / 1 bc rare : was 460
             NPC.knockBackResist = 0.2f;
             NPC.rarity = 3;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.AssassinBanner>();
 

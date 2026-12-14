@@ -6,6 +6,7 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.FriendlyPuppets
 {
@@ -46,6 +47,15 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         public override void PostAI(NPC npc)
         {
             TicksAlive++;
+        }
+
+        public override void ModifyHitNPC(NPC npc, NPC target, ref NPC.HitModifiers modifiers)
+        {
+            if (target.ModNPC is SoulMimic)
+            {
+                bool bossAttack = ProgressionScaling.IsBossSource(npc);
+                modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale(bossAttack);
+            }
         }
 
         public override void SendExtraAI(NPC npc, BitWriter bitWriter, BinaryWriter binaryWriter)
@@ -310,7 +320,23 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             if (puppet.PostHitImmunity <= 0 && !puppet.NPC.dontTakeDamage)
             {
                 int damage = Math.Max(1, info.SourceDamage);
-                puppet.NPC.SimpleStrikeNPC(damage, info.HitDirection);
+
+                // Redirected AI hits bypass both attacker hooks. Apply progression after the mimic's own defense,
+                // then send the resolved strike as SimpleStrikeNPC does.
+                NPC target = puppet.NPC;
+                NPC.HitModifiers modifiers = target.GetIncomingStrikeModifiers(DamageClass.Default, info.HitDirection);
+                if (puppet is SoulMimic)
+                {
+                    bool bossAttack = ProgressionScaling.IsBossSource(info.DamageSource);
+                    modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale(bossAttack);
+                }
+
+                NPC.HitInfo hit = modifiers.ToHitInfo(damage, false, 0f, false, 0f);
+                target.StrikeNPC(hit);
+                if (Main.netMode != NetmodeID.SinglePlayer)
+                {
+                    NetMessage.SendStrikeNPC(target, in hit);
+                }
             }
 
             return true;

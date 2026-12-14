@@ -73,7 +73,7 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int BodyArmorItemType => ModContent.ItemType<MirkwoodElvenLeatherArmor>();
         protected override int LegsArmorItemType => ModContent.ItemType<MirkwoodElvenLeggings>();
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyOldRapier>();
-        protected override int MeleeDamage => EnemyDamage.Projectile(55);
+        protected override int MeleeDamage => ExpertDamage.Projectile(55);
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Rapier;
         protected override float MeleeRange => 76f;
         // Jab step-in (up to JabStepInMax) lets combos open from farther out than the 53px hitbox alone.
@@ -107,11 +107,11 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override int RangedWeaponItemType => ModContent.ItemType<EnemyTaintedBow>();
         // Same Heavy Crossbow prop the Studded Leather Warrior fires its bolts from.
         protected override int SecondaryRangedWeaponItemType => ModContent.ItemType<HeavyCrossbow>();
-        protected override int RangedDamage => EnemyDamage.Projectile(50);
-        protected override int SecondaryRangedDamage => EnemyDamage.Projectile(75);
+        protected override int RangedDamage => ExpertDamage.Projectile(50);
+        protected override int SecondaryRangedDamage => ExpertDamage.Projectile(75);
         // The former EnemyCaltrop throw is disabled for Ulhan; its shared projectile stays intact.
         protected override int MagicWeaponItemType => ModContent.ItemType<EnemyProximityMine>();
-        protected override int MagicDamage => EnemyDamage.Projectile(50);
+        protected override int MagicDamage => ExpertDamage.Projectile(50);
         protected override float MinMagicRange => 80f;
         protected override float MagicRange => _minesPending && NPC.HasValidTarget && NPC.velocity.Y == 0f
             && Math.Abs(Main.player[NPC.target].Center.Y - NPC.Center.Y) <= 64f
@@ -302,7 +302,7 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.height = 42;
             NPC.lifeMax = 11000;
             NPC.defense = 16;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             NPC.knockBackResist = 0.22f;
             NPC.aiStyle = -1;
             NPC.HitSound = SoundID.NPCHit1;
@@ -394,7 +394,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             if (Phase == AttackPhase.PierceDash)
             {
-                contactDamage = EnemyDamage.ScaleContact(LungeContactDamage);
+                contactDamage = ExpertDamage.ScaleContact(LungeContactDamage);
             }
             NPC.damage = contactDamage;
             if (HasRangedJumpOverride && previousPhase == AttackPhase.CrossbowBurstPause)

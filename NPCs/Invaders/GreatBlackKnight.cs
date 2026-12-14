@@ -30,7 +30,7 @@ namespace tsorcRevamp.NPCs.Invaders
     public class GreatBlackKnight : PuppetNPC, IFlailAnchor, IHumanoidMeleeHitEffects
     {
         #region Defaults
-        // Declared Expert Mode damage before player defense and damage variation (EnemyDamage.Projectile).
+        // Declared Expert Mode damage before player defense and damage variation (ExpertDamage.Projectile).
         public int redKnightsSpearDamage = 150;  // Spear throw & Moonfury bomb (real expert damage)
         public int redMagicDamage = 125;         // Homing crystals & Shadow Crystal Storm (real expert damage)
         public int redKnightsGreatDamage = 175;  // Death Seal stream & Skyfall burst (real expert damage)
@@ -64,7 +64,7 @@ namespace tsorcRevamp.NPCs.Invaders
         // GreatBlackKnightFlail projectile draws the head and chain.
         protected override int MeleeWeaponItemType => ItemID.FlamingMace;
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(redFlailDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(redFlailDamage);
         protected override int RangedDamage => 0;
         protected override void DoMeleeAttack() { } // All melee is the flail combo pool below.
         protected override void DoRangedAttack() { }
@@ -288,7 +288,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 }
             }
 
-            int damage = EnemyDamage.Projectile((int)(redFlailDamage * combo.Steps[0].DamageMult));
+            int damage = ExpertDamage.Projectile((int)(redFlailDamage * combo.Steps[0].DamageMult));
             Projectile projectile = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), GetFlailAnchor(),
                 new Vector2(facing, 0f), ModContent.ProjectileType<GreatBlackKnightFlail>(), damage, 3.5f, Main.myPlayer,
                 NPC.whoAmI, (float)pattern, EnemyFlailAttackPatterns.ReachFor(pattern));
@@ -798,7 +798,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 Vector2 hand = GetFlailAnchor();
                 Vector2 aim = (player.Center - hand).SafeNormalize(new Vector2(facing, 0f));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), hand + aim * GreatBlackKnightFlail.OrbitRadius,
-                    Vector2.Zero, ModContent.ProjectileType<GreatBlackKnightFlail>(), EnemyDamage.Projectile(redFlailDamage),
+                    Vector2.Zero, ModContent.ProjectileType<GreatBlackKnightFlail>(), ExpertDamage.Projectile(redFlailDamage),
                     3f, Main.myPlayer, NPC.whoAmI, GreatBlackKnightFlail.OrbitMode, aim.ToRotation());
             }
 
@@ -1077,7 +1077,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             Vector2 velocity = (aimAt - origin).SafeNormalize(new Vector2(direction, 0f)) * SpearThrowSpeed;
             int index = Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                ModContent.ProjectileType<BlackThrowingSpear>(), EnemyDamage.Projectile(redKnightsSpearDamage), 0f,
+                ModContent.ProjectileType<BlackThrowingSpear>(), ExpertDamage.Projectile(redKnightsSpearDamage), 0f,
                 Main.myPlayer, ai2: BlackThrowingSpear.ArrowFlightMode);
             tsorcGlobalProjectile.SetDefenseTraits(index, globalNPC.ActiveAttackDefenseTraits);
         }
@@ -1160,7 +1160,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             NPC.TargetClosest(true);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), AttackHandWorld, BombLaunchVelocity(AttackHandWorld),
-                ModContent.ProjectileType<EnemyMoonfuryBomb>(), EnemyDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<EnemyMoonfuryBomb>(), ExpertDamage.Projectile(redKnightsSpearDamage), 0f, Main.myPlayer);
         }
 
         /// <summary>Black Knight's Homing Volley: a single lofted crystal at 60, a faster flatter pair at 110, both
@@ -1219,7 +1219,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     continue;
                 }
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), source, velocity,
-                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), EnemyDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), ExpertDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
             }
         }
 
@@ -1263,11 +1263,11 @@ namespace tsorcRevamp.NPCs.Invaders
             Vector2 skullVelocity = UsefulFunctions.BallisticTrajectory(source, aim, 2f, fallback: true)
                 + Main.rand.NextVector2Circular(1, 5);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), source, skullVelocity,
-                ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), EnemyDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<EnemySpellSuddenDeathStrike>(), ExpertDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer);
             Vector2 breathVelocity = UsefulFunctions.BallisticTrajectory(source, aim, 2f, fallback: true)
                 + Main.rand.NextVector2Circular(-5, 5);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), source, breathVelocity,
-                ModContent.ProjectileType<EnemyBlackCursedBreath>(), EnemyDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer);
+                ModContent.ProjectileType<EnemyBlackCursedBreath>(), ExpertDamage.Projectile(redKnightsGreatDamage), 0f, Main.myPlayer);
         }
 
         /// <summary>Shadow Crystal Storm (below 1/3): both palms gather, five homing crystals in a 60-degree fan from the
@@ -1307,7 +1307,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 float angle = (i - (CrystalStormCount - 1) / 2f) * (CrystalStormSpread / (CrystalStormCount - 1));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), source, baseVelocity.RotatedBy(angle),
-                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), EnemyDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
+                    ModContent.ProjectileType<EnemyBlackKnightHomingCrystal>(), ExpertDamage.Projectile(redMagicDamage), 0f, Main.myPlayer);
             }
         }
 
@@ -1410,7 +1410,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 _skyfallLandTick = timer;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom - new Vector2(0f, 8f), Vector2.Zero,
-                    ModContent.ProjectileType<GreatBlackKnightSkyfallBurst>(), EnemyDamage.Projectile(redKnightsGreatDamage), 4f, Main.myPlayer);
+                    ModContent.ProjectileType<GreatBlackKnightSkyfallBurst>(), ExpertDamage.Projectile(redKnightsGreatDamage), 4f, Main.myPlayer);
                 NPC.netUpdate = true;
                 RequestNetworkSnapshot();
             }

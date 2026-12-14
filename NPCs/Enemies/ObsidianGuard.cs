@@ -119,8 +119,8 @@ namespace tsorcRevamp.NPCs.Enemies
         protected override int RangedWeaponItemType => ItemID.DemonBow;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.None;
         protected override WeaponArchetype RangedArchetype => WeaponArchetype.None;
-        protected override int MeleeDamage => EnemyDamage.Projectile(SpearExpert[stage]);
-        protected override int RangedDamage => EnemyDamage.Projectile(ArrowExpert[stage]);
+        protected override int MeleeDamage => ExpertDamage.Projectile(SpearExpert[stage]);
+        protected override int RangedDamage => ExpertDamage.Projectile(ArrowExpert[stage]);
         protected override float MeleeRange => 0f;
         protected override bool HoldAttackSelection => !readyShot;
         protected override float TopSpeed => WalkSpeed[stage];
@@ -313,7 +313,7 @@ namespace tsorcRevamp.NPCs.Enemies
             NPC.lavaImmune = true;
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.NPCDeath2;
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
             Banner = Type;
             BannerItem = ModContent.ItemType<ObsidianGuardBanner>();
 
@@ -759,7 +759,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 && !Collision.SolidCollision(origin - new Vector2(2f), 4, 4))
             {
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, shotAim * speed,
-                    ModContent.ProjectileType<ObsidianGuardArrow>(), EnemyDamage.Projectile(expertDamage), 2f, Main.myPlayer);
+                    ModContent.ProjectileType<ObsidianGuardArrow>(), ExpertDamage.Projectile(expertDamage), 2f, Main.myPlayer);
             }
         }
 

@@ -267,7 +267,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         {
                             spawnVec = spawnVec.RotatedBy(MathHelper.PiOver2);
                             Vector2 aimVec = -Vector2.Normalize(spawnVec);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + spawnVec, aimVec, ModContent.ProjectileType<RedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -309,7 +309,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         Vector2 projVelocity = UsefulFunctions.Aim(startPos, Main.player[NPC.target].Center, speed);
                         projVelocity = projVelocity.RotatedBy(startRotation + MathHelper.ToRadians(30) * ShotCount);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), startPos.X, startPos.Y, projVelocity.X, projVelocity.Y, ModContent.ProjectileType<RedMagicProj>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                     }
                     OrbTimer = 0;
                     ShotCount++;
@@ -324,7 +324,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                             spawnPos.Y += -550;
                             spawnPos.X += Main.rand.Next(-50, 50);
                             Vector2 projVel = UsefulFunctions.Aim(spawnPos, Main.player[NPC.target].Center, 1);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<SmallRedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<SmallRedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -339,13 +339,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         if (dragonAlive)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<SmallRedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<SmallRedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                         else
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(-0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel.RotatedBy(0.15f) * 6, ModContent.ProjectileType<RedMagicProj>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
                         }
                     }
                 }
@@ -361,7 +361,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                             Vector2 spawnPos = Main.player[NPC.target].Center;
                             spawnPos.Y += -600;
                             spawnPos.X += -800 + (250 * i);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FireRainProj>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<FireRainProj>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -371,7 +371,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     {
                         Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }
@@ -386,7 +386,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                     {
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<TaintedIcicle>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, projVel, ModContent.ProjectileType<TaintedIcicle>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer, 1);
                         }
                     }
 
@@ -397,7 +397,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
                         projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), EnemyDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<RedLightning>(), ExpertDamage.Projectile(RedProjDamage), 0f, Main.myPlayer);
                         }
                     }
                 }

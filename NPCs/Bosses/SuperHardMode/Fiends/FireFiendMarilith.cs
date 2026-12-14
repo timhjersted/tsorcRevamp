@@ -36,7 +36,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.aiStyle = -1;
             NPC.width = 120;
             NPC.height = 160;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.defense = 50;
             AnimationType = -1;
             NPC.HitSound = SoundID.NPCHit1;
@@ -134,9 +134,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), EnemyDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), EnemyDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), EnemyDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), ExpertDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), ExpertDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<CataclysmicFirestorm>(), ExpertDamage.Projectile(DamageDespawnFirestorm), 0.5f, Main.myPlayer);
                 }
                 Terraria.Audio.SoundEngine.PlaySound(SoundID.Item62 with { Volume = 1.3f, Pitch = 0.9f }, NPC.Center);
             }
@@ -211,9 +211,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Vector2 predictiveVector = new Vector2(0, speed).RotatedByRandom(MathHelper.Pi);
 
 
-                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector, ModContent.ProjectileType<MarilithCataclysm>(), EnemyDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
-                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector.RotatedBy(2 * MathHelper.Pi / 3), ModContent.ProjectileType<MarilithCataclysm>(), EnemyDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
-                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector.RotatedBy(-2 * MathHelper.Pi / 3), ModContent.ProjectileType<MarilithCataclysm>(), EnemyDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
+                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector, ModContent.ProjectileType<MarilithCataclysm>(), ExpertDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
+                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector.RotatedBy(2 * MathHelper.Pi / 3), ModContent.ProjectileType<MarilithCataclysm>(), ExpertDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
+                Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, predictiveVector.RotatedBy(-2 * MathHelper.Pi / 3), ModContent.ProjectileType<MarilithCataclysm>(), ExpertDamage.Projectile(DamageFirebomb), 0, Main.myPlayer, 0, Target.whoAmI);
 
             }
 
@@ -305,7 +305,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         lightningVector += Target.velocity;
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), lightningCenter, lightningVector, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), lightningCenter, lightningVector, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                         }
                     }
 
@@ -322,7 +322,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     fireballVector += Target.velocity * Main.rand.NextFloat(0, 1);
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), fireballCenter, fireballVector, ModContent.ProjectileType<MarilithFireball>(), EnemyDamage.Projectile(DamageFireball), 0, Main.myPlayer, 0, Target.whoAmI);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), fireballCenter, fireballVector, ModContent.ProjectileType<MarilithFireball>(), ExpertDamage.Projectile(DamageFireball), 0, Main.myPlayer, 0, Target.whoAmI);
                     }
                 }
             }
@@ -354,23 +354,23 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 targetVector = UsefulFunctions.Aim(NPC.Center, Target.Center, distance / 30);
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                 }
 
 
 
                 targetVector = Main.rand.NextVector2Circular(1, 1);
                 targetVector.Normalize();
-                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.PiOver2), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
-                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.Pi), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
-                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.PiOver2 * 3), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
+                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.PiOver2), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
+                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.Pi), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
+                //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector.RotatedBy(MathHelper.PiOver2 * 3), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 1, NPC.whoAmI);
             }
             if (MoveTimer % 70 == 1)
             {
                 targetVector += Target.velocity;
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                 }
             }
             if (MoveTimer % 70 == 2)
@@ -378,7 +378,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 targetVector += Target.velocity * 2;
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, targetVector, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                 }
             }
 
@@ -387,7 +387,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + randomVel * 8, randomVel, ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + randomVel * 8, randomVel, ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                 }
             }
 
@@ -465,7 +465,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 {
                                     angles[i] -= (MoveTimer - 60f) / 1200f;
                                 }
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, new Vector2(7, 0).RotatedBy(angles[i]), ModContent.ProjectileType<MarilithHoldBall>(), EnemyDamage.Projectile(DamageHoldBall), 0.5f, Main.myPlayer);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, new Vector2(7, 0).RotatedBy(angles[i]), ModContent.ProjectileType<MarilithHoldBall>(), ExpertDamage.Projectile(DamageHoldBall), 0.5f, Main.myPlayer);
                             }
 
                         }
@@ -473,7 +473,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
                     if (MoveTimer % 120 == 0)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, Target.Center, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, UsefulFunctions.Aim(NPC.Center, Target.Center, 1), ModContent.ProjectileType<MarilithLightning>(), ExpertDamage.Projectile(DamageLightning), 0, Main.myPlayer, 0, NPC.whoAmI);
                     }
                 }
 
@@ -586,31 +586,31 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (tsorcRevampWorld.RemixMap)
                     {
                         // Remix-native coords — positions are overridden in MarilithFirewall.AI().
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
                     }
                     else
                     {
                         // Left firewall
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3111, 1731) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3111, 1731) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
                         // Right firewall
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3346, 1731) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3346, 1731) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
                         // Top firewall
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3228, 1682) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3228, 1682) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
                         // Bottom firewall
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3228, 1784) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
+                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), ExpandedWorldTransform.MapWorld(new Vector2(3228, 1784) * 16), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
                     }
                 }
                 else
                 {
                     // Free-play fallback — positions are overridden in MarilithFirewall.AI().
                     //TODO: Configure free-play positions correctly.
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-1000, 0), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(1000, 0), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -800), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, 800), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-1000, 0), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 0, 100);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(1000, 0), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 1, 100);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, -800), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 2, 237);
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + new Vector2(0, 800), Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, 3, 237);
                 }
             }
             // ────────────────────────────────────────────────────────────────────────
@@ -620,7 +620,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             // rounded-corner arena wall WIP.
             //if (Main.netMode != NetmodeID.MultiplayerClient)
             //{
-            //    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), EnemyDamage.Projectile(DamageFirewall), 0, Main.myPlayer, MarilithFirewall.RoundedControllerStyle);
+            //    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<MarilithFirewall>(), ExpertDamage.Projectile(DamageFirewall), 0, Main.myPlayer, MarilithFirewall.RoundedControllerStyle);
             //}
             // ────────────────────────────────────────────────────────────────────────
         }

@@ -35,6 +35,42 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override string InvaderTitle => "Blaidd";
 
+        // Expert hits before defense. Movement-only steps have zero damage.
+        private const int SwordExpertDamage = 280;
+        private const int CrossbowExpertDamage = 208;
+        private const int WolfDownUpFirstExpertDamage = 244;
+        private const int WolfDownUpSecondExpertDamage = 328;
+        private const int WolfUpDownFirstExpertDamage = 244;
+        private const int WolfUpDownSecondExpertDamage = 340;
+        private const int AdvancingFirstExpertDamage = 264;
+        private const int AdvancingSecondExpertDamage = 356;
+        private const int BackstepReentryExpertDamage = 396;
+        private const int PounceExpertDamage = 348;
+        private const int PackHuntFirstExpertDamage = 348;
+        private const int PackHuntSecondExpertDamage = 348;
+        private const int RisingFangExpertDamage = 340;
+        private const int HuntersPatienceExpertDamage = 376;
+        private const int MoonlitExecutionExpertDamage = 616;
+        private const int HuntingTripleFirstExpertDamage = 200;
+        private const int HuntingTripleSecondExpertDamage = 216;
+        private const int HuntingTripleFinisherExpertDamage = 328;
+        private const int HeavyChopExpertDamage = 344;
+        private const int FangThrustExpertDamage = 336;
+        private const int BashFollowThroughExpertDamage = 320;
+        private const int FeralFirstExpertDamage = 224;
+        private const int FeralSecondExpertDamage = 236;
+        private const int FeralThirdExpertDamage = 252;
+        private const int FeralFinisherExpertDamage = 364;
+        private const int WolfWhirlExpertDamage = 404;
+        private const int MoonriseSlamExpertDamage = 336;
+        private const int HowlingLungeFirstExpertDamage = 320;
+        private const int HowlingLungeSecondExpertDamage = 364;
+        private const int MoonlightCrescentExpertDamage = 224;
+        private const int LanceExpertDamage = 364;
+        private const int BashExpertDamage = 168;
+        private const int CrescentWaveExpertDamage = 112;
+        private const int MoonriseWaveExpertDamage = 112;
+
         // ── Combo names (compared in the selection / continuation hooks) ─────────
         private const string WolfDownUpName = "Wolf Down-Up";
         private const string WolfUpDownName = "Wolf Up-Down";
@@ -154,7 +190,6 @@ namespace tsorcRevamp.NPCs.Invaders
         private const float BashArriveDistance = 30f;
         private const float BashMinTravel = 40f;
         private const float BashMaxTravel = 110f;
-        private const float BashDamageMult = 0.6f;
         private const float BashKnockback = 7f;
         private const int BashHitboxInterval = 4;
         private const int BashFollowUpWindowTicks = 40;
@@ -174,7 +209,6 @@ namespace tsorcRevamp.NPCs.Invaders
         // ── Heavy Crossbow (both phases; Studded Leather Warrior's crossbow + net) ─
         // The shield is stowed while the crossbow is out (no frontal block, no deflect): shooting him back works.
         // Every SnareCooldownTicks the next bolt is the net shot: a darker, 12t longer draw.
-        private const int CrossbowDamage = 52;
         private const float CrossbowMinRange = 200f;
         private const float CrossbowMaxRange = 560f;
         private const int CrossbowTelegraphTicks = 36;
@@ -201,7 +235,6 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int LanceDashMaxTicks = 46;
         private const int LanceRecoveryTicks = 60;
         private const int LanceCooldownTicks = 420;
-        private const float LanceDamageMult = 1.3f;
         private const int LanceSnareWindowTicks = 150;
         // Visible grip-to-tip span of the Royal Greatsword at MeleeWeaponDrawScale (see the swing polish block).
         private const float LanceTipReach = 67f;
@@ -278,7 +311,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Greatsword;
 
-        protected override int MeleeDamage => 70;
+        protected override int MeleeDamage => ExpertDamage.Projectile(SwordExpertDamage);
         protected override int RangedDamage => 0;
 
         // ── Shield (phase 1 only) ─────────────────────────────────────────────────
@@ -443,7 +476,7 @@ namespace tsorcRevamp.NPCs.Invaders
             int telegraphTicks,
             int attackTicks,
             int pauseAfter = 0,
-            float damageMult = 1f,
+            int expertDamage = SwordExpertDamage,
             float forwardPushMult = 0f,
             float reachMult = 1.15f,
             float leapHeightMult = 1f,
@@ -459,7 +492,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 TelegraphTicks = telegraphTicks,
                 AttackTicks = attackTicks,
                 PostStepPause = pauseAfter,
-                DamageMult = damageMult,
+                ExpertDamageOverride = expertDamage,
                 ReachMult = reachMult,
                 ForwardPushMult = forwardPushMult,
                 SwingSpeedMult = 1f,
@@ -475,7 +508,7 @@ namespace tsorcRevamp.NPCs.Invaders
         // Owl's Greatfire Pursuit Slam step: Wolf Pounce and both Pack Hunt pounces. Named so Pack Hunt's
         // continuation can re-check its reliable jump range.
         private static readonly MeleeComboStep PounceStep = WolfSwing(ComboMotion.LeapSlam, 36, 82,
-            damageMult: 1.25f, reachMult: 1.25f,
+            expertDamage: PounceExpertDamage, reachMult: 1.25f,
             leapHeightMult: 0.62f, leapForwardSpeedMult: 1.70f,
             leapStrikeRange: 120f,
             ease: SwingEaseStyle.Whip);
@@ -495,9 +528,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.OverheadArc, 34, 25, pauseAfter: 9,
-                        damageMult: 0.88f, forwardPushMult: 0.48f),
+                        expertDamage: WolfDownUpFirstExpertDamage, forwardPushMult: 0.48f),
                     WolfSwing(ComboMotion.UnderhandArc, 0, 27,
-                        damageMult: 1.18f, forwardPushMult: 0.58f, reachMult: 1.18f),
+                        expertDamage: WolfDownUpSecondExpertDamage, forwardPushMult: 0.58f, reachMult: 1.18f),
                 },
             },
             // Owl's Up-Down Reversal. Conditional follow-up.
@@ -512,9 +545,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.UnderhandArc, 34, 25, pauseAfter: 9,
-                        damageMult: 0.88f, forwardPushMult: 0.48f),
+                        expertDamage: WolfUpDownFirstExpertDamage, forwardPushMult: 0.48f),
                     WolfSwing(ComboMotion.OverheadArc, 0, 28,
-                        damageMult: 1.22f, forwardPushMult: 0.58f, reachMult: 1.20f,
+                        expertDamage: WolfUpDownSecondExpertDamage, forwardPushMult: 0.58f, reachMult: 1.20f,
                         ease: SwingEaseStyle.Whip),
                 },
             },
@@ -530,9 +563,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.OverheadArc, 38, 27, pauseAfter: 8,
-                        damageMult: 0.95f, forwardPushMult: 0.78f, reachMult: 1.18f),
+                        expertDamage: AdvancingFirstExpertDamage, forwardPushMult: 0.78f, reachMult: 1.18f),
                     WolfSwing(ComboMotion.UnderhandArc, 0, 29,
-                        damageMult: 1.28f, forwardPushMult: 0.88f, reachMult: 1.22f),
+                        expertDamage: AdvancingSecondExpertDamage, forwardPushMult: 0.88f, reachMult: 1.22f),
                 },
             },
             // Owl's Backstep Re-entry Chop.
@@ -548,9 +581,9 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0f,
                 Steps = new[]
                 {
-                    WolfSwing(ComboMotion.BackstepRaise, 30, 70, pauseAfter: 7, damageMult: 0f),
+                    WolfSwing(ComboMotion.BackstepRaise, 30, 70, pauseAfter: 7, expertDamage: 0),
                     WolfSwing(ComboMotion.OverheadArc, 0, 29,
-                        damageMult: 1.42f, forwardPushMult: 1.05f, reachMult: 1.24f,
+                        expertDamage: BackstepReentryExpertDamage, forwardPushMult: 1.05f, reachMult: 1.24f,
                         ease: SwingEaseStyle.Whip),
                 },
             },
@@ -584,12 +617,12 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.LeapSlam, 36, 82, pauseAfter: 10,
-                        damageMult: 1.25f, reachMult: 1.25f,
+                        expertDamage: PackHuntFirstExpertDamage, reachMult: 1.25f,
                         leapHeightMult: 0.62f, leapForwardSpeedMult: 1.70f,
                         leapStrikeRange: 120f,
                         ease: SwingEaseStyle.Whip),
                     WolfSwing(ComboMotion.LeapSlam, 0, 82,
-                        damageMult: 1.25f, reachMult: 1.25f,
+                        expertDamage: PackHuntSecondExpertDamage, reachMult: 1.25f,
                         leapHeightMult: 0.62f, leapForwardSpeedMult: 1.70f,
                         leapStrikeRange: 120f,
                         ease: SwingEaseStyle.Whip),
@@ -608,7 +641,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.RisingUppercutLeap, 34, 150,
-                        damageMult: 1.22f, reachMult: 1.20f),
+                        expertDamage: RisingFangExpertDamage, reachMult: 1.20f),
                 },
             },
             // Owl's Closing Leap with a higher arc: a zero-damage hop onto the target's ledge.
@@ -623,7 +656,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 RangedStartOnly = true,
                 MoveBrake = 0.06f,
                 Steps = new[] { WolfSwing(ComboMotion.LeapSlam, 18, 70,
-                    damageMult: 0f,
+                    expertDamage: 0,
                     leapHeightMult: 1.15f, leapForwardSpeedMult: 1.40f,
                     ease: SwingEaseStyle.Whip) },
             },
@@ -640,11 +673,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 MoveBrake = 0.35f,
                 Steps = new[]
                 {
-                    WolfSwing(ComboMotion.Feint, 32, 60, pauseAfter: 6, damageMult: 0f),
-                    WolfSwing(ComboMotion.LeapSlam, 0, 90, damageMult: 1.35f),
+                    WolfSwing(ComboMotion.Feint, 32, 60, pauseAfter: 6, expertDamage: 0),
+                    WolfSwing(ComboMotion.LeapSlam, 0, 90, expertDamage: HuntersPatienceExpertDamage),
                 },
             },
-            // Owl's Delayed Heavy Chop at 2.2x: the finisher against a Suppressed target under 30% life.
+            // Moonlit Execution is the finisher against a Suppressed target under 30% life.
             new MeleeCombo
             {
                 Name = MoonlitExecutionName,
@@ -656,7 +689,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 HyperArmor = true,
                 MoveBrake = 0.48f,
                 Steps = new[] { WolfSwing(ComboMotion.OverheadArc, 54, 32,
-                    damageMult: 2.20f, forwardPushMult: 0.22f, reachMult: 1.28f,
+                    expertDamage: MoonlitExecutionExpertDamage, forwardPushMult: 0.22f, reachMult: 1.28f,
                     ease: SwingEaseStyle.Whip) },
             },
 
@@ -674,11 +707,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.OverheadArc, 28, 20, pauseAfter: 5,
-                        damageMult: 0.72f, forwardPushMult: 0.58f, hitWindowEnd: 0.6f),
+                        expertDamage: HuntingTripleFirstExpertDamage, forwardPushMult: 0.58f, hitWindowEnd: 0.6f),
                     WolfSwing(ComboMotion.UnderhandArc, 0, 20, pauseAfter: 5,
-                        damageMult: 0.78f, forwardPushMult: 0.68f, hitWindowEnd: 0.6f),
+                        expertDamage: HuntingTripleSecondExpertDamage, forwardPushMult: 0.68f, hitWindowEnd: 0.6f),
                     WolfSwing(ComboMotion.OverheadArc, 0, 24,
-                        damageMult: 1.18f, forwardPushMult: 0.78f, reachMult: 1.16f, hitWindowEnd: 0.6f),
+                        expertDamage: HuntingTripleFinisherExpertDamage, forwardPushMult: 0.78f, reachMult: 1.16f, hitWindowEnd: 0.6f),
                 },
             },
             // Owl's Delayed Heavy Chop.
@@ -693,7 +726,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 HyperArmor = true,
                 MoveBrake = 0.48f,
                 Steps = new[] { WolfSwing(ComboMotion.OverheadArc, 54, 32,
-                    damageMult: 1.80f, forwardPushMult: 0.22f, reachMult: 1.28f,
+                    expertDamage: HeavyChopExpertDamage, forwardPushMult: 0.22f, reachMult: 1.28f,
                     ease: SwingEaseStyle.Whip) },
             },
             // Fang Thrust — replaces the legacy stab. Mid-range opener (gated 120-240px in CanSelectMeleeCombo).
@@ -709,7 +742,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 RangedStartOnly = true,
                 MoveBrake = 0f,
                 Steps = new[] { WolfSwing(ComboMotion.JoustDash, 30, 24,
-                    damageMult: 1.20f, forwardPushMult: 1.60f, reachMult: 1.20f,
+                    expertDamage: FangThrustExpertDamage, forwardPushMult: 1.60f, reachMult: 1.20f,
                     hitWindowEnd: 0.75f, ease: SwingEaseStyle.Whip) },
             },
             // Queued only by the Shield Bash (CanSelectMeleeCombo / ReactiveComboIndex). See the bash timing note above.
@@ -722,7 +755,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 CooldownAfterUse = 60,
                 MoveBrake = 0.20f,
                 Steps = new[] { WolfSwing(ComboMotion.OverheadArc, 22, 28,
-                    damageMult: 1.15f, forwardPushMult: 0.50f, reachMult: 1.20f,
+                    expertDamage: BashFollowThroughExpertDamage, forwardPushMult: 0.50f, reachMult: 1.20f,
                     ease: SwingEaseStyle.Whip) },
             },
 
@@ -745,13 +778,13 @@ namespace tsorcRevamp.NPCs.Invaders
                 Steps = new[]
                 {
                     WolfSwing(ComboMotion.OverheadArc, 30, 24, pauseAfter: 8,
-                        damageMult: 0.80f, forwardPushMult: 0.60f, hitWindowEnd: 0.6f),
+                        expertDamage: FeralFirstExpertDamage, forwardPushMult: 0.60f, hitWindowEnd: 0.6f),
                     WolfSwing(ComboMotion.UnderhandArc, 0, 24, pauseAfter: 8,
-                        damageMult: 0.85f, forwardPushMult: 0.62f, hitWindowEnd: 0.6f),
+                        expertDamage: FeralSecondExpertDamage, forwardPushMult: 0.62f, hitWindowEnd: 0.6f),
                     WolfSwing(ComboMotion.OverheadArc, 0, 24, pauseAfter: 8,
-                        damageMult: 0.90f, forwardPushMult: 0.66f, hitWindowEnd: 0.6f),
+                        expertDamage: FeralThirdExpertDamage, forwardPushMult: 0.66f, hitWindowEnd: 0.6f),
                     WolfSwing(ComboMotion.UnderhandArc, 0, 30,
-                        damageMult: 1.30f, forwardPushMult: 0.78f, reachMult: 1.20f, hitWindowEnd: 0.6f,
+                        expertDamage: FeralFinisherExpertDamage, forwardPushMult: 0.78f, reachMult: 1.20f, hitWindowEnd: 0.6f,
                         ease: SwingEaseStyle.Whip),
                 },
             },
@@ -767,7 +800,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 HyperArmor = true,
                 MoveBrake = 0.40f,
                 Steps = new[] { WolfSwing(ComboMotion.DoubleSpinSlam, 42, 54,
-                    damageMult: 1.45f, forwardPushMult: 0.35f) },
+                    expertDamage: WolfWhirlExpertDamage, forwardPushMult: 0.35f) },
             },
             // Owl's High Leaping Slam + blue ground waves on landing (OnComboStepCompleted).
             new MeleeCombo
@@ -782,7 +815,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 RangedStartOnly = true,
                 MoveBrake = 0.15f,
                 Steps = new[] { WolfSwing(ComboMotion.LeapSlam, 44, 115,
-                    damageMult: 1.55f, reachMult: 1.28f,
+                    expertDamage: MoonriseSlamExpertDamage, reachMult: 1.28f,
                     leapHeightMult: 1.18f, leapForwardSpeedMult: 1.05f,
                     leapDescentGravityMult: 2.2f, leapApexRetargetStrength: 1f,
                     ease: SwingEaseStyle.Trapezoidal) },
@@ -804,10 +837,10 @@ namespace tsorcRevamp.NPCs.Invaders
                 {
                     // 18t pause: the re-raise from the thrust into the overhead is ~120°, so it needs the time.
                     WolfSwing(ComboMotion.JoustDash, 30, 24, pauseAfter: 18,
-                        damageMult: 1.15f, forwardPushMult: 1.90f, reachMult: 1.20f,
+                        expertDamage: HowlingLungeFirstExpertDamage, forwardPushMult: 1.90f, reachMult: 1.20f,
                         hitWindowEnd: 0.75f, ease: SwingEaseStyle.Whip),
                     WolfSwing(ComboMotion.OverheadArc, 0, 28,
-                        damageMult: 1.30f, forwardPushMult: 0.55f, reachMult: 1.22f,
+                        expertDamage: HowlingLungeSecondExpertDamage, forwardPushMult: 0.55f, reachMult: 1.22f,
                         ease: SwingEaseStyle.Whip),
                 },
             },
@@ -823,7 +856,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 RangedStartOnly = true,
                 MoveBrake = 0.36f,
                 Steps = new[] { WolfSwing(ComboMotion.OverheadArc, 42, 30,
-                    damageMult: 0.80f, reachMult: 1.16f,
+                    expertDamage: MoonlightCrescentExpertDamage, reachMult: 1.16f,
                     ease: SwingEaseStyle.Whip) },
             },
         };
@@ -877,7 +910,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
         // ── Heavy Crossbow (the shared secondary ranged phase) ────────────────────
         protected override int SecondaryRangedWeaponItemType => ModContent.ItemType<HeavyCrossbow>();
-        protected override int SecondaryRangedDamage => CrossbowDamage;
+        protected override int SecondaryRangedDamage => ExpertDamage.Projectile(CrossbowExpertDamage);
         protected override RangedStyle SecondaryRangedAnimStyle => RangedStyle.Crossbow;
         protected override float SecondaryRangedRange => CrossbowMaxRange;
         protected override float SecondaryRangedMinRange => CrossbowMinRange;
@@ -1010,7 +1043,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            int lanceDamage = (int)(MeleeDamage * LanceDamageMult);
+            int lanceDamage = ExpertDamage.Projectile(LanceExpertDamage);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), target.Center, new Vector2(NPC.direction * 0.01f, 0f),
                 ModContent.ProjectileType<PuppetMeleeHitbox>(), lanceDamage, 6f, Main.myPlayer,
                 target.width + 12f, target.height + 8f);
@@ -1662,7 +1695,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 {
                     Vector2 hitboxCenter = NPC.Center + new Vector2(NPC.direction * 22f, 0f);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), hitboxCenter, Vector2.Zero,
-                        ModContent.ProjectileType<PuppetMeleeHitbox>(), (int)(MeleeDamage * BashDamageMult), BashKnockback,
+                        ModContent.ProjectileType<PuppetMeleeHitbox>(), ExpertDamage.Projectile(BashExpertDamage), BashKnockback,
                         Main.myPlayer, 36f, 44f);
                 }
 
@@ -2078,7 +2111,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            int waveDamage = (int)(MeleeDamage * step.DamageMult * 0.5f);
+            int waveDamage = ExpertDamage.Projectile(CrescentWaveExpertDamage);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(startX, groundY - 2f),
                 new Vector2(direction * BlaiddMoonlightCrescent.TravelSpeed, 0f),
                 ModContent.ProjectileType<BlaiddMoonlightCrescent>(), waveDamage, 3f, Main.myPlayer, direction);
@@ -2122,7 +2155,7 @@ namespace tsorcRevamp.NPCs.Invaders
             if (moonrise && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 int waveType = ModContent.ProjectileType<BlaiddMoonWave>();
-                int waveDamage = (int)(MeleeDamage * 0.4f);
+                int waveDamage = ExpertDamage.Projectile(MoonriseWaveExpertDamage);
 
                 for (int direction = -1; direction <= 1; direction += 2)
                 {
@@ -2323,7 +2356,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 {
                     // ai[0] = this NPC, so the net reports a catch back through NotifySnareCaught.
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), muzzle, boltVelocity * 0.9f,
-                        ModContent.ProjectileType<PuppetSnareBolt>(), CrossbowDamage, 3f, Main.myPlayer, NPC.whoAmI);
+                        ModContent.ProjectileType<PuppetSnareBolt>(), ExpertDamage.Projectile(CrossbowExpertDamage), 3f, Main.myPlayer, NPC.whoAmI);
                     _currentCrossbowShotIsSnare = false;
                     _snareCooldown = SnareCooldownTicks;
                     NPC.netUpdate = true;
@@ -2331,7 +2364,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 }
 
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), muzzle, boltVelocity,
-                    ModContent.ProjectileType<PuppetCrossbowBolt>(), CrossbowDamage, 4f, Main.myPlayer);
+                    ModContent.ProjectileType<PuppetCrossbowBolt>(), ExpertDamage.Projectile(CrossbowExpertDamage), 4f, Main.myPlayer);
                 return;
             }
 

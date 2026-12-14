@@ -22,8 +22,11 @@ namespace tsorcRevamp.NPCs.Enemies
         // Ember Rake / Leap Swipe hit for the old contact damage: 20 / 30 / 65 raw contact -> 40 / 60 / 130 Expert.
         private int meleeExpertDamage = 40;
 
-        // Fire Burst keeps double the old contact: 20 / 30 / 65 raw projectile -> 80 / 120 / 260 Expert.
-        private int fireBurstExpertDamage = 80;
+        // Fire Burst uses its own Expert value in each tier.
+        private const int PreHardmodeBurstExpertDamage = 80;
+        private const int HardmodeBurstExpertDamage = 120;
+        private const int SuperHardmodeBurstExpertDamage = 216;
+        private int fireBurstExpertDamage = PreHardmodeBurstExpertDamage;
 
         // Old contact debuffs, all guaranteed, now applied by the melee moves. Vanilla doubles each in Expert/Master.
         private const int MeleeDebuffTicks = 2 * 60;
@@ -80,7 +83,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 NPC.damage = 30;
                 lostSoulDamage = 22;
                 meleeExpertDamage = 60;
-                fireBurstExpertDamage = 120;
+                fireBurstExpertDamage = HardmodeBurstExpertDamage;
                 NPC.knockBackResist = 0.2f;
             }
 
@@ -92,7 +95,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 NPC.damage = 65;
                 lostSoulDamage = 35;
                 meleeExpertDamage = 130;
-                fireBurstExpertDamage = 260;
+                fireBurstExpertDamage = SuperHardmodeBurstExpertDamage;
                 NPC.knockBackResist = 0.05f;
             }
         }

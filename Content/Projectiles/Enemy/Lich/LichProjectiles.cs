@@ -2180,7 +2180,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             NPC.width = 48;
             NPC.height = 48;
             NPC.lifeMax = 140;
-            EnemyDamage.SetContact(NPC, EarthFiendLich.DamageCometContact);
+            ExpertDamage.Contact(NPC, EarthFiendLich.DamageCometContact);
             NPC.noGravity = true;
             NPC.noTileCollide = true;
             NPC.knockBackResist = 0f;
@@ -2469,7 +2469,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                         NPC.Center,
                         velocity,
                         ModContent.ProjectileType<LichIchorFragment>(),
-                        EnemyDamage.Projectile(EarthFiendLich.DamageCometShard),
+                        ExpertDamage.Projectile(EarthFiendLich.DamageCometShard),
                         0f,
                         Main.myPlayer,
                         NPC.ai[0],

@@ -64,7 +64,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.DemonFamily
 
         public override void ModifyHitPlayer(Player target, ref Player.HurtModifiers modifiers)
         {
-            // Correct only the integer rounding from EnemyDamage.Projectile: 150/4 rounds to 38, 125/4 to 31.
+            // Correct only the integer rounding from ExpertDamage.Projectile: 150/4 rounds to 38, 125/4 to 31.
             // Normal/Expert/Master scaling and defense still run normally; these two nominal Expert hits retain the nominal 150/125 baseline.
             float nominal = Projectile.damage * 4f;
             if (nominal > 0f)

@@ -348,7 +348,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
                 Vector2 origin = m.Position + direction * 56f;
                 if (Collision.SolidCollision(origin - new Vector2(6), 12, 12) || !Collision.CanHitLine(origin, 1, 1, origin + direction * 32, 1, 1)) continue;
                 Projectile.NewProjectile(Projectile.GetSource_FromAI(), origin, direction * 16f,
-                    ModContent.ProjectileType<DarkmoonSliver>(), EnemyDamage.Projectile(SliverExpertDamage), 4f, Projectile.owner, 0, Serial);
+                    ModContent.ProjectileType<DarkmoonSliver>(), ExpertDamage.Projectile(SliverExpertDamage), 4f, Projectile.owner, 0, Serial);
             }
         }
         void Explode(Moon m, int slot)
@@ -356,7 +356,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Darkmoon
             Vector2 arrival = m.Velocity.SafeNormalize(Vector2.UnitY);
             m.Velocity = Vector2.Zero;
             Projectile.NewProjectile(Projectile.GetSource_FromAI(), m.Position, Vector2.Zero, ModContent.ProjectileType<DarkmoonExplosion>(),
-                EnemyDamage.Projectile(ExplosionExpertDamage), 6, Projectile.owner, 0, Serial, arrival.ToRotation());
+                ExpertDamage.Projectile(ExplosionExpertDamage), 6, Projectile.owner, 0, Serial, arrival.ToRotation());
             Change(m, Stage.Exploded);
             if (slot == 0) secondActivation = clock + 60 + 300;
             Trace("explosion", m);

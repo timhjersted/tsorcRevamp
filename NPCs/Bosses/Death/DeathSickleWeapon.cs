@@ -7,6 +7,7 @@ using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Enemy.Death;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Death
 {
@@ -186,8 +187,27 @@ namespace tsorcRevamp.NPCs.Bosses.Death
                 return;
             }
 
-            int difficultyMultiplier = Main.masterMode ? 3 : Main.expertMode ? 2 : 1;
-            int damage = currentContactDamage * difficultyMultiplier;
+            // Death supplies an Expert hit. Absolute Death still supplies a Classic hit.
+            int damage = ExpertDamage.ScaleContact(currentContactDamage);
+            if (OwnerIndex >= 0 && Main.npc[OwnerIndex].ModNPC is Special.TrueDeath)
+            {
+                int difficultyMultiplier;
+
+                if (Main.masterMode)
+                {
+                    difficultyMultiplier = 3;
+                }
+                else if (Main.expertMode)
+                {
+                    difficultyMultiplier = 2;
+                }
+                else
+                {
+                    difficultyMultiplier = 1;
+                }
+
+                damage = currentContactDamage * difficultyMultiplier;
+            }
 
             for (int i = 0; i < Main.maxPlayers; i++)
             {

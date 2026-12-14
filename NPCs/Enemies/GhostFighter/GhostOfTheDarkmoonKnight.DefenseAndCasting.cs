@@ -178,7 +178,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             _releasedMask |= 1 << ordinal;
             Trace("barrage-release");
             Projectile.NewProjectile(NPC.GetSource_FromAI(), PuppetHandPosition, _castAim * 14f,
-                ModContent.ProjectileType<DarkmoonShadowShot>(), EnemyDamage.Projectile(BoltExpertDamage), 3, Main.myPlayer, NPC.whoAmI, _serial);
+                ModContent.ProjectileType<DarkmoonShadowShot>(), ExpertDamage.Projectile(BoltExpertDamage), 3, Main.myPlayer, NPC.whoAmI, _serial);
             Snapshot();
         }
         void UpdateGuard(tsorcRevampGlobalNPC g)

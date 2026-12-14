@@ -9,10 +9,12 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords;
 using tsorcRevamp.Content.Items.Weapons.Melee.Broadswords.BroadswordRework.Utilities._Extensions;
+using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Systems;
 using tsorcRevamp.Systems.ArcaneSorcery;
 using tsorcRevamp.Systems.CeruleanFlask;
 using tsorcRevamp.Systems.EstusFlask;
+
 
 namespace tsorcRevamp.NPCs.FriendlyPuppets
 {
@@ -65,13 +67,13 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// The server also waits this long after spawning before it treats "owner has no buff" as a dismissal.</summary>
         public const int SummonBuffGraceTicks = 300;
 
-        private const int HotbarSlots = 10;
+        private const int InventorySlots = 50;
         private const int HoverBarWidth = 38;
         private const int HoverBarHeight = 5;
 
         // ── Tuning (ESTIMATE — first pass, tune in play) ────────────────────────────────────────
         /// <summary>Lowering one weapon and raising the next: no attacks for this long. Design §5.</summary>
-        private const int WeaponSwitchTicks = 20;
+        private const int WeaponSwitchTicks = 12;
         /// <summary>How often the weapon choice is re-evaluated, so it doesn't flap at a range boundary.</summary>
         private const int WeaponChoiceIntervalTicks = 30;
         private const int RetargetIntervalTicks = 15;
@@ -119,6 +121,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// <summary><see cref="MirrorPuppetNPC.OwnerFlags"/> bit: a weapon use is in progress (item animation running).
         /// The server won't start an Estus drink until it clears.</summary>
         private const byte OwnerFlagAttacking = 4;
+        private const byte OwnerFlagProtect = 8;
+        private const byte OwnerFlagFailed = 16;
+        private const byte OwnerFlagWithMinions = 32;
 
         /// <summary>Estus: an enemy within 4 tiles is "crowding"; it backs off toward 6 before drinking (the 4–8 band),
         /// and gives up and drinks anyway after 2.5 s of failing to get clear.</summary>
@@ -179,15 +184,22 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         private MimicStats _stats;
         private int _estusCharges;
 
-        // The server snapshots the hotbar at summon and sends the same slot assignments to the owner.
-        private readonly int[] _loadoutTypes = new int[HotbarSlots];
-        private readonly int[] _loadoutPrefixes = new int[HotbarSlots];
+        // The server snapshots the inventory at summon and sends the same slot assignments to the owner.
+        private readonly int[] _loadoutTypes = new int[InventorySlots];
+        private readonly int[] _loadoutPrefixes = new int[InventorySlots];
 
         // Server-only.
         private Vector2 _heldWaypoint;
         private bool _hasHeldWaypoint;
         private int _retargetTimer;
         private int _weaponChoiceTimer;
+        private int _weaponAge;
+        private int _ownerWeaponTicks;
+        private int _ownerSlot = -1;
+        private int _failedTicks;
+        private bool _tryingUse;
+        private int _usesBefore;
+        private readonly ulong[] _retryAt = new ulong[InventorySlots];
         private int _estusHealTicksLeft;
         private float _estusHealPerTick;
         private float _estusHealAccumulator;
@@ -211,7 +223,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         // Owner-client only.
         private MimicState _ownerLastState = MimicState.Summoning;
-        private readonly Item[] _ownerLoadout = new Item[HotbarSlots];
+        private readonly Item[] _ownerLoadout = new Item[InventorySlots];
         private bool _ownerGreatswordSwingActive;
         private int _ownerStationaryTicks;
         private bool _ceruleanInitialized;
@@ -245,7 +257,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         {
             get
             {
-                bool slotValid = ActiveSlot >= 0 && ActiveSlot < HotbarSlots;
+                bool slotValid = ActiveSlot >= 0 && ActiveSlot < InventorySlots;
 
                 if (!slotValid)
                 {
@@ -263,6 +275,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             // Mortal, unlike the base puppet. HP/defense come from the owner at spawn (SpawnFor / ReceiveExtraAI).
             NPC.dontTakeDamage = false;
             NPC.immortal = false;
+
             NPC.ShowNameOnHover = true;
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.NPCDeath6;
@@ -363,14 +376,44 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             mimic.ApplyStats(stats);
             npc.life = npc.lifeMax;
             npc.direction = owner.direction;
+            int staffSlot = -1;
 
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 Item item = owner.inventory[slot];
 
                 if (!IsLoadoutWeapon(item))
                 {
+                    if (!item.IsAir && item.damage > 0 && item.CountsAsClass(DamageClass.Summon) && !item.accessory)
+                    {
+                        staffSlot = slot;
+                    }
+
                     continue;
+                }
+
+                // Keep the stronger copy of a repeated item, with its own prefix and per-item state.
+                int duplicate = Array.IndexOf(mimic._loadoutTypes, item.type, 0, slot);
+
+                if (duplicate >= 0)
+                {
+                    Item previous = owner.inventory[duplicate];
+                    int oldPower = previous.damage * Math.Max(1, item.useTime);
+                    int newPower = item.damage * Math.Max(1, previous.useTime);
+
+                    if (newPower <= oldPower)
+                    {
+                        continue;
+                    }
+
+                    mimic._loadoutTypes[duplicate] = 0;
+                    mimic._loadoutPrefixes[duplicate] = 0;
+                    mimic._ownerLoadout[duplicate] = null;
+
+                    if (mimic.ActiveSlot == duplicate)
+                    {
+                        npc.ai[2] = slot;
+                    }
                 }
 
                 mimic._loadoutTypes[slot] = item.type;
@@ -385,6 +428,14 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 {
                     npc.ai[2] = slot;
                 }
+            }
+
+            // A staff-only owner already spent minion slots on the mimic. Give it a basic whip rather than
+            // recursively using a summon item on the owner and evicting the owner's existing minions.
+            if (staffSlot >= 0 && mimic.ActiveSlot < 0)
+            {
+                mimic._loadoutTypes[staffSlot] = ItemID.BlandWhip;
+                npc.ai[2] = staffSlot;
             }
 
             if (Main.netMode == NetmodeID.Server)
@@ -409,7 +460,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             writer.Write7BitEncodedInt(NPC.life);
             writer.Write((byte)_estusCharges);
 
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 writer.Write7BitEncodedInt(_loadoutTypes[slot]);
                 writer.Write7BitEncodedInt(_loadoutPrefixes[slot]);
@@ -425,7 +476,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             NPC.life = reader.Read7BitEncodedInt();
             _estusCharges = reader.ReadByte();
 
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 _loadoutTypes[slot] = reader.Read7BitEncodedInt();
                 _loadoutPrefixes[slot] = reader.Read7BitEncodedInt();
@@ -666,6 +717,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 NPC.netUpdate = true;
             }
 
+            bool protectOwner = (OwnerFlags & OwnerFlagProtect) != 0;
+
             // ── Target: the owner's minion target first, else the nearest threat near the owner ──
             NPC target = null;
             bool targetIndexValid = TargetIndex >= 0 && TargetIndex < Main.maxNPCs;
@@ -726,6 +779,11 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         }
 
                         float distanceFromMimic = Vector2.Distance(candidate.Center, NPC.Center);
+
+                        if (protectOwner && distanceFromOwner <= 240f)
+                        {
+                            distanceFromMimic = distanceFromOwner - 240f;
+                        }
 
                         if (distanceFromMimic < closestDistance)
                         {
@@ -957,34 +1015,48 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 }
             }
 
-            // Prefer the first hotbar weapon that can hit now. If none can, keep the current weapon
-            // while closing in, or equip the first weapon with usable ammo.
+            // Compare the complete snapshot only between uses. A modest stickiness bonus avoids constant swaps.
             _weaponChoiceTimer--;
+            _weaponAge++;
 
             bool weaponUseInProgress = (OwnerFlags & OwnerFlagAttacking) != 0;
+            bool failed = (OwnerFlags & OwnerFlagFailed) != 0;
 
-            if (State == MimicState.Fight && !weaponUseInProgress && _weaponChoiceTimer <= 0)
+            if (State == MimicState.Fight && !weaponUseInProgress && !IsDrinkingCerulean
+                && target != null && (_weaponChoiceTimer <= 0 || failed))
             {
                 _weaponChoiceTimer = WeaponChoiceIntervalTicks;
-                float targetDistance = float.MaxValue;
-                bool clearShot = false;
+                int currentSlot = ActiveSlot;
 
-                if (target != null)
+                if (failed && currentSlot >= 0)
                 {
-                    targetDistance = Vector2.Distance(NPC.Center, target.Center);
-                    clearShot = Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
+                    _retryAt[currentSlot] = Main.GameUpdateCount + 120;
                 }
 
-                int currentSlot = ActiveSlot;
-                bool currentSlotReady = false;
-                int firstReadySlot = -1;
-                int bestSlot = -1;
+                float distance = Vector2.Distance(NPC.Center, target.Center);
+                bool clear = Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
+                bool elevated = target.Center.Y < NPC.Center.Y - 64f || target.noGravity;
+                bool withMinions = (OwnerFlags & OwnerFlagWithMinions) != 0;
+                bool imitate = Main.rand.NextBool(4);
+                bool grouped = false;
 
-                for (int slot = 0; slot < HotbarSlots; slot++)
+                foreach (NPC other in Main.ActiveNPCs)
+                {
+                    if (other != target && other.DistanceSQ(target.Center) < 144f * 144f && UsefulFunctions.IsHostileThreat(other))
+                    {
+                        grouped = true;
+                        break;
+                    }
+                }
+
+                int bestSlot = -1;
+                float bestScore = float.MinValue;
+
+                for (int slot = 0; slot < InventorySlots; slot++)
                 {
                     int itemType = _loadoutTypes[slot];
 
-                    if (itemType <= 0)
+                    if (itemType <= 0 || _retryAt[slot] > Main.GameUpdateCount)
                     {
                         continue;
                     }
@@ -996,30 +1068,64 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         continue;
                     }
 
-                    if (firstReadySlot < 0)
+                    GetEngagementRange(weapon, out float preferred, out float maximum);
+                    bool ranged = maximum > SpearLikeMaximum;
+                    bool hitsNow = distance <= maximum && (!ranged || clear);
+                    bool whip = weapon.shoot > ProjectileID.None && ProjectileID.Sets.IsAWhip[weapon.shoot];
+                    bool piercing = weapon.shoot > ProjectileID.None && ContentSamples.ProjectilesByType[weapon.shoot].penetrate != 1;
+                    bool melee = weapon.CountsAsClass(DamageClass.Melee) && !weapon.noMelee;
+
+                    // Cap the influence of raw DPS so a slow high-tier weapon cannot outrank a clear shot.
+                    float damageRate = weapon.damage * 60f / Math.Max(1, weapon.useTime);
+                    float score = Math.Min(70f, MathF.Sqrt(damageRate) * 2f);
+                    score -= Math.Min(30f, Math.Abs(distance - preferred) * 0.08f);
+
+                    if (hitsNow)
                     {
-                        firstReadySlot = slot;
+                        score += 150f;
                     }
 
-                    currentSlotReady |= slot == currentSlot;
-                    GetEngagementRange(weapon, out _, out float slotMaximum);
-                    bool needsClearShot = slotMaximum > SpearLikeMaximum;
-
-                    if (targetDistance <= slotMaximum && (!needsClearShot || clearShot))
+                    if ((melee && distance <= 96f) || (elevated && ranged && clear))
                     {
+                        score += 32f;
+                    }
+
+                    if ((grouped && (piercing || melee || whip)) || (withMinions && whip))
+                    {
+                        score += 28f;
+                    }
+
+                    if (weapon.mana > ManaCurrent && StaminaInitialized)
+                    {
+                        score -= 200f;
+                    }
+
+                    if (imitate && itemType == owner.HeldItem.type)
+                    {
+                        score += 55f;
+                    }
+
+                    if (slot < 10)
+                    {
+                        score += 5f;
+                    }
+
+                    if (slot == currentSlot)
+                    {
+                        score += _weaponAge < 150 ? 24f : -18f;
+                    }
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
                         bestSlot = slot;
-                        break;
                     }
                 }
 
-                if (bestSlot < 0)
-                {
-                    bestSlot = currentSlotReady ? currentSlot : firstReadySlot;
-                }
-
-                if (bestSlot != currentSlot)
+                if (bestSlot >= 0 && bestSlot != currentSlot)
                 {
                     NPC.ai[2] = bestSlot;
+                    _weaponAge = 0;
                     State = MimicState.SwitchingWeapon;
                     NPC.netUpdate = true;
                 }
@@ -1095,7 +1201,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                 // Stand at the weapon's preferred distance (or the back-off distance), on our own side of the target.
                 int activeType = 0;
-                bool activeSlotValid = ActiveSlot >= 0 && ActiveSlot < HotbarSlots;
+                bool activeSlotValid = ActiveSlot >= 0 && ActiveSlot < InventorySlots;
 
                 if (activeSlotValid)
                 {
@@ -1181,6 +1287,22 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     }
 
                     preferredDistance = WindedSettleDistance + halfWidths;
+                }
+
+                // Pin a grounded opponent between two melee fighters. While the owner heals, guard their side.
+                bool ownerMelee = owner.HeldItem.CountsAsClass(DamageClass.Melee);
+                int ownerSide = Math.Sign(owner.Center.X - target.Center.X);
+
+                if (!winded && ownerSide != 0 && maximumDistance <= SpearLikeMaximum && owner.Distance(target.Center) <= 180f)
+                {
+                    if (protectOwner)
+                    {
+                        sideOfTarget = ownerSide;
+                    }
+                    else if (ownerMelee && target.velocity.Y == 0f)
+                    {
+                        sideOfTarget = -ownerSide;
+                    }
                 }
 
                 waypoint = spacingTarget.Center + new Vector2(sideOfTarget * preferredDistance, 0f);
@@ -1353,6 +1475,41 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         protected override void UpdateOwnerSide(Player owner)
         {
+            _tryingUse = false;
+
+            if (_ownerSlot != ActiveSlot)
+            {
+                _ownerSlot = ActiveSlot;
+                _failedTicks = 0;
+                _ownerWeaponTicks = 0;
+            }
+
+            // Estus and occupied minion slots are local player state. Relay both through the pose stream.
+            OwnerFlags &= unchecked((byte)~(OwnerFlagProtect | OwnerFlagWithMinions | OwnerFlagFailed));
+
+            if (owner.GetModPlayer<EstusFlaskPlayer>().IsDrinking)
+            {
+                OwnerFlags |= OwnerFlagProtect;
+            }
+
+            if (owner.maxMinions > GetMinionSlotsUsed(owner))
+            {
+                foreach (Projectile minion in Main.ActiveProjectiles)
+                {
+                    if (minion.owner == OwnerIndex && minion.minion)
+                    {
+                        OwnerFlags |= OwnerFlagWithMinions;
+                        break;
+                    }
+                }
+            }
+
+            if (_failedTicks >= 15)
+            {
+                OwnerFlags |= OwnerFlagFailed;
+                _failedTicks = 0;
+            }
+
             if (NPC.velocity == Vector2.Zero)
             {
                 _ownerStationaryTicks++;
@@ -1383,9 +1540,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 }
             }
 
-            // Keep one Item instance per slot for weapon-specific state. If the hotbar changed before
+            // Keep one Item instance per slot for weapon-specific state. If the inventory changed before
             // the owner received the NPC, rebuild from the server's snapshot instead.
-            for (int slot = 0; slot < HotbarSlots; slot++)
+            for (int slot = 0; slot < InventorySlots; slot++)
             {
                 int itemType = _loadoutTypes[slot];
 
@@ -1575,6 +1732,31 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 return false;
             }
 
+            // Release sustained fire periodically so the server sees free hands and can choose a better weapon.
+            _ownerWeaponTicks++;
+
+            if (_ownerWeaponTicks >= 150)
+            {
+                if (UseState.ItemAnimation == 0 && !HasAttachedWeapon)
+                {
+                    _ownerWeaponTicks = 0;
+                }
+
+                return false;
+            }
+
+            if (target.boss && owner.GetModPlayer<tsorcRevampPlayer>().UsesWeaponStamina)
+            {
+                float rollReserve = owner.GetModPlayer<tsorcRevampPlayer>().RollStaminaCost;
+                float cost = tsorcRevampStaminaPlayer.LegacyWeaponStaminaCost(weapon.useAnimation);
+                float capacity = owner.GetModPlayer<tsorcRevampStaminaPlayer>().staminaResourceMax2;
+
+                if (StaminaCurrent < Math.Min(capacity * 0.8f, rollReserve + cost))
+                {
+                    return false;
+                }
+            }
+
             GetEngagementRange(weapon, out _, out float maximumDistance);
             float distance = Vector2.Distance(NPC.Center, target.Center);
 
@@ -1621,7 +1803,23 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 return false;
             }
 
+            _tryingUse = useIdle && !HasAttachedWeapon && UseState.ItemTime == 0 && UseState.ReuseDelay == 0;
+            _usesBefore = UsesStartedTotal;
             return true;
+        }
+
+        protected override void AfterWeaponUse(Player owner, Item weapon)
+        {
+            base.AfterWeaponUse(owner, weapon);
+
+            if (_tryingUse && UsesStartedTotal == _usesBefore)
+            {
+                _failedTicks++;
+            }
+            else if (UseState.ItemAnimation > 0 || HasAttachedWeapon)
+            {
+                _failedTicks = 0;
+            }
         }
 
         protected override float GetStaminaRegenGain(Player owner)
@@ -1848,8 +2046,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
         /// <summary>
         /// Every hit is taken the way the owner would take it. NPC strikes count defense at 50%; a player counts it at
         /// their own DefenseEffectiveness (0.75 Expert, 1.0 Master, plus gear), so the ratio is applied on top. Then the
-        /// owner's damage reduction (endurance) and the mod's enemy-hit progression scaling (ProgressionScaling, x1.0-1.34),
-        /// as ProgressionScalingPlayer applies to players. Owner stats are read live (the server updates every player).
+        /// owner's damage reduction (endurance). The projectile, contact and decoy hooks apply progression where the
+        /// attacker is known. Owner stats are read live (the server updates every player).
         /// </summary>
         public override void ModifyIncomingHit(ref NPC.HitModifiers modifiers)
         {
@@ -1866,7 +2064,6 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
             float damageReduction = MathHelper.Clamp(owner.endurance, 0f, 1f);
             modifiers.FinalDamage *= 1f - damageReduction;
-            modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale;
         }
 
         /// <summary>NPC.HitModifiers' default defense effectiveness (vanilla: NPC defense counts half).</summary>
@@ -1879,6 +2076,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             if (projectile.hostile)
             {
                 modifiers.SourceDamage *= 2f;
+                bool bossAttack = projectile.GetGlobalProjectile<tsorcGlobalProjectile>().BossSource;
+                modifiers.FinalDamage *= ProgressionScaling.DamageTakenScale(bossAttack);
             }
         }
 
@@ -1926,7 +2125,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             }
 
             bool shootsWhip = item.shoot > ProjectileID.None && ProjectileID.Sets.IsAWhip[item.shoot];
-            bool summonStaff = item.DamageType.CountsAsClass(DamageClass.Summon) && !shootsWhip;
+            bool summonStaff = !shootsWhip && (item.sentry || item.DamageType.CountsAsClass(DamageClass.Summon));
 
             if (summonStaff)
             {
@@ -1986,7 +2185,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
         public override string Command => "mimic";
 
-        public override string Description => "Summon a Soul Mimic with your HP, defense, Estus, Cerulean and hotbar weapons. /mimictest clear removes it.";
+        public override string Description => "Summon a Soul Mimic with your HP, defense, Estus, Cerulean and inventory weapons. /mimictest clear removes it.";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {

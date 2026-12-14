@@ -52,7 +52,7 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int QuakeSlamIndex = 2;
         private const int LeapSmashIndex = 3;
 
-        // Real Expert damage per hit, before defense (converted through EnemyDamage; same hits as the old raw values).
+        // Real Expert damage per hit, before defense (converted through ExpertDamage; same hits as the old raw values).
         // Blade hits multiply the melee hit by the step's DamageMult.
         private const int MeleeExpertHit = 160;
         private const int TridentExpertHit = 100;
@@ -60,10 +60,10 @@ namespace tsorcRevamp.NPCs.Invaders
         private const int BrimstoneExpertHit = 200;
         // Bull Rush contact (set during AI, so unscaled by vanilla): what the old (int)(40 * 1.3 * 2) actually hit for.
         private const int RushContactExpertHit = 104;
-        private static int BaseMeleeDamage => EnemyDamage.Projectile(MeleeExpertHit);
-        private static int TridentDamage => EnemyDamage.Projectile(TridentExpertHit);
-        private static int BreathDamage => EnemyDamage.Projectile(BreathExpertHit);
-        private static int BrimstoneDamage => EnemyDamage.Projectile(BrimstoneExpertHit);
+        private static int BaseMeleeDamage => ExpertDamage.Projectile(MeleeExpertHit);
+        private static int TridentDamage => ExpertDamage.Projectile(TridentExpertHit);
+        private static int BreathDamage => ExpertDamage.Projectile(BreathExpertHit);
+        private static int BrimstoneDamage => ExpertDamage.Projectile(BrimstoneExpertHit);
         // Quake Slam's shockwave fronts deal 0.7x melee.
         private const float QuakeWaveDamageMult = 0.7f;
 
@@ -408,7 +408,7 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.npcSlots = 5;
             NPC.width = 20;
             NPC.height = 42;
-            EnemyDamage.SetContact(NPC, 0); // Contact damage is only ever live during Bull Rush (see UpdateBullRushContactDamage).
+            ExpertDamage.Contact(NPC, 0); // Contact damage is only ever live during Bull Rush (see UpdateBullRushContactDamage).
             NPC.defense = 50;
             NPC.lifeMax = 200_000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -1938,11 +1938,11 @@ namespace tsorcRevamp.NPCs.Invaders
             bool fastEnough = Math.Abs(NPC.velocity.X) >= RushTopSpeed * RushContactSpeedFraction;
             if (rushStage && fastEnough)
             {
-                EnemyDamage.SetContact(NPC, RushContactExpertHit);
+                ExpertDamage.Contact(NPC, RushContactExpertHit);
                 return;
             }
 
-            EnemyDamage.SetContact(NPC, 0);
+            ExpertDamage.Contact(NPC, 0);
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo hurtInfo)

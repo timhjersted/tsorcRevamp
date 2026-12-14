@@ -33,7 +33,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage
             NPC.aiStyle = 6;
             NPC.knockBackResist = 0;
             NPC.timeLeft = 750;
-            EnemyDamage.SetContact(NPC, 30); // Real Expert damage per hit, before defense
+            ExpertDamage.Contact(NPC, 30); // Real Expert damage per hit, before defense
             NPC.defense = 50;
             NPC.HitSound = SoundID.NPCHit4;
             NPC.DeathSound = SoundID.NPCDeath10;

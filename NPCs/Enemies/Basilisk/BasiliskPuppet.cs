@@ -836,7 +836,7 @@ namespace tsorcRevamp.NPCs.Enemies.Basilisk
                     }
                 }
 
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), MouthPosition, Vector2.Zero, ModContent.ProjectileType<BasiliskBiteHitbox>(), EnemyDamage.Projectile(expertDamage), 3f, Main.myPlayer, NPC.whoAmI, sequence);
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), MouthPosition, Vector2.Zero, ModContent.ProjectileType<BasiliskBiteHitbox>(), ExpertDamage.Projectile(expertDamage), 3f, Main.myPlayer, NPC.whoAmI, sequence);
             }
             else if (move == Move.Tongue)
             {
@@ -858,7 +858,7 @@ namespace tsorcRevamp.NPCs.Enemies.Basilisk
                 Vector2 velocity = new Vector2(offset.X / flightTicks, rise);
                 // The spawn value is also the tongue's direct drain: 10 / 20 / 30 life,
                 // independent of the normal projectile hit's Expert scaling.
-                int damage = EnemyDamage.Projectile(40 + (int)Kind * 40);
+                int damage = ExpertDamage.Projectile(40 + (int)Kind * 40);
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), mouth, velocity, ModContent.ProjectileType<BasiliskLeechTongue>(), damage, 0f, Main.myPlayer, NPC.whoAmI, 0f, sequence);
             }
             else if (move == Move.Breath)
@@ -978,13 +978,13 @@ namespace tsorcRevamp.NPCs.Enemies.Basilisk
                         float angle = facing + MathHelper.Clamp(offset, -1.3962634f, 1.3962634f);
                         velocity = angle.ToRotationVector2() * 9f + Main.rand.NextVector2Circular(1.5f, 1.5f);
                         projectileType = ModContent.ProjectileType<BasiliskShifterBreath>();
-                        damage = EnemyDamage.Projectile(52);
+                        damage = ExpertDamage.Projectile(52);
                     }
                     else
                     {
                         velocity = new Vector2(Main.rand.Next(-2, 2), Main.rand.Next(-2, 2));
                         projectileType = ModContent.ProjectileType<BasiliskHunterBreath>();
-                        damage = EnemyDamage.Projectile(80);
+                        damage = ExpertDamage.Projectile(80);
                     }
 
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), MouthPosition, velocity, projectileType, damage, 0f, Main.myPlayer);
@@ -1057,7 +1057,7 @@ namespace tsorcRevamp.NPCs.Enemies.Basilisk
             Vector2 mouth = MouthPosition;
             Vector2 velocity = (lockedTarget - mouth).SafeNormalize(new Vector2(lockedFacing, 0f)) * (8f + (int)Kind);
             int projectileType = ModContent.ProjectileType<BasiliskAcidSpit>();
-            int damage = EnemyDamage.Projectile(acidExpert);
+            int damage = ExpertDamage.Projectile(acidExpert);
             float mode = 0f;
             Vector2 target = lockedTarget;
             if (move == Move.Lob)
@@ -1084,14 +1084,14 @@ namespace tsorcRevamp.NPCs.Enemies.Basilisk
                 float flightTicks = MathHelper.Clamp(Vector2.Distance(mouth, lockedTarget) / 8f, 20f, 80f);
                 velocity = SolveArc(mouth, lockedTarget, 0.25f, flightTicks);
                 velocity += Main.rand.NextVector2Circular(6f, 2f);
-                damage = EnemyDamage.Projectile(200);
+                damage = ExpertDamage.Projectile(200);
                 mode = 2f;
             }
             else if (move == Move.Disrupter)
             {
                 Vector2 castOrigin = ClawPosition(false);
                 projectileType = ModContent.ProjectileType<BasiliskHypnoticDisrupter>();
-                damage = EnemyDamage.Projectile(disrupterExpert);
+                damage = ExpertDamage.Projectile(disrupterExpert);
                 target = DisrupterTarget(shotIndex);
                 if (Kind == FamilyKind.Walker)
                 {

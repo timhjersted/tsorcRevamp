@@ -48,9 +48,9 @@ namespace tsorcRevamp.NPCs.Invaders
 
         // Both sword hitboxes and darts are hostile projectiles. Declare their Expert hit damage
         // at 4x the old spawn value; the helper converts it back for projectile creation.
-        protected override int MeleeDamage => EnemyDamage.Projectile(40);
+        protected override int MeleeDamage => ExpertDamage.Projectile(40);
         protected override int RangedDamage => 0;
-        protected override int MagicDamage => EnemyDamage.Projectile(40);
+        protected override int MagicDamage => ExpertDamage.Projectile(40);
 
         protected override int EstusChargesMax => 2;
         protected override int HealAnimationTicks => 3 * 60;

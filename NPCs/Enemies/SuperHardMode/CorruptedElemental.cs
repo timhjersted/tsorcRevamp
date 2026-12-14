@@ -587,7 +587,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 rakeCooldown = RakeCooldownTicks;
                 stageDuration = RakeCurve.TotalTicks;
-                int damage = EnemyDamage.Projectile((int)(RakeExpertDamage * tsorcRevampWorld.SubtleSHMScale));
+                int damage = ExpertDamage.Projectile((int)(RakeExpertDamage * tsorcRevampWorld.SubtleSHMScale));
                 Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<AbyssRakeStrike>(), damage, 3f, Main.myPlayer, NPC.whoAmI, sequence);
             }
 

@@ -72,7 +72,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
         {
             NPC.aiStyle = -1;
             NPC.lifeMax = BaseHP;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 38;
             NPC.knockBackResist = 0f;
@@ -269,7 +269,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
             // Normal Phase
             if (EnrageTimer == 0)
             {
-                EnemyDamage.SetContact(NPC, DamageContactActive);
+                ExpertDamage.Contact(NPC, DamageContactActive);
                 //NPC.defense = 36;
                 NPC.netUpdate = true;
 
@@ -325,7 +325,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                                     Position,
                                     breathVel,
                                     ProjectileID.Flames,
-                                    EnemyDamage.Projectile(DamageBreath),
+                                    ExpertDamage.Projectile(DamageBreath),
                                     0f,
                                     Main.myPlayer
                                 );
@@ -376,9 +376,9 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                             Vector2 fireOriginOffset = new Vector2(0, -70);
                             if (Main.netMode != NetmodeID.MultiplayerClient)
                             {
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector + player.velocity, type, EnemyDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(-0.4) + player.velocity, type, EnemyDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
-                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(0.4) + player.velocity, type, EnemyDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector + player.velocity, type, ExpertDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(-0.4) + player.velocity, type, ExpertDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
+                                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(0.4) + player.velocity, type, ExpertDamage.Projectile(DamageSprout), 0, Main.myPlayer, 55);
                             }
                             SprouterShotTimer = -90;
                             NPC.netUpdate = true;
@@ -446,7 +446,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                         {
                             Vector2 breathVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 9);
                             breathVel += Main.rand.NextVector2Circular(-1.5f, 1.5f);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X + (5 * NPC.direction), NPC.Center.Y, breathVel.X, breathVel.Y, ModContent.ProjectileType<EnemyCursedBreath>(), EnemyDamage.Projectile(DamageBreath), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X + (5 * NPC.direction), NPC.Center.Y, breathVel.X, breathVel.Y, ModContent.ProjectileType<EnemyCursedBreath>(), ExpertDamage.Projectile(DamageBreath), 0f, Main.myPlayer);
                         }
 
                         //play breath sound
@@ -477,7 +477,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 EnrageTimer++;
                 NPC.alpha = 235;
                 //NPC.defense = 70;//+14 for all birds
-                EnemyDamage.SetContact(NPC, DamageContactEnraged);
+                ExpertDamage.Contact(NPC, DamageContactEnraged);
                 NPC.netUpdate = true;
 
                 //Movement
@@ -510,9 +510,9 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                     Vector2 fireOriginOffset = new Vector2(0, -70);
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector + player.velocity, type, EnemyDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 35);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(-0.4) + player.velocity, type, EnemyDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 40);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(0.4) + player.velocity, type, EnemyDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 35);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector + player.velocity, type, ExpertDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 35);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(-0.4) + player.velocity, type, ExpertDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 40);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + fireOriginOffset, aimVector.RotatedBy(0.4) + player.velocity, type, ExpertDamage.Projectile((int)(DamageSprout * invulnDamageMult)), 0, Main.myPlayer, 35);
                     }
                     SprouterShotTimer = -90;
                     NPC.netUpdate = true;

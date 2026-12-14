@@ -52,7 +52,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         NPCDespawnHandler despawnHandler;
 
         #region Tuning constants
-        // Declared Expert Mode damage before player defense (EnemyDamage.Projectile). ESTIMATES pending the bands doc.
+        // Declared Expert Mode damage before player defense (ExpertDamage.Projectile). ESTIMATES pending the bands doc.
         public const int WitchCutDamage = 190;
         public const int VoidFlameDamage = 150;
         public const int HellfireWallDamage = 220;
@@ -406,7 +406,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
         protected override int MeleeWeaponItemType => _phaseTwo ? ModContent.ItemType<WitchkingMace>() : ModContent.ItemType<WitchkingsSword>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(WitchCutDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(WitchCutDamage);
         protected override int RangedDamage => 0;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Broadsword;
         protected override Vector2 MeleeHandleNorm => SwordHandleNorm;
@@ -1251,7 +1251,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             }
 
             float reach = EnemyFlailAttackPatterns.ReachFor(pattern) * WitchkingMaceFlail.ReachScale;
-            int damage = (int)(EnemyDamage.Projectile(MaceLashDamage) * combo.Steps[0].DamageMult);
+            int damage = (int)(ExpertDamage.Projectile(MaceLashDamage) * combo.Steps[0].DamageMult);
             Projectile flail = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), PuppetHandPosition, new Vector2(facing, 0f),
                 ModContent.ProjectileType<WitchkingMaceFlail>(), damage, 3.5f, Main.myPlayer, NPC.whoAmI, (float)pattern, reach);
             flail.timeLeft = EnemyFlailAttackPatterns.MaximumLifetime;
@@ -1697,7 +1697,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 latchFlag = 1f;
             }
             Projectile.NewProjectile(NPC.GetSource_FromThis(), PuppetHandPosition, _lockedWhipAim,
-                ModContent.ProjectileType<WitchkingMaceWhip>(), EnemyDamage.Projectile(MaceLashDamage), 4f,
+                ModContent.ProjectileType<WitchkingMaceWhip>(), ExpertDamage.Projectile(MaceLashDamage), 4f,
                 Main.myPlayer, NPC.whoAmI, latchFlag, telegraphTicks);
         }
 
@@ -1867,7 +1867,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             }
 
             int flameType = ModContent.ProjectileType<WitchkingHellfireFlame>();
-            int flameDamage = EnemyDamage.Projectile(HellfireVolleyDamage);
+            int flameDamage = ExpertDamage.Projectile(HellfireVolleyDamage);
             Player target = Main.player[NPC.target];
             float towardTarget = Math.Sign(target.Center.X - NPC.Center.X);
             if (towardTarget == 0f)
@@ -1928,7 +1928,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 }
 
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), spawn, fallDirection * WitchkingHellfireFlame.RainSpeed,
-                    ModContent.ProjectileType<WitchkingHellfireFlame>(), EnemyDamage.Projectile(HellfireVolleyDamage), 0f,
+                    ModContent.ProjectileType<WitchkingHellfireFlame>(), ExpertDamage.Projectile(HellfireVolleyDamage), 0f,
                     Main.myPlayer, 2f, 1f, 0f);
                 return;
             }
@@ -1971,7 +1971,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 }
                 Vector2 velocity = aim.RotatedBy(offset) * WitchkingVoidFlame.LaunchSpeed;
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), voidTip, velocity, ModContent.ProjectileType<WitchkingVoidFlame>(),
-                    EnemyDamage.Projectile(VoidFlameDamage), 0f, Main.myPlayer);
+                    ExpertDamage.Projectile(VoidFlameDamage), 0f, Main.myPlayer);
             }
         }
 
@@ -2578,7 +2578,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 _grondCooldown = GrondCooldownTicks;
                 BeginSetPiece(CustomKind.GrondsToll, WitchkingGrondMace.TotalTicks, MeleeWeaponItemType);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), PuppetHandPosition, Vector2.Zero,
-                    ModContent.ProjectileType<WitchkingGrondMace>(), EnemyDamage.Projectile(GrondHeadDamage), 6f,
+                    ModContent.ProjectileType<WitchkingGrondMace>(), ExpertDamage.Projectile(GrondHeadDamage), 6f,
                     Main.myPlayer, NPC.whoAmI, NPC.target);
                 return;
             }
@@ -3102,7 +3102,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             {
                 Vector2 wallCenter = new Vector2(bladePoint.X, floorY - WitchkingFireWall.WallHeight / 2f);
                 int wallType = ModContent.ProjectileType<WitchkingFireWall>();
-                int wallDamage = EnemyDamage.Projectile(HellfireWallDamage);
+                int wallDamage = ExpertDamage.Projectile(HellfireWallDamage);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), wallCenter, Vector2.Zero, wallType, wallDamage, 0f, Main.myPlayer, 1f, floorY);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), wallCenter, Vector2.Zero, wallType, wallDamage, 0f, Main.myPlayer, -1f, floorY);
             }
@@ -3181,7 +3181,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
                 ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 450, 20);
-            int skullDamage = EnemyDamage.Projectile(DeathSkullDamage);
+            int skullDamage = ExpertDamage.Projectile(DeathSkullDamage);
             float step = MathHelper.TwoPi / DeathSkullCount;
             for (int i = 0; i < DeathSkullCount; i++)
             {

@@ -37,7 +37,7 @@ namespace tsorcRevamp.NPCs.Enemies
     /// </summary>
     public class TibianAmazon : PuppetNPC, IHumanoidMeleeHitEffects
     {
-        // ── Damage: real Expert damage before defense, converted once by EnemyDamage.Projectile ──────────────
+        // ── Damage: real Expert damage before defense, converted once by ExpertDamage.Projectile ──────────────
         // Columns: before Eye of Cthulhu / pre-Hardmode / Hardmode / Super Hardmode. Knife = the legacy raw knife x4.
         static readonly int[] SlashExpert = { 28, 36, 90, 160 };
         static readonly int[] StabExpert = { 24, 32, 80, 140 };
@@ -282,7 +282,7 @@ namespace tsorcRevamp.NPCs.Enemies
         protected override int LegsArmorItemType => ModContent.ItemType<TibianAmazonBoots>();
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyTibianAmazonKnife>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(SlashExpert[DamageTier()]);
+        protected override int MeleeDamage => ExpertDamage.Projectile(SlashExpert[DamageTier()]);
         protected override int RangedDamage => 0;
         protected override bool HoldAttackSelection => true;
         protected override bool ShowWeaponDuringNeutral => true;
@@ -1790,7 +1790,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
 
             Vector2 velocity = direction * TibianAmazonKnife.Speed;
-            int damage = EnemyDamage.Projectile(KnifeExpert[DamageTier()]);
+            int damage = ExpertDamage.Projectile(KnifeExpert[DamageTier()]);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), tip, velocity, ModContent.ProjectileType<TibianAmazonKnife>(), damage, 2f, Main.myPlayer);
             Snapshot();
         }
@@ -1949,7 +1949,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
                 Vector2 hitPoint = MeleeBladeCollision.ClosestPointOnSegment(hitOrigin, hitTip, player.Center);
                 int box = (int)KnifeBladeWidth;
-                int damage = EnemyDamage.Projectile(_strikeExpert);
+                int damage = ExpertDamage.Projectile(_strikeExpert);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), hitPoint, Vector2.Zero, ModContent.ProjectileType<PuppetMeleeHitbox>(),
                     damage, 2f, Main.myPlayer, box, box, PuppetMeleeHitbox.EncodeHand(hand));
                 _hitPlayers.Add(i);

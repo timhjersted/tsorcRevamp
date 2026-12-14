@@ -203,7 +203,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Weapons
                 Projectile.Center,
                 Vector2.Zero,
                 ModContent.ProjectileType<GreatBlackKnightFlailPulse>(),
-                EnemyDamage.Projectile(PulseDamage),
+                ExpertDamage.Projectile(PulseDamage),
                 0f,
                 Main.myPlayer,
                 Projectile.whoAmI);
@@ -220,7 +220,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Weapons
             {
                 Vector2 spread = Main.rand.NextVector2Circular(2.5f, 2.5f);
                 Vector2 emberVelocity = launchVelocity * Main.rand.NextFloat(0.3f, 0.6f) + spread;
-                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, emberVelocity, ModContent.ProjectileType<GreatBlackKnightFlailEmber>(), EnemyDamage.Projectile(EmberDamage), 1f, Main.myPlayer);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, emberVelocity, ModContent.ProjectileType<GreatBlackKnightFlailEmber>(), ExpertDamage.Projectile(EmberDamage), 1f, Main.myPlayer);
             }
         }
     }

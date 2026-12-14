@@ -41,7 +41,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
             //The rest are unique to this specific boss, and we have to set here:
             NPC.width = 100;
             NPC.height = 100;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // pinned to its anchor: no knockback slide
             NPC.defense = 999999;
             NPC.HitSound = SoundID.NPCHit4;
@@ -441,8 +441,8 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
                     Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + Main.rand.NextVector2CircularEdge(100, 100), Vector2.Zero, ModContent.ProjectileType<LightRay>(), 0, 0, Main.myPlayer, 3, UsefulFunctions.ColorToFloat(Main.DiscoColor));
                     Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center + Main.rand.NextVector2CircularEdge(100, 100), Vector2.Zero, ModContent.ProjectileType<LightRay>(), 0, 0, Main.myPlayer, 3, UsefulFunctions.ColorToFloat(Main.DiscoColor));
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2Circular(5, 5), ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 0, 80);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 1);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 2);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), ExpertDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 1);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), ExpertDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 2);
                 }
                 finalStand = true;
                 NPC.defense = 0;
@@ -829,7 +829,7 @@ namespace tsorcRevamp.NPCs.Bosses.PrimeV2
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2Circular(5, 5), ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 1100, 80);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), EnemyDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 0);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<SyntheticFirestorm>(), ExpertDamage.Projectile(DamageFirestorm), 0, Main.myPlayer, 0);
                 }
             }
         }

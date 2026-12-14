@@ -99,7 +99,7 @@ namespace tsorcRevamp.NPCs.Enemies
         const int NeutralGapLowLifeTicks = 18;
         const int HazardGraceTicks = 30;
 
-        //Damage, declared as Expert damage before defense (EnemyDamage.Projectile divides once); SHM gets one flat x1.3 step
+        //Damage, declared as Expert damage before defense (ExpertDamage.Projectile divides once); SHM gets one flat x1.3 step
         const int BoltDamage = 72;
         const int BoltDamageSHM = 96;
         const int BeamDamage = 72;
@@ -1072,7 +1072,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 expert = superHardmodeValue;
             }
 
-            return EnemyDamage.Projectile(expert);
+            return ExpertDamage.Projectile(expert);
         }
 
         void RunBolt(bool authority)

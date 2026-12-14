@@ -538,7 +538,7 @@ namespace tsorcRevamp.Utilities.Balance
         /// <summary>World-progress HP factor regular enemies (and any adds in the fight) get right now: 1.0-2.0 before SHM, 1.0-1.5 in SHM.</summary>
         public float enemyProgressLifeScale;
 
-        /// <summary>Multiplier on all damage the player takes from enemies, this boss included: 1 + 0.02 per Hardmode boss + (subtleShmScale - 1).</summary>
+        /// <summary>Boss hit multiplier at encounter start. Always 1 before SHM, then the shared SHM damage scale.</summary>
         public float damageTakenScale;
 
         /// <summary>Vanilla's per-difficulty multipliers (<c>Main.GameModeInfo</c>). The mod's own scaling on top

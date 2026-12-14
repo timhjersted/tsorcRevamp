@@ -258,7 +258,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         if (authority)
                         {
                             Vector2 velocity = new Vector2(sideDirection * 6 + Main.rand.Next(-1, 1), Main.rand.Next(-10, 10) / 5);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<CrazedOrb>(), EnemyDamage.Projectile(220), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<CrazedOrb>(), ExpertDamage.Projectile(220), 0f, Main.myPlayer);
                         }
                     }
                     break;
@@ -278,7 +278,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                                 {
                                     float angle = randomRotation + ((360 / 13) * (1 + i)) * 3;
                                     Vector2 velocity = new Vector2((float)Math.Sin(angle), (float)Math.Cos(angle));
-                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), center, velocity, ModContent.ProjectileType<ObscureSaw>(), EnemyDamage.Projectile(260), 0f, Main.myPlayer);
+                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), center, velocity, ModContent.ProjectileType<ObscureSaw>(), ExpertDamage.Projectile(260), 0f, Main.myPlayer);
                                 }
                             }
                         }
@@ -292,7 +292,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                                 {
                                     float angle = randomRotation + ((360 / 10) * (1 + i));
                                     Vector2 velocity = new Vector2((float)Math.Sin(angle) * 6, (float)Math.Cos(angle) * 6);
-                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), center, velocity, ModContent.ProjectileType<CrazyOrb>(), EnemyDamage.Projectile(180), 0f, Main.myPlayer, NPC.target);
+                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), center, velocity, ModContent.ProjectileType<CrazyOrb>(), ExpertDamage.Projectile(180), 0f, Main.myPlayer, NPC.target);
                                 }
                             }
                         }
@@ -309,7 +309,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         if (authority)
                         {
                             Vector2 velocity = UsefulFunctions.Aim(center, target.Center, 0.5f);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<ObscureSaw>(), EnemyDamage.Projectile(260), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<ObscureSaw>(), ExpertDamage.Projectile(260), 0f, Main.myPlayer);
                         }
                     }
                     break;
@@ -326,7 +326,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                             float rotation = (target.Center - center).ToRotation();
                             float speed = 0.5f + Main.rand.Next(-3, 3) / 10;
                             Vector2 position = center + new Vector2(Main.rand.Next(-100, 100), Main.rand.Next(-100, 100));
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), position, rotation.ToRotationVector2() * speed, ModContent.ProjectileType<PoisonSmog>(), EnemyDamage.Projectile(72), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), position, rotation.ToRotationVector2() * speed, ModContent.ProjectileType<PoisonSmog>(), ExpertDamage.Projectile(72), 0f, Main.myPlayer);
                         }
                     }
                     break;

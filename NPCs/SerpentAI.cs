@@ -19,6 +19,10 @@ namespace tsorcRevamp.NPCs
     ///</summary>
     public static class SerpentAI
     {
+        private const int BreathExpertDamage = 132;
+        private const int SpitExpertDamage = 104;
+        private const int FissureExpertDamage = 156;
+
         const int TileSize = 16;
 
         //Sensing distance for the "obstacle too tall to climb -- look for a shorter spot" fallback.
@@ -2914,7 +2918,7 @@ namespace tsorcRevamp.NPCs
                         {
                             Vector2 outward = new Vector2((float)Math.Cos(sweepAngle), (float)Math.Sin(sweepAngle));
                             Vector2 dropVel = outward * 9f + new Vector2(sweepDir * 2.5f, -2f);
-                            Projectile.NewProjectile(npc.GetSource_FromAI(), bladeTip, dropVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, 0.28f);
+                            Projectile.NewProjectile(npc.GetSource_FromAI(), bladeTip, dropVel, ModContent.ProjectileType<VenomSpit>(), ExpertDamage.Projectile(SpitExpertDamage), 1f, Main.myPlayer, 0.28f);
                         }
                     }
                     else
@@ -3513,11 +3517,9 @@ namespace tsorcRevamp.NPCs
         const int BreathRecoverTicks = 60;
         const float BreathArchPixels = 54f;
         const float BreathSweepHalfAngle = 0.5f; //radians each side of the initial aim
-        const int BreathDamage = 45;
 
         //Venom spit.
         const int SpitTelegraphTicks = 25; //purple flash fires at telegraph start = 25 ticks before the combo
-        const int SpitDamage = 35;
         const float SpitStraightSpeed = 12f;
         const float SpitLobSpeed = 12f;
         const float SpitLobGravity = 0.25f;
@@ -3554,7 +3556,6 @@ namespace tsorcRevamp.NPCs
         const int FissureRecoverTicks = 55;
         const float FissureArchPixels = 140f;
         const int FissureRangeTiles = 42;
-        const int FissureDamage = 55;
         const float FissureWaveTravelPixels = 680f;
 
         //SHM signatures: a fixed shell hazard, and a pull that stops 25t before a locked, rollable bite.
@@ -4537,7 +4538,7 @@ namespace tsorcRevamp.NPCs
                                 MouthPosition(npc),
                                 breathVelocity,
                                 ModContent.ProjectileType<DestinedDeathBreath>(),
-                                BreathDamage,
+                                ExpertDamage.Projectile(BreathExpertDamage),
                                 1f,
                                 Main.myPlayer,
                                 0f,
@@ -4550,7 +4551,7 @@ namespace tsorcRevamp.NPCs
                                 MouthPosition(npc),
                                 breathVelocity,
                                 ModContent.ProjectileType<FireBreath>(),
-                                BreathDamage,
+                                ExpertDamage.Projectile(BreathExpertDamage),
                                 1f,
                                 Main.myPlayer);
                         }
@@ -4705,7 +4706,7 @@ namespace tsorcRevamp.NPCs
                                 float angle = MathHelper.ToRadians(MathHelper.Lerp(-155f, -25f, frac));
                                 float speed = MathHelper.Lerp(8.5f, 10.5f, (i % 2) * 0.7f);
                                 Vector2 shotVel = angle.ToRotationVector2() * speed;
-                                Projectile.NewProjectile(npc.GetSource_FromAI(), npc.Center, shotVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, SpitLobGravity);
+                                Projectile.NewProjectile(npc.GetSource_FromAI(), npc.Center, shotVel, ModContent.ProjectileType<VenomSpit>(), ExpertDamage.Projectile(SpitExpertDamage), 1f, Main.myPlayer, SpitLobGravity);
                             }
                         }
                     }
@@ -4837,7 +4838,7 @@ namespace tsorcRevamp.NPCs
                                         continue;
                                     }
 
-                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, mortarVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, SpitLobGravity);
+                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, mortarVel, ModContent.ProjectileType<VenomSpit>(), ExpertDamage.Projectile(SpitExpertDamage), 1f, Main.myPlayer, SpitLobGravity);
                                     firedLob = true;
                                     break;
                                 }
@@ -4849,7 +4850,7 @@ namespace tsorcRevamp.NPCs
                                     float spreadRadians = MathHelper.ToRadians(MortarDirectSpreadDeg * spreadSign);
                                     float directAngle = (player.Center - mouthPos).ToRotation() + spreadRadians;
                                     Vector2 directVel = directAngle.ToRotationVector2() * SpitStraightSpeed;
-                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, directVel, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, 0f);
+                                    Projectile.NewProjectile(npc.GetSource_FromAI(), mouthPos, directVel, ModContent.ProjectileType<VenomSpit>(), ExpertDamage.Projectile(SpitExpertDamage), 1f, Main.myPlayer, 0f);
                                 }
                             }
                         }
@@ -4963,8 +4964,8 @@ namespace tsorcRevamp.NPCs
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
                             //Two staggered forward Destined Death waves crawling strictly along the ground in front.
-                            Projectile.NewProjectile(npc.GetSource_FromAI(), impactOrigin, new Vector2(data.Facing * 10.5f, 0f), ModContent.ProjectileType<RedKnightGroundWave>(), FissureDamage, 2f, Main.myPlayer, FissureWaveTravelPixels);
-                            Projectile.NewProjectile(npc.GetSource_FromAI(), impactOrigin - new Vector2(data.Facing * 16f, 0f), new Vector2(data.Facing * 7.5f, 0f), ModContent.ProjectileType<RedKnightGroundWave>(), FissureDamage, 2f, Main.myPlayer, FissureWaveTravelPixels);
+                            Projectile.NewProjectile(npc.GetSource_FromAI(), impactOrigin, new Vector2(data.Facing * 10.5f, 0f), ModContent.ProjectileType<RedKnightGroundWave>(), ExpertDamage.Projectile(FissureExpertDamage), 2f, Main.myPlayer, FissureWaveTravelPixels);
+                            Projectile.NewProjectile(npc.GetSource_FromAI(), impactOrigin - new Vector2(data.Facing * 16f, 0f), new Vector2(data.Facing * 7.5f, 0f), ModContent.ProjectileType<RedKnightGroundWave>(), ExpertDamage.Projectile(FissureExpertDamage), 2f, Main.myPlayer, FissureWaveTravelPixels);
                             npc.netUpdate = true;
                         }
                     }
@@ -5329,7 +5330,7 @@ namespace tsorcRevamp.NPCs
                     velocity = angle.ToRotationVector2() * SpitStraightSpeed;
                     gravity = 0f;
                 }
-                Projectile.NewProjectile(npc.GetSource_FromThis(), mouth, velocity, ModContent.ProjectileType<VenomSpit>(), SpitDamage, 1f, Main.myPlayer, gravity);
+                Projectile.NewProjectile(npc.GetSource_FromThis(), mouth, velocity, ModContent.ProjectileType<VenomSpit>(), ExpertDamage.Projectile(SpitExpertDamage), 1f, Main.myPlayer, gravity);
             }
         }
 

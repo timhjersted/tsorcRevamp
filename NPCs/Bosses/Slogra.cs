@@ -248,7 +248,7 @@ namespace tsorcRevamp.NPCs.Bosses
                     hit = melee == TridentMove.Reap ? 220 : 196;
                 }
 
-                return EnemyDamage.Projectile(hit);
+                return ExpertDamage.Projectile(hit);
             }
         }
 
@@ -490,7 +490,7 @@ namespace tsorcRevamp.NPCs.Bosses
             NPC.height = 32;
             NPC.aiStyle = -1;
             NPC.timeLeft = 22750;
-            EnemyDamage.SetContact(NPC, DamageContact);
+            ExpertDamage.Contact(NPC, DamageContact);
             NPC.defense = 20;
             NPC.boss = true;
             NPC.HitSound = SoundID.NPCHit1;
@@ -627,7 +627,7 @@ namespace tsorcRevamp.NPCs.Bosses
                     if (spawned < Main.maxNPCs)
                     {
                         NPC sphere = Main.npc[spawned];
-                        EnemyDamage.SetContact(sphere, DamageBurningSphere);
+                        ExpertDamage.Contact(sphere, DamageBurningSphere);
                         sphere.velocity += Main.player[NPC.target].velocity;
                         sphere.netUpdate = true;
                     }
@@ -713,7 +713,7 @@ namespace tsorcRevamp.NPCs.Bosses
                     }
 
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), hand, velocity,
-                        ModContent.ProjectileType<EarthTrident>(), EnemyDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
+                        ModContent.ProjectileType<EarthTrident>(), ExpertDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
                 }
             }
 
@@ -850,7 +850,7 @@ namespace tsorcRevamp.NPCs.Bosses
                     Vector2 hand = PuppetHandPosition;
                     Vector2 velocity = UsefulFunctions.Aim(hand, target.Center, 7);
                     Projectile.NewProjectile(NPC.GetSource_FromAI(), hand, velocity,
-                        ModContent.ProjectileType<EarthTrident>(), EnemyDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
+                        ModContent.ProjectileType<EarthTrident>(), ExpertDamage.Projectile(DamageTrident), 0.5f, Main.myPlayer);
                 }
             }
             else

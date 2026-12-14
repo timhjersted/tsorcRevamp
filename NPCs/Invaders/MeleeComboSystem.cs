@@ -104,7 +104,22 @@ namespace tsorcRevamp.NPCs.Invaders
         public int   TelegraphTicks;   // only step 0's telegraph is "real"; later steps use PostStepPause as their telegraph
         public int   AttackTicks;
         public int   PostStepPause;    // pause AFTER this step before the next step's attack
+        // A positive Expert hit takes priority. Shared combos can still scale the wielding hand's
+        // raw damage. Leave both fields at zero for movement and feints.
+        public int ExpertDamageOverride;
         public float DamageMult;
+        public readonly bool DealsDamage => ExpertDamageOverride > 0 || DamageMult > 0f;
+
+        public readonly int GetRawProjectileDamage(int baseRawDamage)
+        {
+            if (ExpertDamageOverride > 0)
+            {
+                return ExpertDamage.Projectile(ExpertDamageOverride);
+            }
+
+            return (int)(baseRawDamage * DamageMult);
+        }
+
         public float ReachMult;
         public float ForwardPushMult;  // 0 = stationary; >0 = hop/dash scaled by TopSpeed
         /// <summary>Weighted swings only: px the wielder steps forward across the step, shaped like the blade -

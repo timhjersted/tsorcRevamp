@@ -31,7 +31,7 @@ namespace tsorcRevamp.NPCs.Bosses.JungleWyvern
             NPC.height = 45;
             NPC.knockBackResist = 0f;
             NPC.timeLeft = 1750;
-            global::tsorcRevamp.Utilities.EnemyDamage.SetContact(NPC, JungleWyvernHead.DamageRearContact);
+            global::tsorcRevamp.Utilities.ExpertDamage.Contact(NPC, JungleWyvernHead.DamageRearContact);
             NPC.defense = 0;
             NPC.HitSound = SoundID.NPCHit7;
             NPC.DeathSound = SoundID.NPCDeath8;

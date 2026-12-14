@@ -72,11 +72,66 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Greatsword;
 
-        // Real Expert damage per hit, before defense. The sword hit is at DamageMult 1; combo steps,
-        // fire crescents and plunge blasts scale it. The advance's contact damage is set during AI.
-        protected virtual int MeleeExpertHit => 380;
-        protected virtual int AdvanceContactExpertHit => 95;
-        protected override int MeleeDamage => TooEarly ? TooEarlyDamage : EnemyDamage.Projectile(MeleeExpertHit);
+        // Regular Gwyn, Expert hits before defense. Prime Gwyn and the out-of-order penalty
+        // still use the variant multipliers in the shared combo definitions.
+        private const float CrescentDamageMult = 0.6f;
+        private const int CleaveExpertDamage = 248;
+        private const int UnderOverFirstExpertDamage = 248;
+        private const int UnderOverSecondExpertDamage = 292;
+        private const int CinderingLeapExpertDamage = 320;
+        private const int SlidingThrustExpertDamage = 268;
+        private const int SunspinExpertDamage = 260;
+        private const int CinderfallExpertDamage = 336;
+        private const int GuillotineExpertDamage = 352;
+        private const int BackhandStepExpertDamage = 224;
+        private const int TripleFirstExpertDamage = 224;
+        private const int TripleSecondExpertDamage = 224;
+        private const int TripleFinisherExpertDamage = 292;
+        private const int RollCatchLeapExpertDamage = 272;
+        private const int RollCatchSlamExpertDamage = 320;
+        private const int FlurrySwipeExpertDamage = 196;
+        private const int FlurryFinisherExpertDamage = 292;
+        private const int SunlightPursuitExpertDamage = 300;
+        private const int JudgmentGuillotineExpertDamage = 352;
+        private const int RiposteCounterExpertDamage = 332;
+        private const int SkywardUppercutExpertDamage = 260;
+        private const int HangingOverheadExpertDamage = 300;
+        private const int SkyLungeExpertDamage = 268;
+        private const int VerdictBladeExpertDamage = 292;
+        private const int VerdictGiantExpertDamage = 380;
+        private const int HitConfirmExpertDamage = 248;
+        private const int PlungeArcExpertDamage = 216;
+        private const int PlungeColumnExpertDamage = 268;
+        private const int PlungeWaveExpertDamage = 208;
+
+        // Spells and projectiles
+        const int RainOfDeathExpertDamage = 308;
+        const int BoomerangExpertDamage = 260;
+        const int StormNodeExpertDamage = 160;
+        const int FirestormExpertDamage = 180;
+        const int DescentExpertDamage = 320;
+        const int LightningSpearExpertDamage = 200;
+        protected const int NovaExpertDamage = 240;
+        const int SunlightSpearExpertDamage = 160;
+        const int GraspExpertDamage = 280;
+
+        // Standalone sword and body contact
+        protected virtual int MeleeExpertDamage => 380;
+        protected virtual int AdvanceContactExpertDamage => 95;
+
+        protected override int MeleeDamage
+        {
+            get
+            {
+                if (TooEarly)
+                {
+                    return TooEarlyDamage;
+                }
+
+                return ExpertDamage.Projectile(MeleeExpertDamage);
+            }
+        }
+
         protected override int RangedDamage => 0;
 
         // DS1 Gwyn is shockingly fast for his size — relentless pressure, heavier than Artorias' grace.
@@ -532,9 +587,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // helper in MeleeComboSystem: leaving it off produced SwingEaseStyle.Linear (enum value 0),
         // i.e. constant angular velocity with no ease-in or ease-out, which is what made every one
         // of Gwyn's swings start and stop dead rather than wind up and settle.
-        protected static MeleeComboStep GS(ComboMotion m, int tel, int atk, int pause, float dmg = 1f, float reach = 1f, float push = 0f,
-                                 SwingEaseStyle ease = SwingEaseStyle.Smooth)
-            => new MeleeComboStep { Motion = m, TelegraphTicks = tel, AttackTicks = atk, PostStepPause = pause, DamageMult = dmg, ReachMult = reach, ForwardPushMult = push, Ease = ease };
+        // The shared pool retains the original multipliers for Prime Gwyn and the early challenge.
+        // A normal encounter uses the named Expert hit on each step.
+        protected static MeleeComboStep GS(ComboMotion motion, int telegraph, int attack, int pause,
+            float variantDamageMult, float reach = 1f, float push = 0f,
+            SwingEaseStyle ease = SwingEaseStyle.Smooth, int expertDamage = 0)
+        {
+            return new MeleeComboStep
+            {
+                Motion = motion,
+                TelegraphTicks = telegraph,
+                AttackTicks = attack,
+                PostStepPause = pause,
+                ExpertDamageOverride = expertDamage,
+                DamageMult = variantDamageMult,
+                ReachMult = reach,
+                ForwardPushMult = push,
+                Ease = ease
+            };
+        }
 
         protected const string UnderOverName = "Under-Over";
         const string CinderingLeapName = "Cindering Leap";
@@ -652,11 +723,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         /// ground (px) the cut may cover on that same curve; it is solved against the gap at release.</summary>
         protected static MeleeComboStep WeightedSwordSwing(
             ComboMotion motion, int telegraph, int easeInTicks, int easeOutTicks, float decay,
-            int pause, float damage, float reach, float stepIn)
+            int pause, float variantDamageMult, float reach, float stepIn, int expertDamage = 0)
         {
             int attackTicks = easeInTicks + easeOutTicks;
-            MeleeComboStep step = GS(motion, telegraph, attackTicks, pause, damage, reach, 0f,
-                SwingEaseStyle.Weighted);
+            MeleeComboStep step = GS(motion, telegraph, attackTicks, pause, variantDamageMult, reach, 0f,
+                SwingEaseStyle.Weighted, expertDamage);
             step.EaseInTicks = easeInTicks;
             step.EaseOutTicks = easeOutTicks;
             step.EaseOutDecay = decay;
@@ -671,7 +742,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             // Ninety ticks is only the airborne safety timeout. The landing or in-range trigger
             // starts a ten-tick, fully armed 185-degree downswing from the held raised pose.
-            MeleeComboStep step = GS(ComboMotion.LeapSlam, 25, 90, 0, 1.5f, 1.45f);
+            MeleeComboStep step = GS(ComboMotion.LeapSlam, 25, 90, 0, 1.5f, 1.45f, expertDamage: CinderingLeapExpertDamage);
             step.LeapStrikeRange = FlurryLeapStrikeRange;
             step.LeapApexRetargetStrength = LeapApexRetargetFull;
             step.LeapDescentGravityMult = CinderingLeapDescentGravity;
@@ -757,10 +828,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         /// <summary>One Wrath Flurry swipe on the Weighted ease. Armed through the ease-in and the
         /// part of the exponential settle still above FlurryArmedSpeedShare of top speed - the
         /// speed is v*e^(-decay*p), so that lasts ln(1/share)/decay of the ease-out.</summary>
-        protected static MeleeComboStep FlurrySwipe(ComboMotion motion, int telegraph, float dmg, float reach, float stepIn)
+        protected static MeleeComboStep FlurrySwipe(ComboMotion motion, int telegraph, float variantDamageMult, float reach, float stepIn, int expertDamage = 0)
         {
             int attackTicks = FlurrySwipeEaseIn + FlurrySwipeEaseOut;
-            MeleeComboStep step = GS(motion, telegraph, attackTicks, FlurrySwipePause, dmg, reach, 0f, SwingEaseStyle.Weighted);
+            MeleeComboStep step = GS(motion, telegraph, attackTicks, FlurrySwipePause, variantDamageMult, reach, 0f, SwingEaseStyle.Weighted, expertDamage);
             step.EaseInTicks = FlurrySwipeEaseIn;
             step.EaseOutTicks = FlurrySwipeEaseOut;
             step.EaseOutDecay = FlurrySwipeDecay;
@@ -774,9 +845,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         /// <summary>A Wrath Flurry leap slam: carried in the raised swipe pose (LeapSlamCarryRotation),
         /// swung in the air when the player is in reach, else on the landing. 90 ticks is only the
         /// timeout, as for every authored LeapSlam; the step really ends on landing.</summary>
-        protected static MeleeComboStep FlurryLeap(int pause, float dmg)
+        protected static MeleeComboStep FlurryLeap(int pause, float variantDamageMult, int expertDamage = 0)
         {
-            MeleeComboStep step = GS(ComboMotion.LeapSlam, 0, 90, pause, dmg, 1.2f);
+            MeleeComboStep step = GS(ComboMotion.LeapSlam, 0, 90, pause, variantDamageMult, 1.2f, expertDamage: expertDamage);
             step.LeapStrikeRange = FlurryLeapStrikeRange;
             step.LeapApexRetargetStrength = LeapApexRetargetFull;
             step.LeapDescentGravityMult = FlurryLeapDescentGravity;
@@ -922,7 +993,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // decay: peak ~26°/t, live 15t. Steps in up to 64px. 29t harmless tail + 16t recovery.
             new MeleeCombo { Name = CleaveName, BaseWeight = 100, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Orange, CooldownAfterUse = 40, RecoveryTicks = 16,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.HorizontalSweep, 23, 8, 36, 6f, 0, 1.0f, 1.1f, CleaveStepIn) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.HorizontalSweep, 23, 8, 36, 6f, 0, 1.0f, 1.1f, CleaveStepIn, expertDamage: CleaveExpertDamage) } },
             // 1 — Under-Over timing sheet
             // Poses 2.29 -> -1.62 -> 2.29 rad: 224° envelope / about 180° live per cut.
             // Tell 40t on screen. Strike 10t cubic acceleration + 45t k7 decay: peak ~23°/t,
@@ -932,8 +1003,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             new MeleeCombo { Name = UnderOverName, BaseWeight = 70, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 130, RecoveryTicks = 30,
                 Steps = new[] {
-                    WeightedSwordSwing(ComboMotion.UnderhandArc, 35, 10, 45, 7f, 10, 1.0f, 1.45f, UnderOverStepIn),
-                    WeightedSwordSwing(ComboMotion.OverheadArc,   0, 10, 45, 7f,  0, 1.3f, 1.50f, UnderOverStepIn),
+                    WeightedSwordSwing(ComboMotion.UnderhandArc, 35, 10, 45, 7f, 10, 1.0f, 1.45f, UnderOverStepIn, expertDamage: UnderOverFirstExpertDamage),
+                    WeightedSwordSwing(ComboMotion.OverheadArc,   0, 10, 45, 7f,  0, 1.3f, 1.50f, UnderOverStepIn, expertDamage: UnderOverSecondExpertDamage),
                 } },
             // 2 — Cindering Leap timing sheet
             // Pose -1.62 -> 1.61 rad: 185° fully armed downswing. The 28t opening tell finishes
@@ -949,12 +1020,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             new MeleeCombo { Name = SlidingThrustName, BaseWeight = 55, Preferred = ComboRangeBand.Mid,
                 InitialFlashColor = Color.Yellow, CooldownAfterUse = 130, RecoveryTicks = 22,
                 RangedStartOnly = true,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.JoustDash, 20, 10, 40, 4f, 0, 1.2f, 1.4f, SlidingThrustMaxStepIn) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.JoustDash, 20, 10, 40, 4f, 0, 1.2f, 1.4f, SlidingThrustMaxStepIn, expertDamage: SlidingThrustExpertDamage) } },
             // 4 — Sunspin: 360° sweep, anti-flank
             new MeleeCombo { Name = "Sunspin", BaseWeight = 45, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Yellow, CooldownAfterUse = 170, RecoveryTicks = 34,
                 HeavyCommit = true,
-                Steps = new[] { GS(ComboMotion.Spin, 20, 26, 0, 1.1f, 1.15f, 0.6f) } },
+                Steps = new[] { GS(ComboMotion.Spin, 20, 26, 0, 1.1f, 1.15f, 0.6f, expertDamage: SunspinExpertDamage) } },
             // 5 — Cinderfall timing sheet
             // Poses -1.62 -> 2.45 rad: 233° envelope / about 187° live. The raised-sword tell is
             // 44t on screen with a converging ember charge. Strike 8t cubic acceleration + 45t k8
@@ -963,7 +1034,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             new MeleeCombo { Name = CinderfallName, BaseWeight = 40, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Red, CooldownAfterUse = 200, RecoveryTicks = 48, HeavyCommit = true,
                 Steps = new[] {
-                    WeightedSwordSwing(ComboMotion.GroundSlam, 39, 8, 45, 8f, 0, 1.6f, 1.50f, CinderfallStepIn),
+                    WeightedSwordSwing(ComboMotion.GroundSlam, 39, 8, 45, 8f, 0, 1.6f, 1.50f, CinderfallStepIn, expertDamage: CinderfallExpertDamage),
                 } },
             // 6 — Guillotine timing sheet: heavy standing overhead, the "respect me" punish
             // Poses -1.75 -> 2.29 rad: 231° envelope / about 185° live. Tell 39 authored = 44t on screen:
@@ -972,7 +1043,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // 15t. Steps in up to 48px. 41t harmless tail + 20t recovery: a 61t punish window.
             new MeleeCombo { Name = GuillotineName, BaseWeight = 45, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Red, CooldownAfterUse = 200, RecoveryTicks = 20, HeavyCommit = true,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.OverheadArc, GuillotineTelegraphTicks, 8, 48, 8f, 0, 1.8f, 1.15f, GuillotineStepIn) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.OverheadArc, GuillotineTelegraphTicks, 8, 48, 8f, 0, 1.8f, 1.15f, GuillotineStepIn, expertDamage: GuillotineExpertDamage) } },
             // 7 — Backhand Step timing sheet: quick re-engaging rising cut, denies a roll-back
             // Poses 1.95 -> -1.62 rad: 205° envelope / about 164° live, compact on purpose so the re-engage is
             // out and back fast. Tell 18 authored = 20t on screen: 12t lowering the blade, 8t held low. Strike 7t cubic acceleration + 30t k7
@@ -980,7 +1051,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // roll back. 25t harmless tail + 12t recovery.
             new MeleeCombo { Name = BackhandStepName, BaseWeight = 60, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Orange, CooldownAfterUse = 70, RecoveryTicks = 12,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.UnderhandArc, 18, 7, 30, 7f, 0, 0.9f, 1.1f, BackhandStepIn) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.UnderhandArc, 18, 7, 30, 7f, 0, 0.9f, 1.1f, BackhandStepIn, expertDamage: BackhandStepExpertDamage) } },
             // 8 — 3-Hit timing sheet
             // Three alternating 224° envelopes share endpoints, yielding about 180° live each with
             // no re-raise snap. Tell 32t; each strike is 9t cubic acceleration + 36t k6.5 decay,
@@ -990,9 +1061,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             new MeleeCombo { Name = ThreeHitName, BaseWeight = 55, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.OrangeRed, CooldownAfterUse = 180, RecoveryTicks = 34,
                 Steps = new[] {
-                    WeightedSwordSwing(ComboMotion.HorizontalSweep, 28, 9, 36, 6.5f, 10, 0.9f, 1.45f, ThreeHitFirstStepIn),
-                    WeightedSwordSwing(ComboMotion.UnderhandArc,     0, 9, 36, 6.5f, 10, 0.9f, 1.45f, ThreeHitSecondStepIn),
-                    WeightedSwordSwing(ComboMotion.OverheadArc,      0, 9, 36, 6.5f,  0, 1.3f, 1.50f, ThreeHitThirdStepIn),
+                    WeightedSwordSwing(ComboMotion.HorizontalSweep, 28, 9, 36, 6.5f, 10, 0.9f, 1.45f, ThreeHitFirstStepIn, expertDamage: TripleFirstExpertDamage),
+                    WeightedSwordSwing(ComboMotion.UnderhandArc,     0, 9, 36, 6.5f, 10, 0.9f, 1.45f, ThreeHitSecondStepIn, expertDamage: TripleSecondExpertDamage),
+                    WeightedSwordSwing(ComboMotion.OverheadArc,      0, 9, 36, 6.5f,  0, 1.3f, 1.50f, ThreeHitThirdStepIn, expertDamage: TripleFinisherExpertDamage),
                 } },
             // 9 — Roll-Catch: leap in, then the slam lands where a panicked roll ends
             // The leap is landing-timed like Cindering Leap: carried raised, swung in the air within 150px
@@ -1010,6 +1081,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         TelegraphTicks = 25,
                         AttackTicks = 90,
                         PostStepPause = 14,
+                        ExpertDamageOverride = RollCatchLeapExpertDamage,
                         DamageMult = 1.3f,
                         ReachMult = 1.2f,
                         Ease = SwingEaseStyle.Smooth,
@@ -1017,7 +1089,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         LeapApexRetargetStrength = LeapApexRetargetFull,
                         LeapDescentGravityMult = RollCatchDescentGravity,
                     },
-                    GS(ComboMotion.GroundSlam,  0, 24,  0, 1.5f, 1.3f, 0.35f, ease: SwingEaseStyle.Whip),
+                    GS(ComboMotion.GroundSlam,  0, 24,  0, 1.5f, 1.3f, 0.35f, ease: SwingEaseStyle.Whip, expertDamage: RollCatchSlamExpertDamage),
                 } },
             // 10 — Wrath Flurry: the full-commit chain unlocked at half health. Seven player-style
             //      swipes, rising and falling in turn, each its own hit. The arcs are widened to 185°
@@ -1035,16 +1107,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 Steps = new[] {
                     // 55 ticks each (10 building speed, 45 decaying onto the next start) + a 10-tick
                     // hold. Reach stays under 1.15 so only the leaps throw a crescent.
-                    FlurrySwipe(ComboMotion.UnderhandArc, FlurryTelegraphTicks, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn),
-                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
+                    FlurrySwipe(ComboMotion.UnderhandArc, FlurryTelegraphTicks, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.OverheadArc,  0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
+                    FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn, expertDamage: FlurrySwipeExpertDamage),
                     // Finale: the underhand above ends cocked behind his head, which is exactly the
                     // leap's carry pose, so he launches straight out of the 10-tick hold.
-                    FlurryLeap(0, 1.3f),
+                    FlurryLeap(0, 1.3f, expertDamage: FlurryFinisherExpertDamage),
                 } },
             // 11 — Sunlight Pursuit: the long-range answer, and the only attack that crosses a
             //      whole arena. He drops the greatsword low and BEHIND him and sprints — the run
@@ -1061,7 +1133,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                     // sprint would make the blade drift instead of holding low and steady.
                     GS(ComboMotion.LowAxeRun,          32, 140, 1, 0f, ease: SwingEaseStyle.Linear),
                     // Safety timeout only; the step normally ends 30 ticks after the leap apex.
-                    GS(ComboMotion.RisingUppercutLeap,  0, 150, 0, 1.35f, 1.20f, ease: SwingEaseStyle.Whip),
+                    GS(ComboMotion.RisingUppercutLeap,  0, 150, 0, 1.35f, 1.20f, ease: SwingEaseStyle.Whip, expertDamage: SunlightPursuitExpertDamage),
                 } },
             // 12 — Judgment Guillotine: internal-only follow-up for Judgment from Behind. Its
             // CanSelect gate is closed unless the marked teleport has completed, so it never enters
@@ -1070,14 +1142,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 48,
                 HeavyCommit = true, HyperArmor = true, RuntimeV2Clip = JudgmentGuillotineV2,
                 Steps = new[] { GS(ComboMotion.OverheadArc, 60, 32, 0, 1.8f, 1.50f, 0.35f,
-                    ease: SwingEaseStyle.Whip) } },
+                    ease: SwingEaseStyle.Whip, expertDamage: JudgmentGuillotineExpertDamage) } },
             // 13 — Riposte Counter: opened only after a melee strike commits into the active guard.
             // Reach stays at 1.1 so this is a sword punish, not the old disconnected fire crescent.
             new MeleeCombo { Name = RiposteCounterName, BaseWeight = 1, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 40,
                 HeavyCommit = true, HyperArmor = true, RuntimeV2Clip = RiposteCounterV2,
                 Steps = new[] { GS(ComboMotion.OverheadArc, 18, 24, 0, 1.55f, 1.10f, 0.30f,
-                    ease: SwingEaseStyle.Whip) } },
+                    ease: SwingEaseStyle.Whip, expertDamage: RiposteCounterExpertDamage) } },
             // 14-15 — half-health twins of the V2 clips above (see HalfHealthClip): identical data with
             // a faster clip. CanSelectMeleeCombo makes exactly one of each pair eligible. They are pool
             // entries rather than a runtime swap because a client resolves a V2 clip by pool index.
@@ -1085,12 +1157,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 36,
                 HeavyCommit = true, HyperArmor = true, RuntimeV2Clip = JudgmentGuillotineHalfV2,
                 Steps = new[] { GS(ComboMotion.OverheadArc, 60, 32, 0, 1.8f, 1.50f, 0.35f,
-                    ease: SwingEaseStyle.Whip) } },
+                    ease: SwingEaseStyle.Whip, expertDamage: JudgmentGuillotineExpertDamage) } },
             new MeleeCombo { Name = RiposteCounterName, BaseWeight = 1, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 30,
                 HeavyCommit = true, HyperArmor = true, RuntimeV2Clip = RiposteCounterHalfV2,
                 Steps = new[] { GS(ComboMotion.OverheadArc, 18, 24, 0, 1.55f, 1.10f, 0.30f,
-                    ease: SwingEaseStyle.Whip) } },
+                    ease: SwingEaseStyle.Whip, expertDamage: RiposteCounterExpertDamage) } },
             // 16 — Skyward Uppercut timing sheet (Aerial Engagement only)
             // Poses 2.29 -> -1.62 rad: 224° envelope / about 180° live. Tell 36 authored = 41t on screen,
             // hanging below-side of the player. Strike 10t cubic acceleration + 45t k7 decay: peak ~23°/t,
@@ -1098,14 +1170,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // hovering recovery before he re-stages for the next move (well over 30t between live windows).
             new MeleeCombo { Name = SkywardUppercutName, BaseWeight = 50, Preferred = ComboRangeBand.Any,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 26,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.UnderhandArc, 36, 10, 45, 7f, 0, 1.1f, 1.45f, 0f) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.UnderhandArc, 36, 10, 45, 7f, 0, 1.1f, 1.45f, 0f, expertDamage: SkywardUppercutExpertDamage) } },
             // 17 — Hanging Overhead timing sheet
             // Poses -1.62 -> 2.29 rad: 224° envelope / about 180° live. Tell 40 authored = 46t on screen,
             // hanging above the player. Strike 8t + 45t k8 decay: peak ~27°/t, live 15t; he drops 6px/t,
             // decaying through the cut. 38t tail + 30t recovery.
             new MeleeCombo { Name = HangingOverheadName, BaseWeight = 50, Preferred = ComboRangeBand.Any,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 30,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.OverheadArc, 40, 8, 45, 8f, 0, 1.35f, 1.50f, 0f) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.OverheadArc, 40, 8, 45, 8f, 0, 1.35f, 1.50f, 0f, expertDamage: HangingOverheadExpertDamage) } },
             // 18 — Sky Lunge timing sheet
             // Poses -1.62 -> 2.29 rad (HorizontalSweep mapped to the refined falling cut). Tell 32 authored
             // = 36t on screen, level with the player ~170px out. Strike 10t + 40t k7: peak ~25°/t, live 17t.
@@ -1113,14 +1185,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             // standing still gets hit and rolling through the dash is the answer. 33t tail + 28t recovery.
             new MeleeCombo { Name = SkyLungeName, BaseWeight = 50, Preferred = ComboRangeBand.Any,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = 0, RecoveryTicks = 28,
-                Steps = new[] { WeightedSwordSwing(ComboMotion.HorizontalSweep, 32, 10, 40, 7f, 0, 1.2f, 1.45f, 0f) } },
+                Steps = new[] { WeightedSwordSwing(ComboMotion.HorizontalSweep, 32, 10, 40, 7f, 0, 1.2f, 1.45f, 0f, expertDamage: SkyLungeExpertDamage) } },
             // 19 — Lord's Verdict timing sheet (half health only; the giant sword is GwynLordsVerdictBlade)
             // Poses -1.62 -> 2.45 rad (Cinderfall's floor end): 233° slam into the floor. Tell 39 authored =
             // 44t on screen: 25t raise, then a hold while the giant sword forms above him (glint at 34).
             // Strike: 18t cubic ease-in to the floor + 2t stop, armed the whole step (HitWindowEnd 0), in step
             // with the giant sword's 18t quarter-circle slam. The giant stays live 16t on the floor, so no spot
             // is covered for more than ~20t. Recovery 62t: landed-pose hold, then a 48t punish window after the
-            // floor band goes dead. Damage 1.3x (his blade) and 2x (the giant). No follow-up.
+            // floor band goes dead. The giant blade hits harder than his own. No follow-up.
             new MeleeCombo { Name = LordsVerdictName, BaseWeight = 40, Preferred = ComboRangeBand.Close,
                 InitialFlashColor = Color.Gold, CooldownAfterUse = LordsVerdictCooldown, RecoveryTicks = LordsVerdictRecoveryTicks,
                 HeavyCommit = true, HyperArmor = true,
@@ -1131,6 +1203,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         TelegraphTicks = LordsVerdictTelegraphTicks,
                         AttackTicks = LordsVerdictSlamTicks + LordsVerdictStopTicks,
                         PostStepPause = 0,
+                        ExpertDamageOverride = VerdictBladeExpertDamage,
                         DamageMult = LordsVerdictBladeDamage,
                         ReachMult = LordsVerdictBladeReach,
                         ForwardPushMult = 0f,
@@ -1657,6 +1730,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             base.CustomizeMeleeCombo(ref combo, healthFraction);
             _hitConfirmStepIndex = -1;
 
+            // Each activation owns a cloned step array. Keep the shared pool unchanged for rematches.
+            bool regularFight = GetType() == typeof(Gwyn) && !TooEarly;
+            if (!regularFight && combo.Steps != null)
+            {
+                for (int i = 0; i < combo.Steps.Length; i++)
+                {
+                    combo.Steps[i].ExpertDamageOverride = 0;
+                }
+            }
+
             if (!HalfHealthMovesUnlocked)
             {
                 return;
@@ -1686,7 +1769,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 combo.Steps[i] = step;
             }
 
-            int authoredRecovery = combo.RecoveryTicks > 0 ? combo.RecoveryTicks : MeleeRecoveryTicks;
+            int authoredRecovery = combo.RecoveryTicks;
+            if (authoredRecovery <= 0)
+            {
+                authoredRecovery = MeleeRecoveryTicks;
+            }
+
             combo.RecoveryTicks = Math.Max(1, (int)Math.Round(authoredRecovery * HalfHealthRecoveryMult));
 
             bool stringEnder = combo.Name == UnderOverName
@@ -1706,6 +1794,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             extendedSteps[enderIndex + 1] = WeightedSwordSwing(ComboMotion.UnderhandArc, 0,
                 HitConfirmEaseIn, HitConfirmEaseOut, HitConfirmDecay, 0,
                 HitConfirmDamage, HitConfirmReach, HitConfirmStepIn);
+            if (regularFight)
+            {
+                extendedSteps[enderIndex + 1].ExpertDamageOverride = HitConfirmExpertDamage;
+            }
             combo.Steps = extendedSteps;
             _hitConfirmStepIndex = enderIndex + 1;
         }
@@ -2045,7 +2137,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // same contract Artorias uses for its ring (see Artorias.OnSpawn / _ringCenter).
         const float RainOfDeathRange = 600f;   // distance from the ARENA CENTRE, not from Gwyn
         protected virtual float RainOfDeathStartRange => RainOfDeathRange;
-        const int RainOfDeathExpertHit = 308;  // the old herosArrowDamage
         //One orb every 12 ticks = 10 per 2 seconds; every 8 ticks (15 per 2s) once Wrath ignites.
         const int RainIntervalTicks = 12;
         const int RainIntervalTicksWrath = 8;
@@ -2107,7 +2198,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         const int TooEarlyDamage = 10000;
         const float ProximityDebuffRange = 700f;
 
-        int RainOfDeathDamage => TooEarly ? TooEarlyDamage : EnemyDamage.Projectile(ScaleAttackDamage(RainOfDeathExpertHit));
+        int RainOfDeathDamage
+        {
+            get
+            {
+                if (TooEarly)
+                {
+                    return TooEarlyDamage;
+                }
+
+                int rainExpertDamage = ScaleAttackDamage(RainOfDeathExpertDamage);
+                return ExpertDamage.Projectile(rainExpertDamage);
+            }
+        }
 
         protected virtual bool TooEarly =>
             !tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Artorias>())) ||
@@ -2125,7 +2228,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
         // Tuning seams for variants of this fight. Each default leaves Gwyn's own numbers unchanged.
         protected virtual int ScaleCooldown(int ticks) => ticks;
-        // Scales an Expert hit; callers convert the result with EnemyDamage.Projectile.
+        // Scales an Expert hit; callers convert the result with ExpertDamage.Projectile.
         protected virtual int ScaleAttackDamage(int baseDamage) => baseDamage;
         // Summoned casts ask before starting and report when they do, so a variant can space them out.
         protected virtual bool SummonedCastAllowed => true;
@@ -2183,7 +2286,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         {
             NPC.aiStyle = -1;
             NPC.knockBackResist = 0;
-            EnemyDamage.SetContact(NPC, 0); // all damage via weapon hitboxes
+            ExpertDamage.Contact(NPC, 0); // all damage via weapon hitboxes
             NPC.defense = FightableDefense;
             NPC.height = 40;
             NPC.width = 30;
@@ -2353,16 +2456,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             }
 
             //Contact only hurts during the Unbroken Advance march (all other damage is weapon hitboxes)
-            int contactExpertHit = 0;
+            int contactExpertDamage = 0;
             if (TooEarly)
             {
-                contactExpertHit = TooEarlyDamage;
+                contactExpertDamage = TooEarlyDamage;
             }
             else if (_advanceTimer > 0)
             {
-                contactExpertHit = AdvanceContactExpertHit;
+                contactExpertDamage = AdvanceContactExpertDamage;
             }
-            EnemyDamage.SetContact(NPC, contactExpertHit);
+            ExpertDamage.Contact(NPC, contactExpertDamage);
 
             // Keep the base inter-step pause from advancing while the miss-pursuit owns movement.
             // Setting it to two is enough: PuppetNPC decrements once. After the three-tick linger it
@@ -2997,7 +3100,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override float BoomerangFireProgress      => 0.5f;
         protected override int   BoomerangRecoveryTicks     => 60;
 
-        const int BoomerangExpertHit = 260;
 
         protected override void DoBoomerangSwingTick(int elapsed, int total)
         {
@@ -3028,7 +3130,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             float outboundDistance = Vector2.Distance(origin, target.Center)
                 + GwynGreatswordBoomerang.TargetOvershoot;
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
-                ModContent.ProjectileType<GwynGreatswordBoomerang>(), EnemyDamage.Projectile(ScaleAttackDamage(BoomerangExpertHit)),
+                ModContent.ProjectileType<GwynGreatswordBoomerang>(), ExpertDamage.Projectile(ScaleAttackDamage(BoomerangExpertDamage)),
                 6f, Main.myPlayer, NPC.whoAmI, outboundDistance);
         }
 
@@ -3242,7 +3344,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         const float RiposteProjectileThreatRange = 920f;
         const int RipostePreemptiveChance = 180;
         // Raw: the reflected shot is the player's own projectile turned hostile, which vanilla does not
-        // scale by difficulty, so EnemyDamage.Projectile's /4 would not hold for it.
+        // scale by difficulty, so ExpertDamage.Projectile's /4 would not hold for it.
         const int RiposteReflectedDamage = 50;
         // Guard tell colors, RGB 0-1 for the UnblockableGlow shader: violet outline, pale lavender core.
         static readonly Vector3 RiposteAuraGlow = new Vector3(0.62f, 0.1f, 1f);
@@ -3656,7 +3758,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // fires its spear, and dissipates. Landing exhausts him: the recovery is the reward.
         int _stormCd = 420;
         int _stormTimer;
-        const int StormNodeExpertHit = 160;
         const int StormFirstWaveTick = 60;
         const float StormNodeRadius = 340f;
         protected virtual int StormWaveCount => 3;
@@ -3685,7 +3786,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         float ang = MathHelper.ToRadians(stormWave * 30f) + MathHelper.TwoPi / StormNodesPerWave * i;
                         Vector2 pos = player.Center + ang.ToRotationVector2() * StormNodeRadius;
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), pos, Vector2.Zero,
-                            ModContent.ProjectileType<GwynSolarSpearNode>(), EnemyDamage.Projectile(ScaleAttackDamage(StormNodeExpertHit)), 2f, Main.myPlayer,
+                            ModContent.ProjectileType<GwynSolarSpearNode>(), ExpertDamage.Projectile(ScaleAttackDamage(StormNodeExpertDamage)), 2f, Main.myPlayer,
                             22f, 1f, StormSpearSpeed); // ai[1]: Storm spears rebound once after a 90t terrain charge
                     }
                 }
@@ -3966,7 +4067,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // Tell: dome-aware rise (<=70t), then a 20t hover/aim lock with gold dust and a release sound.
         // Dive: 17px/t toward the locked point for <=55t; twelve cached body echoes plus dense
         // GoldFlame body dust stream backward along the committed path.
-        // Impact: instant sword hit, an 8t rollable 240px circular blast for 0.75x melee damage,
+        // Impact: instant sword hit, an 8t rollable 240px circular blast,
         // and two 7px/t ground waves travelling 60 tiles (960px) per side. The blast's bright core
         // is 300px wide, exactly 25% larger than its hitbox; smoke and rays are decorative residue.
         // Selection: Idle/CasualStroll, 150-900px, own 480-719t cooldown after use.
@@ -4099,16 +4200,26 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
                             Vector2 spawn = NPC.Center + new Vector2(NPC.direction * 24f, -8f);
+                            int waveDamage = (int)(MeleeDamage * 0.55f);
+                            int arcDamage = (int)(MeleeDamage * 0.7f);
+                            int columnDamage = Math.Max(1, (int)(MeleeDamage * PlungeExplosionDamageMult));
+                            if (GetType() == typeof(Gwyn) && !TooEarly)
+                            {
+                                arcDamage = ExpertDamage.Projectile(PlungeArcExpertDamage);
+                                columnDamage = ExpertDamage.Projectile(PlungeColumnExpertDamage);
+                                waveDamage = ExpertDamage.Projectile(PlungeWaveExpertDamage);
+                            }
+
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), spawn, Vector2.Zero,
-                                ModContent.ProjectileType<GwynFireArc>(), (int)(MeleeDamage * 0.7f), 4f, Main.myPlayer, NPC.direction, 2f);
+                                ModContent.ProjectileType<GwynFireArc>(), arcDamage, 4f, Main.myPlayer, NPC.direction, 2f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), impactPosition, Vector2.Zero,
                                 ModContent.ProjectileType<GwynDescentColumn>(),
-                                Math.Max(1, (int)(MeleeDamage * PlungeExplosionDamageMult)), 6f, Main.myPlayer,
+                                columnDamage, 6f, Main.myPlayer,
                                 GwynDescentColumn.WingedPlungeExplosionMode);
                             for (int direction = -1; direction <= 1; direction += 2)
                             {
                                 Projectile.NewProjectile(NPC.GetSource_FromThis(), impactPosition, Vector2.Zero,
-                                    ModContent.ProjectileType<GwynGroundFireWave>(), (int)(MeleeDamage * 0.55f), 5f,
+                                    ModContent.ProjectileType<GwynGroundFireWave>(), waveDamage, 5f,
                                     Main.myPlayer, direction, PlungeGroundWaveReachTiles);
                             }
                         }
@@ -4610,7 +4721,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // Not a swing: it's channeled magic that rains fireballs over the player's area for a couple
         // seconds while Gwyn keeps pursuing, so standing still to heal is answered. Own cooldown.
         int _firestormCd = 480;
-        const int FirestormExpertHit = 180;
 
         void TickFirestorm()
         {
@@ -4631,7 +4741,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 SetAttackLabel("Firestorm", 190);
                 UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Gwyn.RainsDeath"), 235, 130, 40);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                    ModContent.ProjectileType<GwynFirestorm>(), 0, 0f, Main.myPlayer, EnemyDamage.Projectile(ScaleAttackDamage(FirestormExpertHit)), 150f);
+                    ModContent.ProjectileType<GwynFirestorm>(), 0, 0f, Main.myPlayer, ExpertDamage.Projectile(ScaleAttackDamage(FirestormExpertDamage)), 150f);
             }
         }
 
@@ -4639,7 +4749,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         // Summoned magic: a meteor of sunlight hangs high over the player, marks its impact, then
         // crashes with a huge explosion + crater fireballs. Long cooldown — it's the "oh no" moment.
         int _descentCd = 900;
-        const int DescentExpertHit = 320;
 
         void TickDescent()
         {
@@ -4660,7 +4769,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 SetAttackLabel("Descent of the Sun", 130);
                 UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Gwyn.Fury"), 255, 200, 60);
                 Vector2 spawn = new Vector2(player.Center.X, player.Center.Y - 640f);
-                int descentDamage = EnemyDamage.Projectile(ScaleAttackDamage(DescentExpertHit));
+                int descentDamage = ExpertDamage.Projectile(ScaleAttackDamage(DescentExpertDamage));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), spawn, Vector2.Zero,
                     ModContent.ProjectileType<GwynDescentMeteor>(), descentDamage, 0f,
                     Main.myPlayer, descentDamage, player.Center.X, ArenaCenter.Y);
@@ -4781,6 +4890,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             {
                 _lordsVerdictConjured = true;
                 int giantDamage = (int)(MeleeDamage * LordsVerdictGiantDamage);
+                if (GetType() == typeof(Gwyn) && !TooEarly)
+                {
+                    giantDamage = ExpertDamage.Projectile(VerdictGiantExpertDamage);
+                }
+
                 float tipWaveFlag = 0f;
                 if (LordsVerdictTipWave)
                 {
@@ -4860,7 +4974,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
             bool landingTimedSlash = step.Motion == ComboMotion.LeapSlam && UseLandingTimedLeapSlam;
             if (!_swordArcSpawnedForStep && !landingTimedSlash && elapsed == 0
-                && step.DamageMult > 0f && IsGwynSwordSlashMotion(step.Motion))
+                && step.DealsDamage && IsGwynSwordSlashMotion(step.Motion))
             {
                 int duration = total;
                 if (step.Motion == ComboMotion.RisingUppercutLeap)
@@ -4957,8 +5071,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
 
         protected override void OnLandingTimedLeapSlamSwingTick(MeleeComboStep step, float progress)
         {
-            if (_swordArcSpawnedForStep || step.DamageMult <= 0f)
+            if (_swordArcSpawnedForStep || !step.DealsDamage)
+            {
                 return;
+            }
 
             int remainingSwingTicks = Math.Max(5,
                 (int)Math.Ceiling((1f - MathHelper.Clamp(progress, 0f, 1f)) * LandingSwordArcTicks));
@@ -5054,8 +5170,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 };
                 float bladeReach = ComboReachBase * 0.7f * step.ReachMult;
                 Vector2 bladeTip = PuppetWeaponTipPosition(bladeReach);
+
+                // Crescents share 60% of their parent strike. Legacy variants truncate only after
+                // the fraction is applied, so keep their fractional swing damage until then.
+                float swordRawDamage = MeleeDamage * step.DamageMult;
+                if (step.ExpertDamageOverride > 0)
+                {
+                    swordRawDamage = ExpertDamage.Projectile(step.ExpertDamageOverride);
+                }
+
+                int crescentRawDamage = (int)(swordRawDamage * CrescentDamageMult);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), bladeTip, Vector2.Zero,
-                    ModContent.ProjectileType<GwynFireArc>(), (int)(MeleeDamage * step.DamageMult * 0.6f), 2f, Main.myPlayer, NPC.direction, vBias);
+                    ModContent.ProjectileType<GwynFireArc>(), crescentRawDamage, 2f, Main.myPlayer, NPC.direction, vBias);
             }
         }
 
@@ -5082,7 +5208,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override int   HomingVolleyRecoveryTicks    => 45;
         protected override bool  UseRaisedHomingVolleyHoldoutPose => true;
 
-        const int LightningSpearExpertHit = 200;
         const int SpearFollowupTelegraphTicks = 14;
         const float SpearMinimumStandoff = 340f;
         bool _spearJumpActive;
@@ -5313,7 +5438,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             Vector2 origin = PuppetHandPosition;
             Vector2 vel = (target.Center - origin).SafeNormalize(new Vector2(NPC.direction, 0f)) * 15f;
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
-                ModContent.ProjectileType<GwynLightningSpear>(), EnemyDamage.Projectile(ScaleAttackDamage(LightningSpearExpertHit)), 4f, Main.myPlayer);
+                ModContent.ProjectileType<GwynLightningSpear>(), ExpertDamage.Projectile(ScaleAttackDamage(LightningSpearExpertDamage)), 4f, Main.myPlayer);
 
             _spearThrowsThisJump++;
             if (_spearThrowsThisJump == 1)
@@ -5403,10 +5528,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 return;
             }
             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                ModContent.ProjectileType<GwynCinderNova>(), EnemyDamage.Projectile(ScaleAttackDamage(NovaExpertHit)), 10f, Main.myPlayer, 840f);
+                ModContent.ProjectileType<GwynCinderNova>(), ExpertDamage.Projectile(ScaleAttackDamage(NovaExpertDamage)), 10f, Main.myPlayer, 840f);
         }
 
-        protected const int NovaExpertHit = 240;
 
         // ── Sunlight Spears Volley (mid-range answer) ────────────────────────────
         // Base AbyssShard template: a short raise, then a sequence of "fire events". Each event drops
@@ -5420,7 +5544,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override int   AbyssShardCooldownAfterUse => 360;
         protected override int   AbyssShardTelegraphTicks   => 25;
 
-        const int SunlightSpearExpertHit = 160;
         const float SpearVolleyNodeSpacing = 110f;
         protected virtual int SpearVolleyEvents => 3;
         protected virtual int SpearVolleyNodesPerEvent => 2;
@@ -5445,7 +5568,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
                 float spreadX = (fireIndex - 1) * 90f + nodeOffset;
                 Vector2 pos = target.Center + new Vector2(spreadX, -220f - Main.rand.NextFloat(40f));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), pos, Vector2.Zero,
-                    ModContent.ProjectileType<GwynSolarSpearNode>(), EnemyDamage.Projectile(ScaleAttackDamage(SunlightSpearExpertHit)), 2f, Main.myPlayer, 20f);
+                    ModContent.ProjectileType<GwynSolarSpearNode>(), ExpertDamage.Projectile(ScaleAttackDamage(SunlightSpearExpertDamage)), 2f, Main.myPlayer, 20f);
             }
         }
 
@@ -5482,7 +5605,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
         protected override int   TendrilSwingTicks        => 20;
         protected override int   TendrilRecoveryTicks     => 38;
 
-        const int GraspExpertHit = 280;
         internal Vector2 GraspHandPosition => PuppetHandPosition;
 
         protected override void DoTendrilTelegraphTick(int elapsed)
@@ -5534,7 +5656,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode
             float speed = MathHelper.Lerp(baseGraspSpeed, baseGraspSpeed * 2f, distanceFactor);
             Vector2 vel = UsefulFunctions.Aim(origin, target.Center, speed);
             int graspIndex = Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
-                ModContent.ProjectileType<GwynFlameGrasp>(), EnemyDamage.Projectile(ScaleAttackDamage(GraspExpertHit)), 8f, Main.myPlayer, NPC.whoAmI);
+                ModContent.ProjectileType<GwynFlameGrasp>(), ExpertDamage.Projectile(ScaleAttackDamage(GraspExpertDamage)), 8f, Main.myPlayer, NPC.whoAmI);
             tsorcGlobalProjectile.SetDefenseTraits(
                 graspIndex, AttackDefenseTraits.BypassesActiveShield);
         }

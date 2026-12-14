@@ -26,31 +26,25 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
     [AutoloadBossHead]
     class TheRage : ModNPC, IStaggerable
     {
-        // Real Expert damage per hit, before defense (enraged values derive from these).
-        public const float EnragedDmgMult = 1.35f;
-        
-        public const int BaseFireTrailsDamage = 120;
-        public const int EnragedFireTrailsDamage = (int)(BaseFireTrailsDamage * EnragedDmgMult * 1.2f);
-        public int FireTrailsDamage = BaseFireTrailsDamage;
+        // Expert hits before defense. The projectile values include the old four-point rounding.
+        private const int BaseFireTrailsExpertDamage = 120;
+        private const int EnragedFireTrailsExpertDamage = 196;
+        private const int BaseRageBreathExpertDamage = 168;
+        private const int EnragedRageBreathExpertDamage = 228;
+        private const int BaseDemonBoltExpertDamage = 132;
+        private const int EnragedDemonBoltExpertDamage = 180;
+        private const int BaseHomingFireExpertDamage = 144;
+        private const int EnragedHomingFireExpertDamage = 196;
+        private const int BaseRageFirebombExpertDamage = 156;
+        private const int EnragedRageFirebombExpertDamage = 212;
+        private const int BaseContactExpertDamage = 120;
+        private const int EnragedContactExpertDamage = 180;
 
-        public const int BaseRageBreathDamage = 168;
-        public const int EnragedRageBreathDamage = (int)(BaseRageBreathDamage * EnragedDmgMult);
-        public int RageBreathDamage = BaseRageBreathDamage;
-
-        public const int BaseDemonBoltDamage = 132;
-        public const int EnragedDemonBoltDamage = (int)(BaseDemonBoltDamage * EnragedDmgMult);
-        public int DemonBoltDamage = BaseDemonBoltDamage;
-
-        public const int BaseHomingFireDamage = 144;
-        public const int EnragedHomingFireDamage = (int)(BaseHomingFireDamage * EnragedDmgMult);
-        public int HomingFireDamage = BaseHomingFireDamage;
-
-        public const int BaseRageFirebombDamage = 156;
-        public const int EnragedRageFirebombDamage = (int)(BaseRageFirebombDamage * EnragedDmgMult);
-        public int RageFirebombDamage = BaseRageFirebombDamage;
-
-        public const int BaseContactDamage = 120;
-        public const int EnragedContactDamage = (int)(BaseContactDamage * EnragedDmgMult * EnragedDmgMult);
+        private int currentFireTrailsExpertDamage = BaseFireTrailsExpertDamage;
+        private int currentRageBreathExpertDamage = BaseRageBreathExpertDamage;
+        private int currentDemonBoltExpertDamage = BaseDemonBoltExpertDamage;
+        private int currentHomingFireExpertDamage = BaseHomingFireExpertDamage;
+        private int currentRageFirebombExpertDamage = BaseRageFirebombExpertDamage;
 
         public void OnStagger(NPC npc)
         {
@@ -89,7 +83,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
         {
             NPC.aiStyle = -1;
             NPC.lifeMax = BaseHP;
-            EnemyDamage.SetContact(NPC, BaseContactDamage);
+            ExpertDamage.Contact(NPC, BaseContactExpertDamage);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // flyer: reels in the air (PreAI) instead of the ground root
             NPC.defense = 22;
             NPC.knockBackResist = 0f;
@@ -244,7 +238,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), (float)player.position.X - 600 + Main.rand.Next(1200), (float)player.position.Y - 600f,
                         (float)(-40 + Main.rand.Next(80)) / 10, 2f, ModContent.ProjectileType<FireTrails>(),
-                        EnemyDamage.Projectile(FireTrailsDamage), 2f, Main.myPlayer); //  ModContent.ProjectileType<EnemySpellAbyssPoisonStrikeBall>()
+                        ExpertDamage.Projectile(currentFireTrailsExpertDamage), 2f, Main.myPlayer); //  ModContent.ProjectileType<EnemySpellAbyssPoisonStrikeBall>()
                 }
                 Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.9f, PitchVariance = 2 }, NPC.Center);
 
@@ -258,7 +252,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), (float)player.position.X - 200 + Main.rand.Next(400), (float)player.position.Y - 480f,
                         (float)(-40 + Main.rand.Next(80)) / 10, 3f, ProjectileID.CultistBossFireBall,
-                        EnemyDamage.Projectile(HomingFireDamage), 3f, Main.myPlayer); //ProjectileID.NebulaBlaze2 would be cool to use at the end of attraidies or gwyn fight with the text, "The spirit of your father summons cosmic light to aid you!"
+                        ExpertDamage.Projectile(currentHomingFireExpertDamage), 3f, Main.myPlayer); //ProjectileID.NebulaBlaze2 would be cool to use at the end of attraidies or gwyn fight with the text, "The spirit of your father summons cosmic light to aid you!"
                 }
                 FlameShotTimer3 = 0;
                 FlameShotCounter3++;
@@ -292,7 +286,7 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, breathVel, ModContent.ProjectileType<RageFireBreath>(),
-                        EnemyDamage.Projectile(RageBreathDamage), 0f, Main.myPlayer);
+                        ExpertDamage.Projectile(currentRageBreathExpertDamage), 0f, Main.myPlayer);
                 }
             }
             if (breathTimer > 580)
@@ -336,9 +330,9 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1),
-                            ModContent.ProjectileType<RageFirebomb>(), EnemyDamage.Projectile(RageFirebombDamage), 0.5f, Main.myPlayer);
+                            ModContent.ProjectileType<RageFirebomb>(), ExpertDamage.Projectile(currentRageFirebombExpertDamage), 0.5f, Main.myPlayer);
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, velocity + Main.rand.NextVector2Circular(1, 1),
-                            ModContent.ProjectileType<RageFirebomb>(), EnemyDamage.Projectile(RageFirebombDamage), 0.5f, Main.myPlayer); //ProjectileID.LostSoulHostile
+                            ModContent.ProjectileType<RageFirebomb>(), ExpertDamage.Projectile(currentRageFirebombExpertDamage), 0.5f, Main.myPlayer); //ProjectileID.LostSoulHostile
                     }
                 }
             }
@@ -375,12 +369,12 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
             if (NPC.ai[3] == 0)
             {
                 // Normal Mode
-                RageBreathDamage = BaseRageBreathDamage;
-                DemonBoltDamage = BaseDemonBoltDamage;
-                FireTrailsDamage = BaseFireTrailsDamage;
-                HomingFireDamage = BaseHomingFireDamage;
-                RageFirebombDamage = BaseRageFirebombDamage;
-                EnemyDamage.SetContact(NPC, BaseContactDamage);
+                currentRageBreathExpertDamage = BaseRageBreathExpertDamage;
+                currentDemonBoltExpertDamage = BaseDemonBoltExpertDamage;
+                currentFireTrailsExpertDamage = BaseFireTrailsExpertDamage;
+                currentHomingFireExpertDamage = BaseHomingFireExpertDamage;
+                currentRageFirebombExpertDamage = BaseRageFirebombExpertDamage;
+                ExpertDamage.Contact(NPC, BaseContactExpertDamage);
                 NPC.alpha = 0;
                 //NPC.defense = 32;
                 FlameShotCounter = 0;
@@ -423,11 +417,11 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                         {
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X + 600, NPC.Center.Y - 120, 
                                 (float)((Math.Cos(rotation) * speed) * -1), (float)((Math.Sin(rotation) * speed) * -0.45), type,
-                                EnemyDamage.Projectile(FireTrailsDamage), 0f, Main.myPlayer);
+                                ExpertDamage.Projectile(currentFireTrailsExpertDamage), 0f, Main.myPlayer);
                             //Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 120, (float)((Math.Cos(rotation + 0.2) * speed) * -1), (float)((Math.Sin(rotation + 0.4) * speed) * -0.45), type, fireTrailsDamage, 0f, Main.myPlayer);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X - 600, NPC.Center.Y - 120,
                                 (float)((Math.Cos(rotation - 0.2) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -0.45), type,
-                                EnemyDamage.Projectile(FireTrailsDamage), 0f, Main.myPlayer);
+                                ExpertDamage.Projectile(currentFireTrailsExpertDamage), 0f, Main.myPlayer);
                         }
                         NPC.ai[1] = -90;
                         // Added some dust so the projectiles aren't just appearing out of thin air
@@ -476,11 +470,11 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                             Vector2 speed = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
 
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, speed.RotatedBy(0.15f), 
-                                ModContent.ProjectileType<RageDemonBolt>(), EnemyDamage.Projectile(DemonBoltDamage), 0f, Main.myPlayer);
+                                ModContent.ProjectileType<RageDemonBolt>(), ExpertDamage.Projectile(currentDemonBoltExpertDamage), 0f, Main.myPlayer);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, speed, 
-                                ModContent.ProjectileType<RageDemonBolt>(), EnemyDamage.Projectile(DemonBoltDamage), 0f, Main.myPlayer);
+                                ModContent.ProjectileType<RageDemonBolt>(), ExpertDamage.Projectile(currentDemonBoltExpertDamage), 0f, Main.myPlayer);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, speed.RotatedBy(-0.15f),
-                                ModContent.ProjectileType<RageDemonBolt>(), EnemyDamage.Projectile(DemonBoltDamage), 0f, Main.myPlayer);
+                                ModContent.ProjectileType<RageDemonBolt>(), ExpertDamage.Projectile(currentDemonBoltExpertDamage), 0f, Main.myPlayer);
                         }
 
                         FlameShotTimer2 = 0;
@@ -535,12 +529,12 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                 NPC.ai[3]++;
                 //NPC.alpha = 210; //No longer goes invisible
                 //NPC.defense = 32;
-                RageBreathDamage = EnragedRageBreathDamage;
-                DemonBoltDamage = EnragedDemonBoltDamage;
-                FireTrailsDamage = EnragedFireTrailsDamage;
-                HomingFireDamage = EnragedHomingFireDamage;
-                RageFirebombDamage = EnragedRageFirebombDamage;
-                EnemyDamage.SetContact(NPC, EnragedContactDamage);
+                currentRageBreathExpertDamage = EnragedRageBreathExpertDamage;
+                currentDemonBoltExpertDamage = EnragedDemonBoltExpertDamage;
+                currentFireTrailsExpertDamage = EnragedFireTrailsExpertDamage;
+                currentHomingFireExpertDamage = EnragedHomingFireExpertDamage;
+                currentRageFirebombExpertDamage = EnragedRageFirebombExpertDamage;
+                ExpertDamage.Contact(NPC, EnragedContactExpertDamage);
                 NPC.netUpdate = true;
 
                 // FlameShotCounter2 = 0;
@@ -576,13 +570,13 @@ namespace tsorcRevamp.NPCs.Bosses.Birds
                     {
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X + 300, NPC.Center.Y - 150,
                             (float)((Math.Cos(rotation) * speed) * -1), (float)((Math.Sin(rotation) * speed) * -0.45), type,
-                            EnemyDamage.Projectile(FireTrailsDamage), 0f, Main.myPlayer);
+                            ExpertDamage.Projectile(currentFireTrailsExpertDamage), 0f, Main.myPlayer);
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y - 150,
                             (float)((Math.Cos(rotation + 0.2) * speed) * -1), (float)((Math.Sin(rotation + 0.4) * speed) * -0.45), type,
-                            EnemyDamage.Projectile(FireTrailsDamage), 0f, Main.myPlayer);
+                            ExpertDamage.Projectile(currentFireTrailsExpertDamage), 0f, Main.myPlayer);
                         Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X - 300, NPC.Center.Y - 150,
                             (float)((Math.Cos(rotation - 0.2) * speed) * -1), (float)((Math.Sin(rotation - 0.4) * speed) * -0.45), type,
-                            EnemyDamage.Projectile(FireTrailsDamage), 0f, Main.myPlayer);
+                            ExpertDamage.Projectile(currentFireTrailsExpertDamage), 0f, Main.myPlayer);
                     }
                     NPC.ai[1] = -90;
                     // Added some dust so the projectiles aren't just appearing out of thin air

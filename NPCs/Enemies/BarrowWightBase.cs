@@ -110,7 +110,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 {
                     multiplier = 1.4f;
                 }
-                return EnemyDamage.Projectile((int)MathF.Round(CutExpertDamage * multiplier));
+                return ExpertDamage.Projectile((int)MathF.Round(CutExpertDamage * multiplier));
             }
         }
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Broadsword;
@@ -993,7 +993,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     {
                         float spread = MathHelper.ToRadians(-15f + elapsed % 15 * (30f / 14f));
                         Projectile.NewProjectile(NPC.GetSource_FromAI(), BreathOrigin, _aim.RotatedBy(spread) * 15f,
-                            ModContent.ProjectileType<BarrowWightBreath>(), EnemyDamage.Projectile(140), 0f, Main.myPlayer);
+                            ModContent.ProjectileType<BarrowWightBreath>(), ExpertDamage.Projectile(140), 0f, Main.myPlayer);
                     }
                     break;
                 case MoveStage.Recovery:

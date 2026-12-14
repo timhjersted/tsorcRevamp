@@ -82,7 +82,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         public override void SetDefaults()
         {
             ApplyBodyDefaults(FightWidth, FightHeight);
-            EnemyDamage.SetContact(NPC, 2);
+            ExpertDamage.Contact(NPC, 2);
             NPC.defense = 36;
             NPC.boss = true;
             NPC.BossBar = ModContent.GetInstance<ShadowDragonBossBar>();
@@ -248,12 +248,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private void SpawnObscureDrops()
         {
             Vector2 tip = StaffTip;
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, Main.rand.Next(-120, 120) / 10, -7, ModContent.ProjectileType<ObscureDrop>(), EnemyDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, Main.rand.Next(-120, 120) / 10, -7, ModContent.ProjectileType<ObscureDrop>(), ExpertDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
 
             if (Main.rand.NextBool(4))
             {
                 int speedX = Main.rand.Next(Main.rand.Next(-160, -120), Main.rand.Next(120, 160)) / 10;
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, speedX, -7, ModContent.ProjectileType<ObscureDrop>(), EnemyDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, speedX, -7, ModContent.ProjectileType<ObscureDrop>(), ExpertDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
             }
         }
 

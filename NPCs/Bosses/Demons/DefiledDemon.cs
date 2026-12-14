@@ -64,7 +64,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             NPC.width = 50;
             NPC.height = 120;
-            EnemyDamage.SetContact(NPC, 110); // weapon hits only: ModifyCollisionData keeps the body harmless
+            ExpertDamage.Contact(NPC, 110); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 15;
             NPC.lifeMax = 10000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -200,7 +200,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                         float dropTick = FountainFirstDropDelay + shellIndex * FountainDropInterval - burstOffset;
                         Vector2 spawn = CastHand + new Vector2(spreadX * 8f, 0f);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, velocity, ModContent.ProjectileType<DemonFireball>(), EnemyDamage.Projectile(fountainDamage), 0f, Main.myPlayer, (float)Tier, DemonFireball.ModeFountain, dropTick);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), spawn, velocity, ModContent.ProjectileType<DemonFireball>(), ExpertDamage.Projectile(fountainDamage), 0f, Main.myPlayer, (float)Tier, DemonFireball.ModeFountain, dropTick);
                     }
                 }
 

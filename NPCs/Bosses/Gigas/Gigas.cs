@@ -103,7 +103,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                 expertHit = scaledHit - scaledHit % 4;
             }
 
-            return EnemyDamage.Projectile(expertHit);
+            return ExpertDamage.Projectile(expertHit);
         }
 
         int lanceFacing = 1;
@@ -208,7 +208,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             NPC.height = 110;
             //Late-Hardmode boss-event tier (SHM rare-event stats are applied on the first AI tick
             //from the world flag — see InitializeStats)
-            EnemyDamage.SetContact(NPC, 220);
+            ExpertDamage.Contact(NPC, 220);
             NPC.defense = 38;
             NPC.lifeMax = 32000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -613,7 +613,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                 NPC.life = NPC.lifeMax;
                 // New Enemy Balance: the registry value replaces the line above when enabled. It is applied here, after vanilla scaling, so the helper applies the Expert / Master multiplier.
                 EnemyBalance.ApplyLateLife(NPC);
-                EnemyDamage.SetContact(NPC, 200);
+                ExpertDamage.Contact(NPC, 200);
                 NPC.defense = 55;
                 NPC.netUpdate = true;
             }
@@ -1968,7 +1968,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
                 if (TryFindShieldVortexPosition(player, impact, out Vector2 output))
                 {
-                    int damage = EnemyDamage.Projectile(150);
+                    int damage = ExpertDamage.Projectile(150);
                     // Keep the real player projectile alive but frozen and hidden in the output
                     // vortex. At release it is converted exactly as Hydra's shield does, preserving
                     // the original projectile type/visual while making it hostile and wall-piercing.

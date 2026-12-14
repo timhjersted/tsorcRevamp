@@ -135,9 +135,9 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         public const int SparkExpertDamage = 100;
         public const float GildedChargeDamageMult = 1.3f;
         public const float SkywardPikeDamageMult = 1.3f;
-        protected override int MeleeDamage => EnemyDamage.Projectile(MeleeExpertDamage);
-        protected override int SpearDamage => EnemyDamage.Projectile(SwoopExpertDamage);
-        protected override int RangedDamage => EnemyDamage.Projectile(ThunderArrowExpertDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(MeleeExpertDamage);
+        protected override int SpearDamage => ExpertDamage.Projectile(SwoopExpertDamage);
+        protected override int RangedDamage => ExpertDamage.Projectile(ThunderArrowExpertDamage);
 
         // ── Halberd geometry ────────────────────────────────────────────────────────
         // The holdout's 153-texel shaft draws at 165px after weapon and body scaling.
@@ -740,7 +740,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
                 Vector2 sparkPosition = new Vector2(startX, groundY - 16f);
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), sparkPosition, Vector2.Zero, sparkType,
-                    EnemyDamage.Projectile(SparkExpertDamage), 3f, Main.myPlayer, direction, SparkReachTiles);
+                    ExpertDamage.Projectile(SparkExpertDamage), 3f, Main.myPlayer, direction, SparkReachTiles);
             }
         }
 
@@ -1134,10 +1134,10 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 return;
             }
 
-            int arrowDamage = EnemyDamage.Projectile(ThunderArrowExpertDamage);
+            int arrowDamage = ExpertDamage.Projectile(ThunderArrowExpertDamage);
             if (_airVolley)
             {
-                arrowDamage = EnemyDamage.Projectile(VolleyArrowExpertDamage);
+                arrowDamage = ExpertDamage.Projectile(VolleyArrowExpertDamage);
             }
 
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, _shotAim * ArrowSpeed,
@@ -1760,7 +1760,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 if (_groundingStrikeTimer == 0)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), target.Center, Vector2.Zero,
-                        ModContent.ProjectileType<GwynLightningStrike>(), EnemyDamage.Projectile(GroundingStrikeExpertDamage),
+                        ModContent.ProjectileType<GwynLightningStrike>(), ExpertDamage.Projectile(GroundingStrikeExpertDamage),
                         4f, Main.myPlayer);
                 }
             }

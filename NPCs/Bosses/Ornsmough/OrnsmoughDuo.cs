@@ -389,7 +389,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
 
         protected void ArmBlade(float reach, int expertDamage)
         {
-            DamageOverride = EnemyDamage.Projectile(expertDamage);
+            DamageOverride = ExpertDamage.Projectile(expertDamage);
             MoveBladeHit = false;
             TryMeleeHit(reach);
             DamageOverride = 0;
@@ -402,7 +402,7 @@ namespace tsorcRevamp.NPCs.Bosses.Ornsmough
                 return DamageOverride;
             }
 
-            return EnemyDamage.Projectile(expertDamage);
+            return ExpertDamage.Projectile(expertDamage);
         }
 
         protected override void OnBladeHit(Player player)

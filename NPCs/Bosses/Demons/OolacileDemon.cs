@@ -42,7 +42,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             NPC.width = 50;
             NPC.height = 120;
-            EnemyDamage.SetContact(NPC, 92); // weapon hits only: ModifyCollisionData keeps the body harmless
+            ExpertDamage.Contact(NPC, 92); // weapon hits only: ModifyCollisionData keeps the body harmless
             NPC.defense = 8;
             NPC.lifeMax = 4800;
             NPC.HitSound = SoundID.NPCHit1;
@@ -208,7 +208,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             for (int i = 0; i < RingSkulls; i++)
             {
                 float slotAngle = ringRotation + i * angleStep;
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), CastHand, Vector2.Zero, ModContent.ProjectileType<DemonSpiritSkull>(), EnemyDamage.Projectile(ringDamage), 0f, Main.myPlayer, NPC.target, slotAngle, ringNumber);
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), CastHand, Vector2.Zero, ModContent.ProjectileType<DemonSpiritSkull>(), ExpertDamage.Projectile(ringDamage), 0f, Main.myPlayer, NPC.target, slotAngle, ringNumber);
             }
         }
 
@@ -217,7 +217,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         {
             Vector2 origin = CastHand;
             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, target.Center, PunisherSkullSpeed, PunisherSkullGravity, true, true);
-            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), EnemyDamage.Projectile(punisherDamage), 7f, Main.myPlayer, NPC.target);
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), origin, velocity, ModContent.ProjectileType<DemonSpiritSkull>(), ExpertDamage.Projectile(punisherDamage), 7f, Main.myPlayer, NPC.target);
         }
 
         public override void BossLoot(ref string name, ref int potionType)

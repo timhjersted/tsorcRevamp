@@ -38,7 +38,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             NPC.timeLeft = 60;
             NPC.knockBackResist = 0f; //Ghost
             NPC.aiStyle = -1;
-            EnemyDamage.SetContact(NPC, 24);
+            ExpertDamage.Contact(NPC, 24);
             NPC.defense = 12;
             NPC.height = 40;
             NPC.width = 20;
@@ -48,7 +48,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             {
                 NPC.lifeMax = 450;
                 NPC.defense = 28;
-                EnemyDamage.SetContact(NPC, 56);
+                ExpertDamage.Contact(NPC, 56);
                 NPC.value = 1250;
                 spearStabDamage = 96;
                 bubbleDamage = 72;
@@ -57,7 +57,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
             {
                 NPC.lifeMax = 1300;
                 NPC.defense = 48;
-                EnemyDamage.SetContact(NPC, 76);
+                ExpertDamage.Contact(NPC, 76);
                 NPC.value = 4000;
                 spearStabDamage = 140;
                 bubbleDamage = 104;
@@ -382,7 +382,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = 5;
                         }
@@ -393,7 +393,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = 5;
                         }
@@ -404,7 +404,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(44, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = 5;
                         }
@@ -417,7 +417,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = -5;
                         }
@@ -428,7 +428,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = -5;
                         }
@@ -439,7 +439,7 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item1 with { PitchVariance = .3f }, NPC.Center);
                         if (Main.netMode != NetmodeID.MultiplayerClient)
                         {
-                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), EnemyDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
+                            Projectile stab = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center + new Vector2(-46, -2), new Vector2(0, 0), ModContent.ProjectileType<Spearhead>(), ExpertDamage.Projectile(spearStabDamage), 5, Main.myPlayer, NPC.whoAmI, 3, 2)];
                             stab.timeLeft = 6;
                             stab.velocity.X = -5;
                         }
@@ -510,13 +510,13 @@ namespace tsorcRevamp.NPCs.Enemies.GhostFighter
                         {
                             Vector2 boltVelocity = (player.Center - shootPos).SafeNormalize(Vector2.UnitX * NPC.direction) * 5.5f;
                             float boltDrift = Main.rand.NextFloat(-2.5f, 2.5f);
-                            Projectile bolt = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), shootPos, boltVelocity, ModContent.ProjectileType<GhostBubbleBolt>(), EnemyDamage.Projectile(bubbleDamage), 5, Main.myPlayer, boltDrift)];
+                            Projectile bolt = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), shootPos, boltVelocity, ModContent.ProjectileType<GhostBubbleBolt>(), ExpertDamage.Projectile(bubbleDamage), 5, Main.myPlayer, boltDrift)];
                             bolt.friendly = false;
                             bolt.hostile = true;
                         }
                         else
                         {
-                            Projectile bubble = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), shootPos, new Vector2(NPC.direction * Main.rand.NextFloat(6, 12), Main.rand.NextFloat(-2f, 2f)), ProjectileID.Bubble, EnemyDamage.Projectile(bubbleDamage), 5, Main.myPlayer, NPC.whoAmI)];
+                            Projectile bubble = Main.projectile[Projectile.NewProjectile(NPC.GetSource_FromThis(), shootPos, new Vector2(NPC.direction * Main.rand.NextFloat(6, 12), Main.rand.NextFloat(-2f, 2f)), ProjectileID.Bubble, ExpertDamage.Projectile(bubbleDamage), 5, Main.myPlayer, NPC.whoAmI)];
                             bubble.friendly = false;
                             bubble.hostile = true;
                             bubble.tileCollide = false;

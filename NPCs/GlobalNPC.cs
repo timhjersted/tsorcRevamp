@@ -165,8 +165,7 @@ namespace tsorcRevamp.NPCs
 
         /// <summary>Opt-out for staged encounter actors whose intermediate death must produce no global drops.</summary>
         public bool SuppressGlobalOnKillDrops;
-        /// <summary>True for an NPC a boss spawned (directly, or through another boss add or a boss's own segment). Set in OnSpawn
-        /// where the NPC is created, so the server and single player know it; only those run OnKill drops, so it needs no sync.</summary>
+        /// <summary>Boss ancestry for stamina drops and damage scaling. Sync the spawn decision for contact hits on clients.</summary>
         public bool SpawnedByBoss;
         /// <summary>Chance per eligible kill of the first stamina droplet (OnKill). A second, independent 1-in-12 roll follows.</summary>
         public const float StaminaDropletChance = 0.4f;
@@ -1866,6 +1865,12 @@ namespace tsorcRevamp.NPCs
         public bool TeleportReacquiresAfterGiveUp = false;
         public bool CanDodgeroll = false; // mirrors the FighterAI canDodgeroll param; read by the wall-pin escape
         public TeleportStyle TeleportStyle = TeleportStyle.Normal;
+        // Normal-style reacquire blink cooldown in ticks. 0 = legacy (blink again the moment it gives up). A ranged
+        // enemy whose landing can lose sight during the telegraph needs a gap, or it chains blinks without shooting.
+        public int NormalTeleportCooldownTicks = 0;
+        // Max distance in tiles from the player that a reacquire blink may land. Ranged enemies set this inside their
+        // shot range so a blink never lands somewhere they cannot fire from.
+        public int TeleportReacquireRangeTiles = 50;
         // -1 = unlimited (legacy canTeleport). A positive value = limited charges that DO NOT recharge
         // (legacy WeakTeleport = 2). Spent down via TeleportChargesRemaining.
         public int TeleportMaxCharges = -1;
@@ -2823,6 +2828,7 @@ namespace tsorcRevamp.NPCs
 
         public override void SendExtraAI(NPC npc, BitWriter bitWriter, BinaryWriter binaryWriter)
         {
+            bitWriter.WriteBit(SpawnedByBoss);
             binaryWriter.Write(DoorBreakProgress);
             binaryWriter.Write(DodgeTimer);
             binaryWriter.Write(DodgeRecoveryTimer);
@@ -2957,6 +2963,7 @@ namespace tsorcRevamp.NPCs
 
         public override void ReceiveExtraAI(NPC npc, BitReader bitReader, BinaryReader binaryReader)
         {
+            SpawnedByBoss = bitReader.ReadBit();
             DoorBreakProgress = binaryReader.ReadInt32();
             DodgeTimer = binaryReader.ReadInt32();
             DodgeRecoveryTimer = binaryReader.ReadInt32();

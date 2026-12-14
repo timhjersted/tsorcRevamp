@@ -26,7 +26,7 @@ namespace tsorcRevamp.NPCs.Enemies
     /// </summary>
     public class SkeletonWarrior : SkeletonPuppet
     {
-        // ── Damage: declared Expert damage before defense, converted once by EnemyDamage ──────────────────────
+        // ── Damage: declared Expert damage before defense, converted once by ExpertDamage ──────────────────────
         public const int CutExpertDamage = 72;
         public const int CutExpertDamageHardmode = 120;
         // Lunge damage relative to the cut: 65 pre-Hardmode, 108 in Hardmode.
@@ -120,7 +120,7 @@ namespace tsorcRevamp.NPCs.Enemies
         protected override int EstusChargesMax => 0;
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemySkeletonCutlass>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(CutDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(CutDamage);
         protected override int RangedDamage => 0;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Broadsword;
         protected override MeleeCombo[] MeleeComboPoolOverride => Combos;

@@ -22,7 +22,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.width = 32;
             NPC.height = 32;
             NPC.aiStyle = 6;
-            EnemyDamage.SetContact(NPC, 160); // Real Expert damage per hit, before defense
+            ExpertDamage.Contact(NPC, 160); // Real Expert damage per hit, before defense
             NPC.defense = 20;
             NPC.boss = true;
             NPC.noGravity = true;

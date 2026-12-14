@@ -261,7 +261,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
 
         int ScaleDamage(int expertDamage)
         {
-            int damage = EnemyDamage.Projectile(expertDamage);
+            int damage = ExpertDamage.Projectile(expertDamage);
 
             if (SHM)
             {
@@ -394,7 +394,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             NPC.height = 110;
             //Mid-Hardmode boss-event tier (first encounter is a HM event; SHM rare-event stats are
             //applied on the first AI tick from the world flag — see InitializeStats)
-            EnemyDamage.SetContact(NPC, ContactDamage);
+            ExpertDamage.Contact(NPC, ContactDamage);
             NPC.defense = 32;
             NPC.lifeMax = 22000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -744,7 +744,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 NPC.life = NPC.lifeMax;
                 // New Enemy Balance: the registry value replaces the line above when enabled. It is applied here, after vanilla scaling, so the helper applies the Expert / Master multiplier.
                 EnemyBalance.ApplyLateLife(NPC);
-                EnemyDamage.SetContact(NPC, SuperHardContactDamage);
+                ExpertDamage.Contact(NPC, SuperHardContactDamage);
                 NPC.defense = 50;
                 NPC.netUpdate = true;
             }
@@ -921,7 +921,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             NPC.dontTakeDamage = false;
             if (NPC.damage == 0)
             {
-                EnemyDamage.SetContact(NPC, BaseContactDamage);
+                ExpertDamage.Contact(NPC, BaseContactDamage);
             }
         }
 
@@ -3320,7 +3320,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             NPC.timeLeft = 600;         //don't despawn while invisible
             NPC.dontTakeDamage = AttackTimer < HeartRebirthTick;
             int contact = HeartHidden ? 0 : BaseContactDamage;
-            EnemyDamage.SetContact(NPC, contact);
+            ExpertDamage.Contact(NPC, contact);
 
             if (AttackTimer == 1)
             {

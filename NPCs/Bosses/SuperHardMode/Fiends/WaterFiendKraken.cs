@@ -33,7 +33,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.width = 110;
             NPC.height = 170;
             DrawOffsetY = 50;
-            EnemyDamage.SetContact(NPC, trueContactDamage);
+            ExpertDamage.Contact(NPC, trueContactDamage);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // floater: sinks in the water (PreAI) instead of the ground root
             NPC.defense = 35;
             NPC.aiStyle = -1;
@@ -71,7 +71,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 charging = false;
                 ChargeTimer = 0;
                 MoveCounter++;
-                EnemyDamage.SetContact(NPC, trueContactDamage);
+                ExpertDamage.Contact(NPC, trueContactDamage);
             }
             else if (ChargeTimer >= 500)
             {
@@ -180,7 +180,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             if (charging)
             {
                 NPC.velocity = chargeVelocity;
-                EnemyDamage.SetContact(NPC, chargeContactDamage);
+                ExpertDamage.Contact(NPC, chargeContactDamage);
 
                 //Check if it's passed the player by at least 500 units while charging, and if so stop
                 if (Vector2.Distance(NPC.Center, Target.Center) > 500)
@@ -191,7 +191,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (angleDiff > MathHelper.Pi / 2)
                     {
                         charging = false;
-                        EnemyDamage.SetContact(NPC, trueContactDamage);
+                        ExpertDamage.Contact(NPC, trueContactDamage);
                         ChargeTimer = 0;
                         MoveCounter++;
                     }
@@ -240,7 +240,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 10);
                             projVector = projVector.RotatedBy(offset);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), EnemyDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer, 0, NPC.target);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), ExpertDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer, 0, NPC.target);
                         }
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                     }
@@ -250,7 +250,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         {
                             Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 5);
                             projVector = projVector.RotatedBy(offset);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), EnemyDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), ExpertDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
                         }
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                     }
@@ -261,7 +261,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 12);
                             projVector = projVector.RotatedBy(offset);
                             projVector += (Main.player[NPC.target].velocity / 2);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), EnemyDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), ExpertDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
                         }
                         Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                     }
@@ -319,7 +319,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         Vector2 projCenter = Target.Center;
                         projCenter += Main.rand.NextVector2CircularEdge(500, 500);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), EnemyDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
                     }
 
                     chamberFlooded = !chamberFlooded;
@@ -414,7 +414,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 10);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), EnemyDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), ExpertDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer);
                     }
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                 }
@@ -423,7 +423,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 5);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), EnemyDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), ExpertDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
                     }
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                 }
@@ -432,7 +432,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
                         Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 15);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), EnemyDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), ExpertDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
                     }
                     Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
                 }
@@ -559,7 +559,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 Vector2 projCenter = Main.rand.NextVector2CircularEdge(cursedRadius, cursedRadius) + NPC.Center;
                 Vector2 projVector = UsefulFunctions.Aim(projCenter, Main.player[NPC.target].Center, 10);
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), EnemyDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer, 1, NPC.target);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), ExpertDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer, 1, NPC.target);
             }
 
             int waterJetCooldown = 160;
@@ -568,7 +568,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Vector2 projCenter = Target.Center;
                 projCenter += Main.rand.NextVector2CircularEdge(500, 500);
 
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), EnemyDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
             }
 
             if (MoveCounter > 1200)

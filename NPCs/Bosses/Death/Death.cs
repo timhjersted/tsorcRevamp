@@ -80,12 +80,12 @@ namespace tsorcRevamp.NPCs.Bosses.Death
         // OLD AI (see the commented block at the bottom of DeathBossBase). Restoring it also needs
         // `using tsorcRevamp.Content.Projectiles.Enemy;` back for ShadowShot.
         // protected override int VolleyProjectileType => ModContent.ProjectileType<ShadowShot>();
-        // EnemyDamage.Projectile declares the Expert pre-defense hit; vanilla applies Normal/Master scaling.
-        protected override int BoltDamage => EnemyDamage.Projectile(222);
-        protected override int SickleDamage => EnemyDamage.Projectile(222);
+        // ExpertDamage.Projectile declares the Expert pre-defense hit; vanilla applies Normal/Master scaling.
+        protected override int BoltDamage => ExpertDamage.Projectile(222);
+        protected override int SickleDamage => ExpertDamage.Projectile(222);
         protected override int GiantScytheDamage => 222;
         protected override int BodyContactDamage => 222;
-        // Reaper contact is declared as an Expert baseline for EnemyDamage.SetContact.
+        // Reaper contact is declared as an Expert baseline for ExpertDamage.Contact.
         protected override int GetReaperContactDamage() => 222;
         protected override float PhaseTwoStrong5CircleMoveMaxSpeed => 2f;
         protected override bool PhaseTwoStrong2BodyBoltsEnabled => false;

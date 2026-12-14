@@ -237,10 +237,16 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             public int ChannelTicks;
             public int AimLockTicks;
             public int GapTicks;
+            public int BurstTicks;
         }
+
+        protected virtual bool JumpingShot => false;
 
         private UsePattern _pattern = new UsePattern { AimLockTicks = ShotAimLockTicks };
         private int _betweenUses;
+        private int _idleUseTicks;
+        protected bool Feinted;
+        protected bool AbortCut;
         private int _lastPatternUses;
         internal int PatternUseIndex;
         internal int PatternUseTicks;
@@ -285,6 +291,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             _phaseTicks = 0;
             CurrentUsePhase = UsePhase.Ready;
             LastUseFailed = false;
+            Feinted = false;
+            AbortCut = false;
             CancelNativeUse();
         }
 
@@ -440,7 +448,12 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             Item weapon = ActiveWeapon;
             WeaponCategory category = Categorize(weapon);
             bool hasTarget = ChooseTarget(owner, out Vector2 targetCenter);
-            Vector2 targetVelocity = hasTarget ? GetTargetVelocity(owner) : Vector2.Zero;
+            Vector2 targetVelocity = Vector2.Zero;
+
+            if (hasTarget)
+            {
+                targetVelocity = GetTargetVelocity(owner);
+            }
             bool heldProjectileActive = HasAttachedWeapon;
             bool handsFree = UseState.ItemAnimation == 0 && !heldProjectileActive;
 
@@ -551,7 +564,9 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                 bool shotRules = category == WeaponCategory.Shot || category == WeaponCategory.Channelled;
 
-                if (shotRules)
+                bool repositioning = JumpingShot;
+
+                if (shotRules && !repositioning)
                 {
                     float minimumDistance = Math.Min(EffectiveShotSpeed(weapon) * ShotReactionTicks, RangedMaximum - 96f);
                     float targetDistance = Vector2.Distance(NPC.Center, targetCenter);
@@ -565,7 +580,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                 bool rangedCheck = shotRules || category == WeaponCategory.NearInstantShot;
 
-                if (rangedCheck && !HasClearShotPath(NPC.Center, targetCenter, targetVelocity, weapon))
+                if (rangedCheck && !repositioning && !HasClearShotPath(NPC.Center, targetCenter, targetVelocity, weapon))
                 {
                     ShotBlockedByTerrain = true;
                     return false;
@@ -615,6 +630,8 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
 
                 ConfigureUsePattern(weapon, category, ref _pattern);
                 _tellTicks = _pattern.TellTicks;
+                _idleUseTicks = 0;
+                Feinted = false;
                 _betweenUses = 0;
                 _lastPatternUses = UsesStartedTotal;
                 PatternUseIndex = 0;
@@ -688,6 +705,17 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                     return true;
                 }
 
+                if (AbortCut && _useCategory == WeaponCategory.SwingMelee)
+                {
+                    // The server rejected the cut at release. Clear the held native use before it can fire a beam.
+                    CancelNativeUse();
+                    Feinted = true;
+                    CurrentUsePhase = UsePhase.Recovery;
+                    _phaseTicks = 0;
+                    _recoveryTicks = 26;
+                    return false;
+                }
+
                 // Release: this tick's run plays the use from where it was held. The skipped shot fires on it — itemTime
                 // forced to 0, and shootsEveryUse weapons (which only shoot on the start run) told to shoot this once.
                 CurrentUsePhase = UsePhase.Using;
@@ -726,6 +754,27 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                 int burstMax = _pattern.BurstMax;
 
                 bool burstCountReached = usesThisBurst >= burstMax;
+
+                // ItemCheck owns the shot interval, including multi-shot animations and reuse delays.
+                if (_pattern.BurstTicks > 0 && _phaseTicks >= _pattern.BurstTicks)
+                {
+                    burstCountReached = true;
+                }
+
+                if (handsFree && UsesStartedTotal == _lastPatternUses)
+                {
+                    _idleUseTicks++;
+                }
+                else
+                {
+                    _idleUseTicks = 0;
+                }
+
+                if (_idleUseTicks > Math.Max(30, weapon.reuseDelay + 8))
+                {
+                    LastUseFailed = true;
+                    burstCountReached = true;
+                }
                 bool staminaLeft = StaminaCurrent > 0f;
                 bool isChannel = _useCategory == WeaponCategory.Channelled;
                 bool wantsUse;
@@ -737,7 +786,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
                         _channelTicks++;
                     }
 
-                    wantsUse = _channelTicks < _pattern.ChannelTicks;
+                    wantsUse = _channelTicks < _pattern.ChannelTicks && !LastUseFailed;
                 }
                 else
                 {
@@ -808,6 +857,7 @@ namespace tsorcRevamp.NPCs.FriendlyPuppets
             // Recovery.
             if (_phaseTicks >= _recoveryTicks)
             {
+                Feinted = false;
                 CurrentUsePhase = UsePhase.Ready;
                 _phaseTicks = 0;
             }

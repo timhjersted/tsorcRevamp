@@ -333,7 +333,7 @@ namespace tsorcRevamp.NPCs.Invaders
         private void SpawnSeam(Vector2 start, Vector2 end)
         {
             int index = Projectile.NewProjectile(NPC.GetSource_FromAI(), start, Vector2.Zero,
-                ModContent.ProjectileType<AbyssalMeridianSeam>(), EnemyDamage.Projectile(300), 3, Main.myPlayer,
+                ModContent.ProjectileType<AbyssalMeridianSeam>(), ExpertDamage.Projectile(300), 3, Main.myPlayer,
                 NPC.whoAmI, 0, _encounterId);
             if (index >= 0 && index < Main.maxProjectiles && Main.projectile[index].ModProjectile is AbyssalMeridianSeam seam)
             { seam.End = end; Main.projectile[index].netUpdate = true; }

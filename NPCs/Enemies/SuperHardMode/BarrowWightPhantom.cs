@@ -30,7 +30,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
     class BarrowWightPhantom : PuppetNPC, IHumanoidMeleeHitEffects
     {
         #region Tuning constants
-        // Declared Expert Mode damage before player defense (EnemyDamage.Projectile). ESTIMATE.
+        // Declared Expert Mode damage before player defense (ExpertDamage.Projectile). ESTIMATE.
         public const int CutDamage = 150;
 
         // EnemyBarrowWightSword: 52x52, grip texels ~5-7 along the diagonal → grip (6,45); grip-to-tip (51-6)·√2 ≈ 64px.
@@ -125,7 +125,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
         protected override int MeleeWeaponItemType => ModContent.ItemType<EnemyBarrowWightSword>();
         protected override int RangedWeaponItemType => -1;
-        protected override int MeleeDamage => EnemyDamage.Projectile(CutDamage);
+        protected override int MeleeDamage => ExpertDamage.Projectile(CutDamage);
         protected override int RangedDamage => 0;
         protected override WeaponArchetype MeleeArchetype => WeaponArchetype.Broadsword;
         protected override Vector2 MeleeHandleNorm => SwordHandleNorm;

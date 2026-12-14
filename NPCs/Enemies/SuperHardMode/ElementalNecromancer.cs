@@ -940,7 +940,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             if (authority)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), palm, lockedAim * SigilSpeed,
-                    ModContent.ProjectileType<ElementalNecromancerDeathSigil>(), EnemyDamage.Projectile(SigilExpertDamage), 1f, Main.myPlayer);
+                    ModContent.ProjectileType<ElementalNecromancerDeathSigil>(), ExpertDamage.Projectile(SigilExpertDamage), 1f, Main.myPlayer);
             }
 
             if (!Main.dedServ)
@@ -1046,7 +1046,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
                     Vector2 columnCenter = markGround[i] - new Vector2(0f, ElementalEruptionColumn.Height / 2f);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), columnCenter, Vector2.Zero,
-                        ModContent.ProjectileType<ElementalEruptionColumn>(), EnemyDamage.Projectile(EruptionExpertDamage), 0f, Main.myPlayer);
+                        ModContent.ProjectileType<ElementalEruptionColumn>(), ExpertDamage.Projectile(EruptionExpertDamage), 0f, Main.myPlayer);
                 }
             }
 
