@@ -1854,8 +1854,10 @@ Mods: {
 					'''
 					这种珍贵的宝石不可思议的具备察觉正在迫近的死亡的能力
 					{$CommonItemTooltip.LifeThreshold}{$CommonItemTooltip.IncreasesDefenseBy@1}
-					{$CommonItemTooltip.DRStat@2}
 					'''
+				// stale, pending rewrite: {$CommonItemTooltip.DRStat@2}
+				// this line described the old ring effect and needed a 3rd format arg the item no longer supplies;
+				// the ring now buffs ranged projectiles by travel time, so the whole tooltip needs rewording.
 			}
 
 			Celestriad: {
@@ -2713,13 +2715,13 @@ Mods: {
 					亚尔特留斯的附魔头盔
 					{$CommonItemTooltip.PercentIncreasedMeleeCritChance}
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
-					Allows you to use items while dodgerolling
-					Increase additional {0}x melee damage while dodgerolling
+					允许你在翻滚时使用武器
+					翻滚时额外增加 {0} 倍近战伤害
 					{$CommonItemTooltip.DRStat@1}
 					{$CommonItemTooltip.AggroBoost}
-					''' */
+					'''
 			}
 
 			ArtoriasArmor: {
@@ -2728,8 +2730,6 @@ Mods: {
 					'''
 					亚尔特留斯的附魔盔甲
 					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}允许你在翻滚时使用武器
-					翻滚时额外增加 {1} 倍近战伤害
 					'''
 			}
 
@@ -3207,8 +3207,6 @@ Mods: {
 					'''
 					一位失落王子的盔甲
 					{$CommonItemTooltip.PercentIncreasedMeleeSpeed}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.Melee.FlatDmg@1}
-					一件稽古衣也会触发该套装效果
 					'''
 			}
 
@@ -3228,12 +3226,12 @@ Mods: {
 					这就是著名的星之头盔
 					{$CommonItemTooltip.PercentIncreasedMeleeCritChance}
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.DRStat}
 					{$CommonItemTooltip.Melee.FlatDmg@1}
-					A Gi will also proc this set bonus
-					''' */
+					一件稽古衣也会触发该套装效果
+					'''
 			}
 
 			BlackBeltHairStyle: {
@@ -3243,13 +3241,13 @@ Mods: {
 					你是禅宗艺术大师！与道合一
 					{$CommonItemTooltip.PercentIncreasedMeleeCritChance}
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.PercentIncreasedMeleeSpeed}
 					{$CommonItemTooltip.LifeRegen@1}
 					{$CommonItemTooltip.DefenseCap@2}
-					Resistance is converted into movement speed(1 : {3})
-					''' */
+					抵抗力以（1 : {3}）的比例转化为移动速度
+					'''
 			}
 
 			BlackBeltGiPants: {
@@ -3259,14 +3257,7 @@ Mods: {
 
 			BlackBeltGiTop: {
 				DisplayName: 黑带衣
-				Tooltip:
-					'''
-					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.PercentIncreasedMeleeSpeed@1}
-					{$CommonItemTooltip.LifeRegen@3}
-					{$CommonItemTooltip.DefenseCap@2}
-					抵抗力以（1 : {4}）的比例转化为移动速度
-					'''
+				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeDamage}"
 			}
 
 			CrystalArmor: {
@@ -3284,16 +3275,13 @@ Mods: {
 					'''
 					由水晶切割而成的炫目盔甲
 					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.CritDmg@3}
-					{$CommonItemTooltip.DRStat@1}
-					{$CommonItemTooltip.LifeThreshold@2}由该套装提供的抵抗力翻倍
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.CritDmg}
 					{$CommonItemTooltip.DRStat@1}
-					{$CommonItemTooltip.LifeThreshold@2}Resistance provided by the set is doubled
-					''' */
+					{$CommonItemTooltip.LifeThreshold@2}由该套装提供的抵抗力翻倍
+					'''
 			}
 
 			CrystalSightedHelmet: {
@@ -3302,17 +3290,14 @@ Mods: {
 					'''
 					由水晶切割而成的炫目盔甲
 					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.CritDmg@3}
-					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@1}
-					{$CommonItemTooltip.LifeThreshold@2}由该套装提供的近战速度翻倍
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.CritDmg}
 					{$CommonItemTooltip.DRStat@3}
 					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@1}
-					{$CommonItemTooltip.LifeThreshold@2}Melee Speed provided by the set is doubled
-					''' */
+					{$CommonItemTooltip.LifeThreshold@2}由该套装提供的近战速度翻倍
+					'''
 			}
 
 			CrystalGreaves: {
@@ -3471,24 +3456,18 @@ Mods: {
 			MagmaHelmet: {
 				DisplayName: 岩浆头盔
 				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeCritChance}"
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.DRStat@1}
-					Hitting burning enemies ignites them
-					Ignited enemies take {0} more damage each hit and burn horribly
-					Cannot be set on fire
-					''' */
+					击中燃烧的敌人会炙烤他们
+					被炙烤的敌人额外受到 {0} 点伤害，同时对它们造成更猛烈的燃烧效果
+					免疫着火
+					'''
 			}
 
 			MagmaBreastplate: {
 				DisplayName: 岩浆胸甲
-				Tooltip:
-					'''
-					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}击中燃烧的敌人会炙烤他们
-					被炙烤的敌人额外受到 {1} 点伤害，同时对它们造成更猛烈的燃烧效果
-					免疫着火
-					'''
+				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeDamage}"
 			}
 
 			MagmaGreaves: {
@@ -3527,21 +3506,14 @@ Mods: {
 
 			ShadowNinjaMask: {
 				DisplayName: 暗影忍者面具
-				Tooltip:
-					'''
-					{$CommonItemTooltip.PercentIncreasedMeleeCritChance}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.DefenseCap@2}
-					抵抗力以（1 : {4}）的比例转化为移动速度
-					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@1}
-					{$CommonItemTooltip.LifeRegen@3}
-					'''
-				/* TooltipSetBonus:
+				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeCritChance}"
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.DefenseCap}
-					Resistance is converted into movement speed(1 : {1})
+					抵抗力以（1 : {1}）的比例转化为移动速度
 					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@2}
 					{$CommonItemTooltip.LifeRegen@3}
-					''' */
+					'''
 			}
 
 			ShadowNinjaTop: {
@@ -3560,18 +3532,14 @@ Mods: {
 					'''
 					{$CommonItemTooltip.PercentIncreasedMeleeCritChance}
 					{$CommonItemTooltip.PercentIncreasedMeleeDamage@1}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.DefenseCap@3}
-					抵抗力以（1 : {5}）的比例转化为移动速度
-					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@2}
-					{$CommonItemTooltip.LifeRegen@4}
 					'''
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.DefenseCap}
-					Resistance is converted into movement speed(1 : {1})
+					抵抗力以（1 : {1}）的比例转化为移动速度
 					{$CommonItemTooltip.PercentIncreasedMeleeSpeed@2}
 					{$CommonItemTooltip.LifeRegen@3}
-					''' */
+					'''
 			}
 
 			AbyssalNinjaTop: {
@@ -6695,8 +6663,8 @@ Mods: {
 				Tooltip:
 					'''
 					一种在玩家周围施放大魔法盾的咒语
-					在 {1} 秒内提高 {0} 点对魔法的防御力
-					{$CommonItemTooltip.Cooldown@2}
+					在 {0} 秒内提高 {2} 点对魔法的防御力
+					{$CommonItemTooltip.Cooldown@1}
 					{$CommonItemTooltip.UniqueBarrier}
 					'''
 			}
@@ -8977,28 +8945,23 @@ Mods: {
 			PortlyPlateHelmet: {
 				DisplayName: 臃肿板甲的头盔
 				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeCritChance}"
-				/* TooltipSetBonus:
+				TooltipSetBonus:
 					'''
 					{$CommonItemTooltip.DRStat@5}
 					{$CommonItemTooltip.LifeRegen}
 					{$CommonItemTooltip.NoKnockback}
 					{$CommonItemTooltip.LifeThreshold@1}{$CommonItemTooltip.LifeRegen@2}
-					Allows you to damage enemies by rolling through them
-					{3} melee damage
-					{4}% critical strike chance
-					Insane knockback
-					''' */
+					'''
+				// untranslated:
+				// Allows you to damage enemies by rolling through them
+				// {3} melee damage
+				// {4}% critical strike chance
+				// Insane knockback
 			}
 
 			PortlyPlateChestplate: {
 				DisplayName: 臃肿板甲的护胸
-				Tooltip:
-					'''
-					{$CommonItemTooltip.PercentIncreasedMeleeDamage}
-					{$CommonItemTooltip.SetBonus}{$CommonItemTooltip.LifeRegen@1}
-					{$CommonItemTooltip.NoKnockback}
-					{$CommonItemTooltip.LifeThreshold@2}{$CommonItemTooltip.LifeRegen@3}
-					'''
+				Tooltip: "{$CommonItemTooltip.PercentIncreasedMeleeDamage}"
 			}
 
 			PortlyPlateGreaves: {

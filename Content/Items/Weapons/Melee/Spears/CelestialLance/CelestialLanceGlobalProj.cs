@@ -8,9 +8,9 @@ public class CelestialLanceGlobalProj : GlobalProjectile
 {
     public override bool PreAI(Projectile projectile)
     {
-        if (projectile.type == ProjectileID.StarVeilStar && projectile.ai[1] != 0)
+        if (projectile.type == ProjectileID.StarVeilStar && projectile.ai[2] > 0f)
         {
-            projectile.CritChance = (int)projectile.ai[1];
+            projectile.CritChance = (int)projectile.ai[2];
             projectile.DamageType = DamageClass.Melee;
         }
         return base.PreAI(projectile);

@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
+using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Melee;
 
 namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.CelestialLance
@@ -41,14 +42,16 @@ namespace tsorcRevamp.Content.Items.Weapons.Melee.Spears.CelestialLance
                     int starDamage = (int)(hit.SourceDamage * 0.45f); 
                     int starType = Main.rand.NextBool(2) ? ProjectileID.StarCloakStar : ProjectileID.BeeCloakStar;
 
-                    Projectile.NewProjectile(
-                        Projectile.GetSource_FromThis(), 
-                        starSpawnPos,                  
-                        starVelocity * 2.2f,            
-                        starType,                       
-                        starDamage,                    
-                        3f,                             
-                        Projectile.owner                
+                    Projectile star = Projectile.NewProjectileDirect(
+                        Projectile.GetSource_FromThis(),
+                        starSpawnPos,
+                        starVelocity * 2.2f,
+                        starType,
+                        starDamage,
+                        3f,
+                        Projectile.owner,
+                        0f,
+                        target.Center.Y
                     );
                 }
             }
