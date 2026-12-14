@@ -745,7 +745,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             //Spawn in the partners of various bosses
             if (id == ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMage>())
             {
-                SpawnBoss(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>());
+                SpawnBoss(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>());
             }
 
             if (id == ModContent.NPCType<NPCs.Bosses.SuperHardMode.GhostWyvernMage.WyvernMageShadow>())

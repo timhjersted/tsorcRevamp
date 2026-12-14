@@ -328,6 +328,12 @@ namespace tsorcRevamp.NPCs.Invaders
         /// This enlarges the puppet, armor, accessories, and custom held-weapon layer together
         /// without changing the NPC hitbox or any combat reach calculations.</summary>
         protected virtual float PuppetDrawScale => 1f;
+
+        /// <summary>Tilt of the whole drawn puppet in radians, turned about the middle of the rig. Visual only.</summary>
+        protected virtual float PuppetDrawRotation => 0f;
+
+        /// <summary>Pins the legs to the seated mount frame, for a puppet riding another NPC instead of a Mount.</summary>
+        protected virtual bool SitsAstride => false;
         /// <summary>Visual-only world-space offset applied to the complete puppet rig, including its
         /// held weapon. It does not move the NPC hitbox; use for small authored tell vibrations.</summary>
         protected virtual Vector2 PuppetVisualOffset => Vector2.Zero;
@@ -2527,6 +2533,14 @@ namespace tsorcRevamp.NPCs.Invaders
         protected virtual float BackArmPivotOffsetX => 0f;
         internal virtual float BodyOpacity => 1f;
 
+        /// <summary>Drops the bare-body layers while BodyOpacity is below 1. Each layer fades on its own, so skin shows through
+        /// a translucent outfit. Only for puppets whose outfit covers the whole body; an exposed face would vanish.</summary>
+        internal virtual bool HidesSkinWhileTranslucent => false;
+
+        /// <summary>Extra draw scale for the head armor alone, about the neck, for masks whose art is wider than the body.
+        /// Any value but 1 also hides the bare face, which the resized mask no longer covers exactly.</summary>
+        internal virtual float HeadArmorDrawScale => 1f;
+
         private float BackHandPoseRotation
         {
             get
@@ -3054,6 +3068,9 @@ namespace tsorcRevamp.NPCs.Invaders
             && _meleeComboStepIndex < _activeMeleeCombo.Steps.Length
                 ? _activeMeleeCombo.Steps[_meleeComboStepIndex].ReachMult
                 : 1f;
+        /// <summary>A step of the running combo's own copy, with customizations and step edits applied.
+        /// Callers pass an index inside the combo, e.g. ShouldContinueMeleeCombo's nextStepIndex.</summary>
+        protected MeleeComboStep ActiveMeleeComboStepAt(int stepIndex) => _activeMeleeCombo.Steps[stepIndex];
         /// <summary>Called after a step completes but before its next step is scheduled. Returning
         /// false ends the combo in normal recovery, enabling honest hit-confirmed branches.
         /// Multiplayer: server only — clients predict the continuation and adopt a refusal.</summary>
@@ -8237,7 +8254,12 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             float heightMult = step.LeapHeightMult > 0f ? step.LeapHeightMult : 1f;
             float forwardMult = step.LeapForwardSpeedMult > 0f ? step.LeapForwardSpeedMult : 1f;
-            float airtime = 2f * LeapAttackUpSpeed * heightMult / 0.3f;
+            // The fall from the apex is shorter when LeapDescentGravityMult boosts it: ascent and descent both
+            // start or end at zero vertical speed, so the descent lasts ascent / sqrt(gravity multiplier).
+            float ascentTicks = LeapAttackUpSpeed * heightMult / 0.3f;
+            float descentGravityMult = step.LeapDescentGravityMult > 0f ? step.LeapDescentGravityMult : 1f;
+            float descentTicks = ascentTicks / (float)Math.Sqrt(descentGravityMult);
+            float airtime = ascentTicks + descentTicks;
             float maximumTravel = airtime * LeapAttackForwardSpeed * forwardMult;
             float bladeReach = ComboReachBase * 0.7f * step.ReachMult;
             // Leave a small margin for uneven ground and motion after the ascent lock.
@@ -12099,6 +12121,11 @@ namespace tsorcRevamp.NPCs.Invaders
                 }
             }
 
+            if (SitsAstride)
+            {
+                legRow = 6;
+            }
+
             _puppet.bodyFrame = new Rectangle(0, FrameHeight * bodyRow, 40, FrameHeight);
             _puppet.legFrame  = new Rectangle(0, FrameHeight * legRow,  40, FrameHeight);
         }
@@ -12319,7 +12346,8 @@ namespace tsorcRevamp.NPCs.Invaders
                 _puppet.firstFractalAfterImageOpacity = bodyOpacity;
             }
 
-            Main.PlayerRenderer.DrawPlayer(Main.Camera, _puppet, PuppetDrawPosition, 0f, Vector2.Zero, 0f, PuppetDrawScale);
+            Vector2 rotationOrigin = new Vector2(PuppetVisualWidth, PuppetVisualHeight) * 0.5f;
+            Main.PlayerRenderer.DrawPlayer(Main.Camera, _puppet, PuppetDrawPosition, PuppetDrawRotation, rotationOrigin, 0f, PuppetDrawScale);
             _puppet.isFirstFractalAfterImage = previousFractal;
             _puppet.firstFractalAfterImageOpacity = previousOpacity;
             DrawingPuppetFor = null;
@@ -13011,7 +13039,7 @@ namespace tsorcRevamp.NPCs.Invaders
         private Vector2[] _spectralOldPositions;
         private readonly List<DrawData> _spectralDrawCache = new List<DrawData>();
 
-        private void UpdateSpectralHistory()
+        protected void UpdateSpectralHistory()
         {
             if (Main.dedServ || !HasSpectralOverlay)
             {

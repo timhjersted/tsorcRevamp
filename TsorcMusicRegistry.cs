@@ -289,7 +289,7 @@ namespace tsorcRevamp
             Register("Artorias", "Boss6", "Boss6", MusicID.Boss2);
             Register("Witchking", "Boss14", "Boss14", MusicID.Boss2);
             Register("Blight", "Pillars", "Boss19", MusicID.Boss2);
-            RegisterGroup(new[] { "WyvernMage", "MechaDragonHead" }, "Boss12", "Boss12", MusicID.Boss2);
+            RegisterGroup(new[] { "WyvernMage", "WyvernMageDiscipleHead" }, "Boss12", "Boss12", MusicID.Boss2);
             RegisterGroup(new[] { "Gaibon", "Slogra" }, "Boss7", "Boss7", MusicID.Boss2);
             RegisterGroup(new[] { "SerrisHead", "SerrisX" }, "Boss19", "Boss19", MusicID.Boss2);
             RegisterGroup(new[] { "EarthFiendLich", "EarthFiendLichOld", "LichKingSerpentHead" }, "Boss16", "Boss4", MusicID.Boss2);

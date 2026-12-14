@@ -273,7 +273,7 @@
   "category": "location"
 }
 {
-  "text": "- 你找到了阿卓迪斯的神殿 - --NEWLINE   --NEWLINE 你每击败一个恶魔之神（共计有8个）就会获得一块碎片，把它们和这箱子中的材料结合起来，制造出阿卓迪斯的召唤物。 --NEWLINE   --NEWLINE 召唤物将削弱阿卓迪斯的力量，这能给你一个击败他的机会。 --NEWLINE   --NEWLINE \u0022是时候结束这一切了。\u0022",
+  "text": "Miakoda：\u0022这是他的神殿，瑞德。我已经能在思绪中感觉到他了。 --NEWLINE   --NEWLINE 七位恶魔之神，每一位都留下了一块碎片。 --NEWLINE 把它们与这箱中所藏之物合而为一，他的诅咒便无法侵入你。 --NEWLINE   --NEWLINE 没有它，不要去见他。\u0022",
   "tileX": 1400,
   "tileY": 325,
   "textWidth": 880,

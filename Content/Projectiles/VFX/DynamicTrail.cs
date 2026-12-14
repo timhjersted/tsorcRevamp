@@ -495,6 +495,24 @@ namespace tsorcRevamp.Content.Projectiles.VFX
         }
         public virtual void SetEffectParameters(Effect effect) { }
 
+        /// <summary>
+        /// PixelGrid for pixelated trail shaders. Measures the points that will really be drawn, because trails with
+        /// their own AI can leave trailCurrentLength out of date, which would stretch the blocks along the trail.
+        /// </summary>
+        protected Vector4 TrailPixelGrid(float blockSize)
+        {
+            float drawnLength = 0f;
+            int firstPoint = Math.Max(0, trailPositions.Count - MaxVertexStripPoints);
+
+            for (int i = firstPoint + 1; i < trailPositions.Count; i++)
+            {
+                drawnLength += Vector2.Distance(trailPositions[i - 1], trailPositions[i]);
+            }
+
+            // WidthFunction is a half width, so the strip is twice as wide.
+            return UsefulFunctions.PixelGrid(new Vector2(drawnLength, trailWidth * 2f), blockSize);
+        }
+
         protected virtual bool IncludeStripBacksides => true;
 
         BasicEffect basicEffect;

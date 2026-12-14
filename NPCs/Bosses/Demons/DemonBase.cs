@@ -5,10 +5,13 @@ using System.Collections.Generic;
 using System.IO;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.GameContent;
+using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
+using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
@@ -704,8 +707,57 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             weaponRig = new DemonBodyRig(Mod, Tier);
         }
 
+        // Souls for a wild kill: a boss pays souls once per world, a wild one on every kill. Set after Expert value scaling,
+        // so Expert souls = value x DarkSoulPlayer.DefaultSoulMult (0.04).
+        const int WildSouls = 20000;
+        const float WildSoulValue = WildSouls / DarkSoulPlayer.DefaultSoulMult;
+
+        /// <summary>
+        /// Spawned naturally in the Primordial Age: the same fight, but an ordinary enemy. It despawns when left behind, does not count
+        /// as a living boss (which would stop every other spawn), drops no boss loot, and its death is not a boss kill. Server-decided, synced.
+        /// </summary>
+        public bool Wild;
+
+        public override void OnSpawn(IEntitySource source)
+        {
+            if (source is EntitySource_SpawnNPC && tsorcRevampWorld.PrimordialAge)
+            {
+                Wild = true;
+                ApplyWildState();
+                NPC.netUpdate = true;
+            }
+        }
+
+        // Runs after SetDefaults/ScaleStats, so Primordial health already applied while NPC.boss was still true is kept.
+        void ApplyWildState()
+        {
+            NPC.boss = false;
+            NPC.value = WildSoulValue;
+        }
+
+        /// <summary>Boss loot for Defiled/Oolacile goes behind this: a wild demon drops none of it.</summary>
+        protected sealed class NotWildDemonCondition : IItemDropRuleCondition
+        {
+            public bool CanDrop(DropAttemptInfo info)
+            {
+                bool wild = info.npc != null && info.npc.ModNPC is DemonBase demon && demon.Wild;
+                return !wild;
+            }
+
+            public bool CanShowItemDropInUI()
+            {
+                return true;
+            }
+
+            public string GetConditionDescription()
+            {
+                return null;
+            }
+        }
+
         public override void SendExtraAI(BinaryWriter writer)
         {
+            writer.Write(Wild);
             writer.Write((byte)State);
             writer.Write(AttackTimer);
             writer.Write(AttackCooldown);
@@ -771,6 +823,12 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             int previousTimer = AttackTimer;
             int previousGrabSequence = grabSequence;
             int previousGrabVictim = grabVictim;
+            Wild = reader.ReadBoolean();
+            if (Wild)
+            {
+                ApplyWildState();
+            }
+
             State = (DemonAttack)reader.ReadByte();
             AttackTimer = reader.ReadInt32();
             AttackCooldown = reader.ReadInt32();

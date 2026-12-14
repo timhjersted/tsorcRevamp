@@ -10,6 +10,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 {
     class EnemyAttraidiesBlackFire : Projectiles.VFX.DynamicTrail
     {
+        private static readonly Color TearSparkColor = new Color(225, 170, 255);
+        private static readonly Color TearSmokeColor = new Color(45, 25, 65);
+
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EnemyBlackFire));
 
         public override void SetStaticDefaults()
@@ -35,7 +38,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             collisionPadding = 0;
             collisionEndPadding = 1;
             collisionFrequency = 2;
-            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/BlackFireball", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/BlackFireballPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
         }
 
         public override void AI()
@@ -82,26 +85,53 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
                 // Align projectile facing with velocity normal
                 Projectile.rotation = (float)Math.Atan2(Projectile.velocity.Y, Projectile.velocity.X) - 2.355f;
 
-                if (Main.rand.NextBool(5))
+                SpawnTrailDust(Projectile);
+            }
+        }
+
+        /// <summary>Fine purple embers, pale sparks and dark smoke behind a tear, spread along the last tick's travel.</summary>
+        internal static void SpawnTrailDust(Projectile projectile)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // One mote per 5px travelled keeps the trail continuous at any speed.
+            int emberCount = Math.Clamp((int)(projectile.velocity.Length() / 5f), 2, 8);
+            for (int i = 0; i < emberCount; i++)
+            {
+                int dustType = DustID.PurpleTorch;
+                if (i % 2 == 0)
                 {
-                    // Render fire particles [every frame]
-                    int particle = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 54, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f, 160, default(Color), 3f);
-                    Main.dust[particle].noGravity = true;
-                    Main.dust[particle].velocity *= 1.4f;
-                    int lol = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 58, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f, 160, default(Color), 3f);
-                    Main.dust[lol].noGravity = true;
-                    Main.dust[lol].velocity *= 1.4f;
+                    dustType = DustID.ShadowbeamStaff;
                 }
 
-                // Render smoke particles [every other frame]
-                if (Projectile.timeLeft % 4 == 0)
-                {
-                    int particle2 = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 1, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f - 1f, 180, default(Color), 1f + (float)Main.rand.Next(2));
-                    Main.dust[particle2].noGravity = true;
-                    Main.dust[particle2].noLight = true;
-                    Main.dust[particle2].fadeIn = 3f;
-                }
+                float stepBack = (i + Main.rand.NextFloat()) / emberCount;
+                Vector2 spawnPoint = projectile.Center - projectile.velocity * stepBack + Main.rand.NextVector2Circular(9f, 9f);
+                Vector2 velocity = projectile.velocity * 0.1f + Main.rand.NextVector2Circular(0.9f, 0.9f);
+                Dust ember = Dust.NewDustPerfect(spawnPoint, dustType, velocity, 40, default, Main.rand.NextFloat(0.8f, 1.2f));
+                ember.noGravity = true;
             }
+
+            Vector2 sparkPoint = projectile.Center + Main.rand.NextVector2Circular(10f, 10f);
+            Vector2 sparkVelocity = projectile.velocity * 0.15f + Main.rand.NextVector2Circular(2f, 2f);
+            Dust spark = Dust.NewDustPerfect(sparkPoint, DustID.TintableDustLighted, sparkVelocity, 0, TearSparkColor, Main.rand.NextFloat(0.5f, 0.8f));
+            spark.noGravity = true;
+
+            if (projectile.timeLeft % 3 == 0)
+            {
+                SpawnTearSmoke(projectile.Center, 0.8f);
+            }
+        }
+
+        private static void SpawnTearSmoke(Vector2 point, float speed)
+        {
+            Vector2 spawnPoint = point + Main.rand.NextVector2Circular(9f, 9f);
+            Dust smoke = Dust.NewDustPerfect(spawnPoint, DustID.Smoke, Main.rand.NextVector2Circular(speed, speed), 130, TearSmokeColor, Main.rand.NextFloat(0.5f, 0.7f));
+            smoke.noGravity = true;
+            smoke.noLight = true;
+            smoke.fadeIn = Main.rand.NextFloat(1f, 1.25f);
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
@@ -148,20 +178,40 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
                 velX *= len + var;
                 velY *= len + var;
 
-                //if(projectile.owner == Main.myPlayer) Projectile.NewProjectile(Projectile.GetSource_FromThis(), projectile.position.X + (float)(projectile.width-5), projectile.position.Y + (float)(projectile.height-5), 0, 0, flam, 72, 0, projectile.owner);
-                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X, Projectile.position.Y, velX, velY, flam, Projectile.damage, 0, Projectile.owner);
+                // This runs on every machine. Only the owner (the server in multiplayer) spawns, and the spawn is synced.
+                if (Projectile.owner == Main.myPlayer)
+                {
+                    Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.position.X, Projectile.position.Y, velX, velY, flam, Projectile.damage, 0, Projectile.owner);
+                }
             }
 
 
-            // create glowing red embers that fill the explosion's radius
-            for (int i = 0; i < 30; i++)
+            if (!Main.dedServ)
             {
-                float velX = 2f - ((float)Main.rand.Next(20)) / 5f;
-                float velY = 2f - ((float)Main.rand.Next(20)) / 5f;
-                velX *= 4f;
-                velY *= 4f;
-                int p = Dust.NewDust(new Vector2(Projectile.position.X - (float)(Projectile.width >> 1), Projectile.position.Y - (float)(Projectile.height >> 1)), Projectile.width, Projectile.height, 54, velX, velY, 160, default(Color), 1.5f);
-                int p2 = Dust.NewDust(new Vector2(Projectile.position.X - (float)(Projectile.width >> 1), Projectile.position.Y - (float)(Projectile.height >> 1)), Projectile.width, Projectile.height, 58, velX, velY, 160, default(Color), 1.5f);
+                for (int i = 0; i < 32; i++)
+                {
+                    int dustType = DustID.PurpleTorch;
+                    if (i % 2 == 0)
+                    {
+                        dustType = DustID.ShadowbeamStaff;
+                    }
+
+                    Vector2 velocity = Main.rand.NextVector2Unit() * Main.rand.NextFloat(1.5f, 7f);
+                    Dust ember = Dust.NewDustPerfect(Projectile.Center, dustType, velocity, 40, default, Main.rand.NextFloat(0.9f, 1.35f));
+                    ember.noGravity = true;
+                }
+
+                for (int i = 0; i < 16; i++)
+                {
+                    Vector2 velocity = Main.rand.NextVector2Unit() * Main.rand.NextFloat(6f, 11f);
+                    Dust spark = Dust.NewDustPerfect(Projectile.Center, DustID.TintableDustLighted, velocity, 0, TearSparkColor, Main.rand.NextFloat(0.5f, 0.85f));
+                    spark.noGravity = true;
+                }
+
+                for (int i = 0; i < 9; i++)
+                {
+                    SpawnTearSmoke(Projectile.Center, 2f);
+                }
             }
 
             // terminate projectile
@@ -189,6 +239,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             Color shaderColor = Color.DarkViolet;
             shaderColor = UsefulFunctions.ShiftColor(shaderColor, timeFactor, 0.03f);
             effect.Parameters["shaderColor"].SetValue(shaderColor.ToVector4());
+            effect.Parameters["PixelGrid"].SetValue(TrailPixelGrid(5f));
             effect.Parameters["WorldViewProjection"].SetValue(GetWorldViewProjectionMatrix());
         }
     }

@@ -188,6 +188,9 @@ namespace tsorcRevamp.UI
             npcList.Top.Set(275, 0);
             npcList.Width.Set(280, 0);
             npcList.Height.Set(285, 0);
+            // Gapless full-height rows, kept in the alphabetical order PopulateList builds (see SpawnPointConfigUIState).
+            npcList.ListPadding = 0f;
+            npcList.ManualSortMethod = (items) => { };
             panel.Append(npcList);
 
             scrollbar = new UIScrollbar();
@@ -319,9 +322,14 @@ namespace tsorcRevamp.UI
 
             matchingNpcs.Sort((npc1, npc2) => string.Compare(npc1.TypeName, npc2.TypeName, StringComparison.OrdinalIgnoreCase));
 
+            List<UIElement> rows = new List<UIElement>();
             foreach (var npc in matchingNpcs)
             {
+                // Full-width, full-height row: a bare UIText only hit-tests its name's width and top 13.6px.
                 UIText npcItem = new UIText(npc.TypeName, 0.85f);
+                npcItem.Width.Set(0f, 1f);
+                npcItem.Height.Set(SpawnPointConfigUIState.SearchRowHeight, 0f);
+                npcItem.TextOriginX = 0f;
                 npcItem.TextColor = Color.White;
                 npcItem.OnMouseOver += (UIMouseEvent evt, UIElement listeningElement) => {
                     npcItem.TextColor = Color.Gold;
@@ -331,14 +339,19 @@ namespace tsorcRevamp.UI
                 };
                 int type = npc.type;
                 string typeName = npc.TypeName;
-                npcItem.OnLeftClick += (UIMouseEvent evt, UIElement listeningElement) => {
+
+                // Select on press: OnLeftClick also needs the release inside the row, which a hurried click misses.
+                npcItem.OnLeftMouseDown += (UIMouseEvent evt, UIElement listeningElement) => {
                     SelectedNpcType = type;
                     QuickAddMode = true; // place => new single-NPC event
                     Main.NewText("Quick Add: " + typeName + " on cursor. Left click to drop (keeps placing), right click to stop.");
                     // Stay open for repeated placement.
                 };
-                npcList.Add(npcItem);
+                rows.Add(npcItem);
             }
+
+            // One sort + layout pass; Add() re-sorts and re-measures every row per call.
+            npcList.AddRange(rows);
         }
 
         public void Show()

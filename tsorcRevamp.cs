@@ -222,7 +222,7 @@ namespace tsorcRevamp
         public static List<int> JuvenileJungleWyvernSegments;
         public static List<int> ParasyticWormSegments;
         public static List<int> SerpentOfTheAbyssSegments;
-        public static List<int> MechaDragonSegments;
+        public static List<int> WyvernMageDiscipleSegments;
         public static List<int> SerrisSegments;
         public static List<int> GhostDragonSegments;
         public static List<int> HellkiteDragonSegments;
@@ -1682,14 +1682,14 @@ namespace tsorcRevamp
             ModContent.NPCType<SerpentOfTheAbyssTail>()
         };
 
-            MechaDragonSegments = new List<int>() //Wyvern Mage's Dragon
+            WyvernMageDiscipleSegments = new List<int>() //Wyvern Mage's Dragon
         {
-            ModContent.NPCType<MechaDragonHead>(),
-            ModContent.NPCType<MechaDragonBody>(),
-            ModContent.NPCType<MechaDragonBody2>(),
-            ModContent.NPCType<MechaDragonBody3>(),
-            ModContent.NPCType<MechaDragonLegs>(),
-            ModContent.NPCType<MechaDragonTail>()
+            ModContent.NPCType<WyvernMageDiscipleHead>(),
+            ModContent.NPCType<WyvernMageDiscipleBody>(),
+            ModContent.NPCType<WyvernMageDiscipleBody2>(),
+            ModContent.NPCType<WyvernMageDiscipleBody3>(),
+            ModContent.NPCType<WyvernMageDiscipleLegs>(),
+            ModContent.NPCType<WyvernMageDiscipleTail>()
         };
 
             SerrisSegments = new List<int>()
@@ -2084,7 +2084,7 @@ namespace tsorcRevamp
                 WormNPCs.AddRange(JuvenileJungleWyvernSegments);
                 WormNPCs.AddRange(ParasyticWormSegments);
                 WormNPCs.AddRange(SerpentOfTheAbyssSegments);
-                WormNPCs.AddRange(MechaDragonSegments);
+                WormNPCs.AddRange(WyvernMageDiscipleSegments);
                 WormNPCs.AddRange(SerrisSegments);
                 WormNPCs.AddRange(GhostDragonSegments);
                 WormNPCs.AddRange(HellkiteDragonSegments);
@@ -3798,13 +3798,13 @@ namespace tsorcRevamp
                     nameof(WyvernMage),
                     8.4f, // Tier (look above)
                     () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<WyvernMage>())), // Downed variable (the one keeping track the boss has been defeated once)
-                    new List<int>() { ModContent.NPCType<WyvernMage>(), ModContent.NPCType<MechaDragonHead>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody2>(), ModContent.NPCType<MechaDragonBody3>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonTail>() },
+                    new List<int>() { ModContent.NPCType<WyvernMage>(), ModContent.NPCType<WyvernMageDiscipleHead>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody2>(), ModContent.NPCType<WyvernMageDiscipleBody3>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleTail>() },
                     new Dictionary<string, object>()
                     {
                         ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<WyvernMage>(), Language.GetText("Mods.tsorcRevamp.NPCs.WyvernMage.DisplayName")),
                         ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.WyvernMageDesc"),
                         ["spawnItems"] = ModContent.ItemType<WingOfTheFallen>(),
-                        ["overrideHeadTextures"] = "tsorcRevamp/NPCs/Bosses/Boss Checklist Replacement Sprites/WyvernMageAndMechaDragon_Head_Boss",
+                        ["overrideHeadTextures"] = "tsorcRevamp/NPCs/Bosses/Boss Checklist Replacement Sprites/WyvernMageAndDisciple_Head_Boss",
                         ["customPortrait"] = WyvernMagePortrait
                     }
                     );

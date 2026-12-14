@@ -16,7 +16,7 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Gigas
 {
-    // Sprite by Omnir, from Omnir's Nostalgia Pack: https://forums.terraria.org/index.php?threads/omnirs-nostalgia-pack.11875/
+    // Original design by Omnir, from Omnir's Nostalgia Pack: https://forums.terraria.org/index.php?threads/omnirs-nostalgia-pack.11875/
     //
     // Frost terrain-controller giant, the Gigas's cold sibling. Where Gigas is a caster whose magic
     // arrives at your position, Ice Gigas makes the ARENA hostile — persistent ground spikes, freeze
@@ -238,27 +238,38 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         ///FrozenGigasStatue draws this same sheet by hand and shares it for the same reason.</summary>
         internal const float SpriteDrawOffsetY = 4f;
 
-        //Projectile damage, tuned for a MID-HARDMODE boss event (hostile projectiles deal 2x this
-        //on hit in normal mode). In SuperHardMode every value additionally runs through ScaleDamage
-        //(×1.3 flat SHM bump; SHM progress is applied to every enemy hit in ProgressionScalingPlayer).
-        int SpikeDamage => ScaleDamage(45);
-        int BreathDamage => ScaleDamage(16);  //rapid ticks, so each is small
-        int HailDamage => ScaleDamage(40);
-        int CrownDamage => ScaleDamage(36);
-        int ZoneDamage => ScaleDamage(45);
-        int RingDamage => ScaleDamage(60);
-        int PrisonPillarDamage => ScaleDamage(32);
-        int StampedeShardDamage => ScaleDamage(32);
-        int StaggerShedDamage => ScaleDamage(25);
-        int WardShardDamage => ScaleDamage(28);
-        int CanopyDamage => ScaleDamage(40);
-        int HeartRingDamage => ScaleDamage(50);
-        int CreepDamage => ScaleDamage(38); //a touch under the spikes — it lingers
-        int HalberdDamage => ScaleDamage(55); //its one melee hit: heavy, slow, single
-        int LungeDamage => ScaleDamage(50);   //a touch under the cleave: it covers distance
-        int LeapDamage => ScaleDamage(60);    //the heaviest halberd hit: longest tell, whole-body commitment
+        // Real Expert damage per hit, before defense. Preserve the old SHM rounding by
+        // applying the 30% increase to whole projectile spawn units.
+        const int ContactDamage = 180;
+        const int SuperHardContactDamage = 150;
+        int SpikeDamage => ScaleDamage(180);
+        int BreathDamage => ScaleDamage(64);
+        int HailDamage => ScaleDamage(160);
+        int CrownDamage => ScaleDamage(144);
+        int ZoneDamage => ScaleDamage(180);
+        int RingDamage => ScaleDamage(240);
+        int PrisonPillarDamage => ScaleDamage(128);
+        int StampedeShardDamage => ScaleDamage(128);
+        int StaggerShedDamage => ScaleDamage(100);
+        int WardShardDamage => ScaleDamage(112);
+        int CanopyDamage => ScaleDamage(160);
+        int HeartRingDamage => ScaleDamage(200);
+        int CreepDamage => ScaleDamage(152);
+        int HalberdDamage => ScaleDamage(220);
+        int LungeDamage => ScaleDamage(200);
+        int LeapDamage => ScaleDamage(240);
 
-        int ScaleDamage(int baseDamage) => SHM ? (int)(baseDamage * 1.3f) : baseDamage;
+        int ScaleDamage(int expertDamage)
+        {
+            int damage = EnemyDamage.Projectile(expertDamage);
+
+            if (SHM)
+            {
+                damage = (int)(damage * 1.3f);
+            }
+
+            return damage;
+        }
 
         ///<summary>Frost buildup each damaging ice hit adds (out of FrostBuildup.MaximumBuildup = 100). Applied
         ///centrally in tsorcGlobalProjectile.OnHitPlayer for every shot sourced from this NPC or its statues;
@@ -295,7 +306,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         bool creepWasCeiling;    //server-side: the floor carpet may chain into the Undertow pull; the ceiling one doesn't
         bool SHM;                //SuperHardMode encounter: escalated stats + projectile damage
         bool statsInitialized;   //one-shot world-state stat application on the first AI tick
-        int BaseContactDamage;   //contact damage to restore after Heart of Winter's harmless pile
+        int BaseContactDamage => SHM ? SuperHardContactDamage : ContactDamage;
         int WardStored;          //hits absorbed by the current Rime Ward shell (capped)
         bool HeartUsed;          //the 30% fake death fires once per fight
         int LastHitTimer = 9999; //ticks since it was last hit (gates Rime Ward — no ward vs nobody)
@@ -316,13 +327,10 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         ///flash. Also keeps NPC.target on a player who hasn't died yet.</summary>
         NPCDespawnHandler despawnHandler;
 
-        //Arm rig. The attack arm is the pauldron (back) arm: it is cut out of IceGigas.png into its own layer in every
-        //frame so an attack can swing it about the pauldron while the walk frames keep animating underneath. It hangs
-        //in front of the belly in frames 0 and 2-10, and at the back over the cape in frames 1 and 11-15, where the
-        //fist-forward arm stays in the body. _Body + _Arm recompose the original sheet pixel-for-pixel, and both are
-        //snapped to the sheet's 2x2 art grid. _ArmStraight (hand-cut from frame 14's pauldron arm, hanging straight
-        //down) replaces the walk arm whenever an attack poses it, always drawn over the body.
+        // The statue and vanilla framing share the 16-row atlas. The separate jump layers
+        // all use frame 1's shoulder so the rotating attack arm can replace the near arm.
         static Asset<Texture2D> bodyTexture, walkArmTexture, straightArmTexture;
+        static Asset<Texture2D> jumpBodyTexture, jumpArmTexture;
 
         ///<summary>Shoulder joint per body frame (frame-local px, sheet facing left): the pauldron's centroid. The
         ///torso twists through the walk cycle, so the joint wanders ±12px in X; same arm in every frame, no jump.</summary>
@@ -332,12 +340,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             new(99, 66), new(103, 65), new(108, 66), new(109, 64), new(114, 64), new(117, 66), new(118, 66), new(116, 66),
         };
 
-        ///<summary>Pauldron centre inside IceGigas_ArmStraight.png (32x78, facing left) — frame 14's ShoulderPivot
-        ///relative to where the crop was cut (107, 54). The round pauldron spins in place about it.</summary>
+        ///<summary>Pauldron centre inside IceGigas_ArmStraight.png (32x78, facing left).</summary>
         static readonly Vector2 StraightArmPivot = new Vector2(11f, 12f);
 
         ///<summary>Aim the straight-arm texture points at unrotated: pauldron centre → fist centre is 89° below
-        ///forward (hanging straight down). At this aim on frames 13/14 the rig reproduces the original pixels.</summary>
+        ///forward (hanging straight down).</summary>
         static readonly float StraightArmRestAim = MathHelper.ToRadians(89f);
 
         ///<summary>Roughly where the walk arm hangs, pauldron → fist: forward (62°) in frames 0 and 2-10, straight
@@ -347,6 +354,14 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         static readonly float WalkArmHangAimDown = MathHelper.ToRadians(89f);
         const int JumpFrame = 1;
         const int FirstArmDownWalkFrame = 11;
+        const int JumpPoseCount = 15;
+        const int ApexPose = 6;
+        const int LandingPose = 12;
+        const int SettleTicksPerPose = 4;
+        const int SettleTicks = (JumpPoseCount - LandingPose) * SettleTicksPerPose;
+        int flightTicksElapsed; //positive in flight, negative while the cape settles
+        int riseTicks;
+        int jumpPose = -1; //derived draw row, never used for hitboxes or vanilla framing
 
         //Arm pose, run on every machine from the synced State/AttackTimer. Aim is radians below "forward" (the
         //facing direction): 0 = straight out, -PI/2 = overhead, +PI/2 = straight down. A Run* method requests the
@@ -379,7 +394,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             NPC.height = 110;
             //Mid-Hardmode boss-event tier (first encounter is a HM event; SHM rare-event stats are
             //applied on the first AI tick from the world flag — see InitializeStats)
-            NPC.damage = 90;
+            EnemyDamage.SetContact(NPC, ContactDamage);
             NPC.defense = 32;
             NPC.lifeMax = 22000;
             NPC.HitSound = SoundID.NPCHit1;
@@ -483,6 +498,8 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             writer.Write(SlamFlightTicks);
             writer.Write(lungeDistance);
             writer.Write(leapApexRetargeted);
+            writer.Write(flightTicksElapsed);
+            writer.Write(riseTicks);
             TerrainNavigation.Send(writer);
         }
 
@@ -501,11 +518,17 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             WardStored = reader.ReadByte();
             HeartUsed = reader.ReadBoolean();
             SlamPhase = reader.ReadByte();
-            if (SlamPhase != 2) SlamImpactPlayed = false;
+            if (SlamPhase != 2)
+            {
+                SlamImpactPlayed = false;
+            }
+
             SlamVelocityX = reader.ReadSingle();
             SlamFlightTicks = reader.ReadInt32();
             lungeDistance = reader.ReadSingle();
             leapApexRetargeted = reader.ReadBoolean();
+            flightTicksElapsed = reader.ReadInt32();
+            riseTicks = reader.ReadInt32();
             TerrainNavigation.Receive(reader, NPC);
         }
 
@@ -706,8 +729,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
         }
 
         ///<summary>One-shot on the first AI tick: SuperHardMode rare-event encounters get escalated
-        ///stats (the world flag isn't reliable in SetDefaults). Also captures the contact damage that
-        ///Heart of Winter's harmless pile must restore.</summary>
+        ///stats (the world flag isn't reliable in SetDefaults).</summary>
         void InitializeStats()
         {
             if (statsInitialized)
@@ -722,11 +744,10 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 NPC.life = NPC.lifeMax;
                 // New Enemy Balance: the registry value replaces the line above when enabled. It is applied here, after vanilla scaling, so the helper applies the Expert / Master multiplier.
                 EnemyBalance.ApplyLateLife(NPC);
-                NPC.damage = 150;
+                EnemyDamage.SetContact(NPC, SuperHardContactDamage);
                 NPC.defense = 50;
                 NPC.netUpdate = true;
             }
-            BaseContactDamage = NPC.damage;
         }
 
         #region Attack selection + combo chains
@@ -898,9 +919,9 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             HalfTelegraph = false;
             //Safety: any exit path out of Heart of Winter restores the body
             NPC.dontTakeDamage = false;
-            if (BaseContactDamage > 0)
+            if (NPC.damage == 0)
             {
-                NPC.damage = BaseContactDamage;
+                EnemyDamage.SetContact(NPC, BaseContactDamage);
             }
         }
 
@@ -3298,7 +3319,8 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             globalNPC.AttackCommitted = true;   //nothing interrupts the rebirth
             NPC.timeLeft = 600;         //don't despawn while invisible
             NPC.dontTakeDamage = AttackTimer < HeartRebirthTick;
-            NPC.damage = AttackTimer < HeartRebirthTick ? 0 : BaseContactDamage;
+            int contact = HeartHidden ? 0 : BaseContactDamage;
+            EnemyDamage.SetContact(NPC, contact);
 
             if (AttackTimer == 1)
             {
@@ -3683,72 +3705,93 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
             {
                 DrawRimeWardShell();
             }
-            bool stampeding = State == AttackState.GlacialStampede && AttackTimer > Tel(StampedeTelegraphTicks) && AttackTimer <= Tel(StampedeTelegraphTicks) + StampedeChargeTicks;
-            if (stampeding || NPC.velocity.Length() > 8f)
+
+
+            Rectangle source = NPC.frame;
+            bool useJumpLayers = jumpPose >= 0;
+            Texture2D body;
+            Texture2D nearArm;
+
+            if (useJumpLayers)
             {
-                Texture2D texture = TextureAssets.Npc[NPC.type].Value;
-                SpriteEffects effects = NPC.spriteDirection < 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
-                Vector2 origin = new Vector2(NPC.frame.Width / 2f, NPC.frame.Height); //bottom-center
-                for (int k = NPC.oldPos.Length - 1; k > 0; k -= 2)
-                {
-                    //This is a hand-rolled draw, so it does not get DrawOffsetY from NPCAddHeight
-                    //the way the real sprite does — apply the same shift or the trail detaches.
-                    Vector2 drawPos = NPC.oldPos[k] + new Vector2(NPC.width / 2f, NPC.height + NPC.gfxOffY + SpriteDrawOffsetY) - screenPos;
-                    Color color = new Color(140, 210, 255, 0) * ((NPC.oldPos.Length - k) / (float)NPC.oldPos.Length) * 0.6f;
-                    spriteBatch.Draw(texture, drawPos, NPC.frame, color, NPC.rotation, origin, NPC.scale, effects, 0f);
-                }
+                jumpBodyTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_JumpBody", AssetRequestMode.ImmediateLoad);
+                jumpArmTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_JumpArm", AssetRequestMode.ImmediateLoad);
+                source.Y = jumpPose * source.Height;
+                body = jumpBodyTexture.Value;
+                nearArm = jumpArmTexture.Value;
             }
+            else
+            {
+                bodyTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Body", AssetRequestMode.ImmediateLoad);
+                walkArmTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Arm", AssetRequestMode.ImmediateLoad);
+                body = bodyTexture.Value;
+                nearArm = walkArmTexture.Value;
+            }
+
+            bool flipped = NPC.spriteDirection > 0;
+            SpriteEffects bodyEffects = flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+
 
             //Body + arm layers replace vanilla's single-sheet draw. Same anchor vanilla's DrawNPC uses: frame centred
             //on the hitbox, its bottom 4px below NPC.Bottom plus DrawOffsetY and the stair-step sink (gfxOffY).
-            bodyTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Body", AssetRequestMode.ImmediateLoad);
-            walkArmTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Arm", AssetRequestMode.ImmediateLoad);
-            straightArmTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_ArmStraight", AssetRequestMode.ImmediateLoad);
-            halberdTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Halberd", AssetRequestMode.ImmediateLoad);
-
-            bool flipped = NPC.spriteDirection > 0; //the sheet faces left
-            SpriteEffects bodyEffects = SpriteEffects.None;
-
-            if (flipped)
-            {
-                bodyEffects = SpriteEffects.FlipHorizontally;
-            }
-
             Color bodyColor = NPC.GetAlpha(drawColor);
             Vector2 frameSize = NPC.frame.Size();
             Vector2 frameOrigin = frameSize / 2f;
             float drawBottomY = NPC.Bottom.Y + 4f + SpriteDrawOffsetY * NPC.scale + NPC.gfxOffY;
             Vector2 drawCenter = new Vector2(NPC.Center.X, drawBottomY - frameSize.Y * NPC.scale / 2f) - screenPos;
 
-            spriteBatch.Draw(bodyTexture.Value, drawCenter, NPC.frame, bodyColor, NPC.rotation, frameOrigin, NPC.scale, bodyEffects, 0f);
+            // Use the same arm transform for the sprite and its afterimages. During a lunge
+            // the fist must follow the halberd instead of leaving a second hanging arm.
+            Rectangle? armSource = source;
+            Vector2 armPosition = drawCenter;
+            Vector2 armOrigin = frameOrigin;
+            float armRotation = NPC.rotation;
 
-            if (!armStraight)
+            if (armStraight)
             {
-                spriteBatch.Draw(walkArmTexture.Value, drawCenter, NPC.frame, bodyColor, NPC.rotation, frameOrigin, NPC.scale, bodyEffects, 0f);
-                return false;
+                straightArmTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_ArmStraight", AssetRequestMode.ImmediateLoad);
+                nearArm = straightArmTexture.Value;
+                armSource = null;
+                armPosition = ShoulderWorldPosition() - screenPos;
+                armOrigin = StraightArmPivot;
+                armRotation = (armAim - StraightArmRestAim) * NPC.spriteDirection;
+
+                if (flipped)
+                {
+                    armOrigin.X = nearArm.Width - StraightArmPivot.X;
+                }
             }
 
-            //Straight arm: pivot on this frame's pauldron centre, mirrored with the sprite. The texture already points
-            //StraightArmRestAim below forward, so rotate by the difference. Facing left, "further down" is
-            //counter-clockwise on screen (negative rotation); facing right it is clockwise — hence × spriteDirection.
-            Vector2 shoulderScreen = ShoulderWorldPosition() - screenPos;
-            float armRotation = (armAim - StraightArmRestAim) * NPC.spriteDirection;
+            bool stampeding = State == AttackState.GlacialStampede && AttackTimer > Tel(StampedeTelegraphTicks) && AttackTimer <= Tel(StampedeTelegraphTicks) + StampedeChargeTicks;
 
-            //SpriteBatch measures the origin on the flipped image, so a mirrored draw mirrors the pivot too.
-            Texture2D straightArm = straightArmTexture.Value;
-            Vector2 armOrigin = StraightArmPivot;
-
-            if (flipped)
+            if (stampeding || NPC.velocity.Length() > 8f)
             {
-                armOrigin.X = straightArm.Width - StraightArmPivot.X;
+                for (int k = NPC.oldPos.Length - 1; k > 0; k -= 2)
+                {
+                    Vector2 offset = NPC.oldPos[k] - NPC.position;
+                    float opacity = (NPC.oldPos.Length - k) / (float)NPC.oldPos.Length;
+                    Color color = new Color(140, 210, 255, 0) * (opacity * 0.6f);
+
+                    if (!useJumpLayers && !armStraight)
+                    {
+                        spriteBatch.Draw(TextureAssets.Npc[NPC.type].Value, drawCenter + offset, source, color, NPC.rotation, frameOrigin, NPC.scale, bodyEffects, 0f);
+                        continue;
+                    }
+
+                    spriteBatch.Draw(body, drawCenter + offset, source, color, NPC.rotation, frameOrigin, NPC.scale, bodyEffects, 0f);
+                    spriteBatch.Draw(nearArm, armPosition + offset, armSource, color, armRotation, armOrigin, NPC.scale, bodyEffects, 0f);
+                }
             }
+
+            spriteBatch.Draw(body, drawCenter, source, bodyColor, NPC.rotation, frameOrigin, NPC.scale, bodyEffects, 0f);
 
             //Halberd under the arm, so the fist covers the shaft. Rotated so grip → tip runs along the pole line
             //GetHalberdBlade computes; a mirrored draw mirrors the grip and the texture's tip angle.
-            if (HalberdOut)
+            if (armStraight && HalberdOut)
             {
                 GetHalberdBlade(out Vector2 grip, out Vector2 tip);
                 float poleWorldAngle = (tip - grip).ToRotation();
+                halberdTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(IceGigas)) + "_Halberd", AssetRequestMode.ImmediateLoad);
                 Texture2D halberd = halberdTexture.Value;
                 Vector2 halberdOrigin = HalberdGrip;
                 float halberdRotation = poleWorldAngle - HalberdTipAngle;
@@ -3811,20 +3854,116 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas
                 spriteBatch.Draw(halberd, grip - screenPos, null, halberdColor, halberdRotation, halberdOrigin, NPC.scale, bodyEffects, 0f);
             }
 
-            spriteBatch.Draw(straightArm, shoulderScreen, null, bodyColor, armRotation, armOrigin, NPC.scale, bodyEffects, 0f);
+            spriteBatch.Draw(nearArm, armPosition, armSource, bodyColor, armRotation, armOrigin, NPC.scale, bodyEffects, 0f);
             return false;
         }
 
-        ///<summary>Runs after vanilla's zombie framing (AnimationType 28): the jump frame while the halberd lunge dashes or
-        ///the halberd leap is in the air. Vanilla's walk/idle framing takes back over the tick it stops.</summary>
+        // Leave NPC.frame on the vanilla atlas. Only the source row for the two draw layers
+        // changes, so the statue, bestiary and shoulder lookup never see a jump-sheet index.
         public override void FindFrame(int frameHeight)
         {
             bool lungeDashing = State == AttackState.HalberdLunge && AttackTimer >= LungeDashStart && AttackTimer < LungeFollowStart;
-            bool leapAirborne = State == AttackState.HalberdLeap && SlamPhase == 1;
+            jumpPose = -1;
 
-            if (lungeDashing || leapAirborne)
+            if (lungeDashing)
+            {
+                // The level dash plays all 15 poses in its 30 ticks even with no vertical velocity.
+                int dashTick = AttackTimer - LungeDashStart;
+                jumpPose = dashTick * JumpPoseCount / LungeDashTicks;
+                NPC.frame.Y = JumpFrame * frameHeight;
+                flightTicksElapsed = 0;
+                riseTicks = 0;
+                return;
+            }
+
+            bool plannedLeap = SlamPhase == 1 && (State == AttackState.GlacialSlam || State == AttackState.FrozenEcho || State == AttackState.HalberdLeap);
+            bool atApex = riseTicks > 0 && riseTicks == flightTicksElapsed && !NPC.collideY;
+            bool airborne = plannedLeap || NPC.velocity.Y != 0f || atApex;
+
+            if (airborne)
             {
                 NPC.frame.Y = JumpFrame * frameHeight;
+
+                if (flightTicksElapsed <= 0)
+                {
+                    flightTicksElapsed = 0;
+                    riseTicks = 0;
+                }
+
+                flightTicksElapsed++;
+
+                if (plannedLeap)
+                {
+                    flightTicksElapsed = AttackTimer + 1;
+                }
+
+                if (flightTicksElapsed == 4 && Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
+                }
+
+                if (NPC.velocity.Y < 0f)
+                {
+                    // Estimate time to the apex from actual velocity, including boosted terrain jumps.
+                    riseTicks = flightTicksElapsed;
+                    float gravity = NPC.gravity > 0f ? NPC.gravity : 0.3f;
+                    float remainingRise = -NPC.velocity.Y / gravity;
+                    float riseProgress = (riseTicks - 1) / (riseTicks + remainingRise);
+                    jumpPose = (int)(ApexPose * riseProgress);
+                    return;
+                }
+
+                // The halberd dive accelerates after the apex. Use the planner's shorter
+                // descent there, and a symmetric fall for ordinary hops and ledge drops.
+                int fallTicks = flightTicksElapsed - riseTicks - 1;
+                int descentDuration = riseTicks;
+
+                if (plannedLeap)
+                {
+                    descentDuration = SlamFlightTicks - riseTicks;
+                }
+                else if (riseTicks == 0)
+                {
+                    // Walking off a ledge has no takeoff. Ignore a step's first few pixels
+                    // instead of flashing the raised knee during stair traversal.
+                    if (flightTicksElapsed < 4)
+                    {
+                        NPC.frame.Y = 0;
+                        return;
+                    }
+
+                    descentDuration = 24;
+                }
+
+                descentDuration = Math.Max(1, descentDuration);
+                int descentRow = fallTicks * (LandingPose - ApexPose) / descentDuration;
+                jumpPose = Math.Clamp(ApexPose + descentRow, ApexPose, LandingPose - 1);
+                return;
+            }
+
+            if (flightTicksElapsed > 0)
+            {
+                // Don't freeze the stride for one-tick drops on stairs.
+                flightTicksElapsed = flightTicksElapsed >= ApexPose ? -SettleTicks : 0;
+                riseTicks = 0;
+
+                if (flightTicksElapsed < 0 && Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+
+            if (flightTicksElapsed < 0)
+            {
+                if (Math.Abs(NPC.velocity.X) > 0.5f)
+                {
+                    flightTicksElapsed = 0;
+                    return;
+                }
+
+                int settledTicks = SettleTicks + flightTicksElapsed;
+                jumpPose = LandingPose + settledTicks / SettleTicksPerPose;
+                flightTicksElapsed++;
             }
         }
 

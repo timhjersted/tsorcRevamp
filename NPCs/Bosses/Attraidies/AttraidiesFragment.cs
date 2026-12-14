@@ -6,6 +6,7 @@ using Terraria.Audio;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Enemy.Okiku;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Attraidies
 {
@@ -23,7 +24,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const float OrbitRadius = 700f;
         private const float OrbitRate = 0.006f;
         private const int ShotTellTicks = 30;
-        private const int NebulaShotDamage = 45;
+        private static readonly int NebulaShotDamage = EnemyDamage.Projectile(180);
         private const int AuraSize = 350;
 
         private static readonly Color FragmentColor = new Color(170, 80, 255);
@@ -49,7 +50,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void SetDefaults()
         {
-            ApplyBodyDefaults();
+            ApplyBodyDefaults(FightWidth, FightHeight);
             NPC.npcSlots = 10;
             NPC.defense = 25;
             NPC.HitSound = SoundID.NPCHit1;
@@ -107,6 +108,14 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             NPC.realLife = HostNPC.whoAmI;
             NPC.lifeMax = HostNPC.lifeMax;
             NPC.life = HostNPC.life;
+
+            // Stay attached to the drifting boss without advancing the orbit or firing during its stagger.
+            if (BossStagger.IsStaggered(HostNPC))
+            {
+                SetPose(AttraidiesPose.Carry);
+                DebugAttackLabel = "Staggered";
+                return;
+            }
 
             AttackTimer++;
 
@@ -166,29 +175,13 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
         }
 
-        public override bool? CanBeHitByProjectile(Projectile projectile)
-        {
-            if (!Attraidies.SharedLifeAllowsHit(projectile))
-            {
-                return false;
-            }
-
-            return base.CanBeHitByProjectile(projectile);
-        }
-
-        public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
-        {
-            base.OnHitByProjectile(projectile, hit, damageDone);
-            Attraidies.RecordSharedLifeHit(projectile);
-        }
-
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
             Lighting.AddLight((int)NPC.Center.X / 16, (int)NPC.Center.Y / 16, 1f, 0.4f, 0.4f);
 
             if (auraEffect == null || auraEffect.IsDisposed)
             {
-                auraEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesAura", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                auraEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesAuraPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             }
 
             Main.spriteBatch.End();
@@ -202,15 +195,15 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             Rectangle baseRectangle = new Rectangle(0, 0, AuraSize, AuraSize);
             Vector2 baseOrigin = baseRectangle.Size() / 2f;
 
-            auraEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseTurbulent.Width);
-            auraEffect.Parameters["effectSize"].SetValue(baseRectangle.Size());
+            Vector2 sourceFraction = baseRectangle.Size() / tsorcRevamp.NoiseTurbulent.Size();
+            auraEffect.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(baseRectangle.Size(), Attraidies.AuraBlockSize, sourceFraction));
             auraEffect.Parameters["effectColor1"].SetValue(auraColor.ToVector4());
             auraEffect.Parameters["effectColor2"].SetValue(auraColor.ToVector4());
             auraEffect.Parameters["ringProgress"].SetValue(0);
-            auraEffect.Parameters["fadePercent"].SetValue(0f);
-            auraEffect.Parameters["scaleFactor"].SetValue(.5f * 50);
+            auraEffect.Parameters["noiseScale"].SetValue(new Vector2(25f, 75f) / baseRectangle.Size());
             auraEffect.Parameters["time"].SetValue(Main.GlobalTimeWrappedHourly * 0.05f * 0.5f);
-            auraEffect.Parameters["colorSplitAngle"].SetValue(MathHelper.TwoPi);
+            auraEffect.Parameters["wedgeCount"].SetValue(1f);
+            auraEffect.Parameters["wedgeOffset"].SetValue(0.5f);
             auraEffect.CurrentTechnique.Passes[0].Apply();
 
             Main.EntitySpriteDraw(tsorcRevamp.NoiseTurbulent, NPC.Center - Main.screenPosition, baseRectangle, Color.White, 0, baseOrigin, 1f, SpriteEffects.None, 0);

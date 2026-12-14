@@ -304,7 +304,7 @@
   "category": "hint,location"
 }
 {
-  "text": "- 你找到了阿卓迪斯的神殿 - --NEWLINE   --NEWLINE 当你击败八位恶魔守护者并获得八块碎片后，还需暗黑与光明碎块为其充能，方可召唤阿卓迪斯。 --NEWLINE   --NEWLINE 此箱中存放着暗黑碎块，而光明碎块似乎被珍藏在世界树的根系之中…… --NEWLINE   --NEWLINE 召唤物将削弱阿卓迪斯的力量，这能给你一个击败他的机会。 --NEWLINE   --NEWLINE \u0022是时候结束这一切了。\u0022",
+  "text": "Miakoda：\u0022这是他的神殿，瑞德。我已经能在思绪中感觉到他了。 --NEWLINE   --NEWLINE 七位恶魔之神，每一位都留下了一块碎片。 --NEWLINE 把它们与暗与光合而为一，他的诅咒便无法侵入你。 --NEWLINE 暗之碎片就在这箱中。 --NEWLINE 光则沉睡于世界树的根中，在金色的树叶之下。 --NEWLINE   --NEWLINE 没有它，不要去见他。\u0022",
   "tileX": 1400,
   "tileY": 325,
   "textWidth": 700,

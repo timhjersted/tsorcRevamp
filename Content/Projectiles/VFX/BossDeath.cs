@@ -181,7 +181,10 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Additive, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
         }
 
+        // Spawn with ai[2] = Pixelated to draw the flash through the pixel filter. ai[2] is synced, so every client agrees.
+        public const float Pixelated = 1f;
         public static Effect lightEffect;
+        public static Effect pixelatedLightEffect;
         float starRotation;
         public void DrawFlash()
         {
@@ -206,6 +209,14 @@ namespace tsorcRevamp.Content.Projectiles.VFX
                 lightEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/CatFinalStandAttack", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             }
 
+            Effect flashEffect = lightEffect;
+
+            if (Projectile.ai[2] == Pixelated)
+            {
+                pixelatedLightEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/CatFinalStandAttackPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                flashEffect = pixelatedLightEffect;
+            }
+
             starRotation = 0;
             Rectangle starRectangle = new Rectangle(0, 0, 12048, 12048);
             if (Projectile.ai[0] == 1)
@@ -220,15 +231,16 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             Vector2 starOrigin = starRectangle.Size() / 2f;
 
             //Pass relevant data to the shader via these parameters
-            lightEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseWavy.Width);
-            lightEffect.Parameters["effectSize"].SetValue(starRectangle.Size());
-            lightEffect.Parameters["effectColor"].SetValue(rgbColor1.ToVector4());
-            lightEffect.Parameters["ringProgress"].SetValue(0.5f);
-            lightEffect.Parameters["fadePercent"].SetValue(effectFactor);
-            lightEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            flashEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseWavy.Width);
+            flashEffect.Parameters["effectSize"].SetValue(starRectangle.Size());
+            flashEffect.Parameters["effectColor"].SetValue(rgbColor1.ToVector4());
+            flashEffect.Parameters["ringProgress"].SetValue(0.5f);
+            flashEffect.Parameters["fadePercent"].SetValue(effectFactor);
+            flashEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            flashEffect.Parameters["PixelGrid"]?.SetValue(UsefulFunctions.PixelGrid(starRectangle.Size(), 4f, starRectangle.Size() / tsorcRevamp.NoiseWavy.Size()));
 
             //Apply the shader
-            lightEffect.CurrentTechnique.Passes[0].Apply();
+            flashEffect.CurrentTechnique.Passes[0].Apply();
 
             Main.EntitySpriteDraw(tsorcRevamp.NoiseWavy, Projectile.Center - Main.screenPosition, starRectangle, Color.White, starRotation, starOrigin, 1, SpriteEffects.None, 0);
 
@@ -236,15 +248,16 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Additive, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
 
             //Pass relevant data to the shader via these parameters
-            lightEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseWavy.Width);
-            lightEffect.Parameters["effectSize"].SetValue(starRectangle.Size());
-            lightEffect.Parameters["effectColor"].SetValue(rgbColor2.ToVector4());
-            lightEffect.Parameters["ringProgress"].SetValue(0.5f);
-            lightEffect.Parameters["fadePercent"].SetValue(effectFactor);
-            lightEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            flashEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseWavy.Width);
+            flashEffect.Parameters["effectSize"].SetValue(starRectangle.Size());
+            flashEffect.Parameters["effectColor"].SetValue(rgbColor2.ToVector4());
+            flashEffect.Parameters["ringProgress"].SetValue(0.5f);
+            flashEffect.Parameters["fadePercent"].SetValue(effectFactor);
+            flashEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            flashEffect.Parameters["PixelGrid"]?.SetValue(UsefulFunctions.PixelGrid(starRectangle.Size(), 4f, starRectangle.Size() / tsorcRevamp.NoiseWavy.Size()));
 
             //Apply the shader
-            lightEffect.CurrentTechnique.Passes[0].Apply();
+            flashEffect.CurrentTechnique.Passes[0].Apply();
 
             Main.EntitySpriteDraw(tsorcRevamp.NoiseWavy, Projectile.Center - Main.screenPosition, starRectangle, Color.White, -starRotation, starOrigin, 1, SpriteEffects.None, 0);
 

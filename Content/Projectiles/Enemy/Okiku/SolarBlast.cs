@@ -33,7 +33,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             collisionPadding = 0;
             collisionEndPadding = 1;
             collisionFrequency = 2;
-            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/SolarBlast", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/SolarBlastPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
@@ -91,6 +91,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             effect.Parameters["noiseTexture"].SetValue(tsorcRevamp.NoiseTurbulent);
             effect.Parameters["fadeOut"].SetValue(fadeOut);
             effect.Parameters["time"].SetValue(timeFactor);
+            Vector4 pixelGrid = TrailPixelGrid(4f);
+            effect.Parameters["PixelGrid"].SetValue(pixelGrid);
             effect.Parameters["WorldViewProjection"].SetValue(GetWorldViewProjectionMatrix());
         }
     }

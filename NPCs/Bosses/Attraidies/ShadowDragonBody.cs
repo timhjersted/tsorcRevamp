@@ -58,7 +58,8 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void AI()
         {
-            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<ShadowDragonHead>(), bodyTypes, ModContent.NPCType<ShadowDragonTail>(), 25, 0.8f, 16f, 0.33f, true, false, true, false, false);
+            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<ShadowDragonHead>(), bodyTypes, ModContent.NPCType<ShadowDragonTail>(),
+                ShadowDragonHead.SegmentCount, ShadowDragonHead.BodySpacingExtra, 16f, 0.33f, true, false, true, false, false);
 
             if (Main.rand.NextBool(3))
             {

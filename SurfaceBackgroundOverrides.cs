@@ -16,7 +16,8 @@ namespace tsorcRevamp
     //     so flying straight up keeps the biome backdrop instead of losing it to open sky.
     public class SurfaceBackgroundOverrides : GlobalBackgroundStyle
     {
-        public const int WesternOceanZoneWidth = 950;
+        // Last tile column (inclusive) that still forces the ocean backdrop on the west coast.
+        public const int WesternOceanZoneLastTileX = 845;
         public const int EasternIceZoneWidth = 1900;
         public const int OceanSurfaceBackgroundStyle = 4;
         public const int SnowSurfaceBackgroundStyle = 7;
@@ -83,7 +84,7 @@ namespace tsorcRevamp
             // Fill in the gap left by vanilla's short ocean cutoff, and also claim jungle/desert here -
             // this far west the ocean is the dominant coastline even where jungle or desert tiles reach
             // the beach. Other real biomes (corruption/crimson/hallow/snow/etc.) are left untouched.
-            bool inWesternOceanZone = centerTileX < WesternOceanZoneWidth;
+            bool inWesternOceanZone = centerTileX <= WesternOceanZoneLastTileX;
             bool oceanOverridesHere = IsGenericSurfaceStyle(style)
                 || style == DesertSurfaceBackgroundStyle
                 || style == JungleSurfaceBackgroundStyle;

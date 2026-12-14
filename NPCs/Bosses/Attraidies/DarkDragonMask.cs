@@ -1,6 +1,11 @@
+using System;
 using System.IO;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
 using Terraria;
+using Terraria.DataStructures;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Enemy.Okiku;
@@ -9,33 +14,39 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.Attraidies
 {
     /// <summary>
-    /// Second form: rides the Shadow Dragon's head. With the dragon dead it hovers above the target raining Obscure Drops,
-    /// then channels the dragon back. Killing this form hands over to the third.
+    /// Second form: while the Shadow Dragon lives he fights on foot with the Rune Blade (AttraidiesDuelist), one move at a
+    /// time with a 2s walking recovery, and the dragon fights on its own. With the dragon dead he drifts above the target
+    /// raining Obscure Drops, then channels the dragon back. Killing this form hands over to the third.
     /// </summary>
     [AutoloadBossHead]
-    public class DarkDragonMask : AttraidiesPuppet
+    public class DarkDragonMask : AttraidiesDuelist
     {
         private const int RainTicks = 600;
         private const int RespawnTick = 780;
         private const int RainInterval = 2;
         private const float RainHeight = 250f;
-        private const int ObscureDropDamage = 60;
 
-        // The rider is a faint shape on the dragon and solidifies when it is exposed, as the old form did.
-        private const int RidingAlpha = 200;
-        private const int ExposedAlpha = 40;
+        // The rain drift: a new spot is picked once a second, or sooner if the target gets this far from the current one.
+        private const int DriftRepickTicks = 60;
+        private const int DriftLeashCheckTicks = 15;
+        private const float DriftLeash = 420f;
+        private const float DriftHeightDeadZone = 140f;
+
+        // Real Expert damage per hit, before defense.
+        private const int ObscureDropDamage = 240;
+
+        private const int DuelRecoveryTicks = 120;
 
         private NPCDespawnHandler despawnHandler;
         private bool dragonSpawned;
         private int rainTimer;
         private int dragonIndex;
-        private int rainOffsetX;
+        private Vector2 driftGoal;
 
-        private int NextRainOffsetX
-        {
-            get => (int)NPC.ai[0];
-            set => NPC.ai[0] = value;
-        }
+        // TickForm normally tracks the dragon locally. During a stagger it pauses, so a joining
+        // client needs the stance from the server even if the dragon dies during the break.
+        private bool dragonAlive;
+        private bool groundedAtSnapshot;
 
         private int RespawnTimer
         {
@@ -45,18 +56,40 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         protected override NPCDespawnHandler DespawnHandler => despawnHandler;
         protected override bool PlaysArrivalBurst => true;
+        protected override bool DuelActive
+        {
+            get
+            {
+                if (!IsAuthority && BossStagger.IsStaggered(NPC))
+                {
+                    return groundedAtSnapshot;
+                }
+
+                return dragonAlive;
+            }
+        }
+
+        protected override int RollChainLength()
+        {
+            return 1;
+        }
+
+        protected override int RollRecoveryTicks()
+        {
+            return DuelRecoveryTicks;
+        }
 
         public override void SetDefaults()
         {
-            ApplyBodyDefaults();
-            NPC.damage = 1;
+            ApplyBodyDefaults(FightWidth, FightHeight);
+            EnemyDamage.SetContact(NPC, 2);
             NPC.defense = 36;
             NPC.boss = true;
+            NPC.BossBar = ModContent.GetInstance<ShadowDragonBossBar>();
             NPC.lifeMax = 24000;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath1;
             NPC.npcSlots = 6f;
-            NPC.alpha = RidingAlpha;
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.DarkDragonMask.DespawnHandler"), Color.DarkMagenta, DustID.PurpleCrystalShard);
         }
 
@@ -65,6 +98,14 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             dragonIndex = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, ModContent.NPCType<ShadowDragonHead>(), NPC.whoAmI);
             Main.npc[dragonIndex].velocity.Y = -10;
             RequestNetworkSnapshot();
+        }
+
+        private void ResizeHitbox(int width, int height)
+        {
+            Vector2 center = NPC.Center;
+            NPC.width = width;
+            NPC.height = height;
+            NPC.Center = center;
         }
 
         protected override void TickForm()
@@ -86,27 +127,36 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
 
             int headType = ModContent.NPCType<ShadowDragonHead>();
-            bool dragonDead = !NPC.AnyNPCs(headType);
+            bool dragonNowAlive = NPC.AnyNPCs(headType);
 
-            int alphaTarget = RidingAlpha;
-            if (dragonDead)
+            // Every machine sees the dragon go missing, so this catches deaths the dragon's own hit effect didn't show here.
+            if (dragonAlive && !dragonNowAlive)
             {
-                alphaTarget = ExposedAlpha;
+                ShadowDragonDeathBurst.Play(dragonIndex);
             }
 
-            if (NPC.alpha < alphaTarget)
+            // Switching between the duel on foot and the hover: the on-foot body is the rig's own size, and drops to the floor.
+            if (dragonNowAlive != dragonAlive)
             {
-                NPC.alpha++;
-            }
-            else if (NPC.alpha > alphaTarget)
-            {
-                NPC.alpha--;
+                ScriptedStaffAngle = null;
+                FreeHandGesture = null;
+
+                if (dragonNowAlive)
+                {
+                    ResizeHitbox(DuelWidth, DuelHeight);
+                    ResetDuel();
+                }
+                else
+                {
+                    ResizeHitbox(FightWidth, FightHeight);
+                }
             }
 
-            if (!dragonDead)
-            {
-                SetPose(AttraidiesPose.Carry);
+            dragonAlive = dragonNowAlive;
 
+            if (dragonAlive)
+            {
+                // A re-summoned dragon, or one that synced in under another slot: keep the index on the live head.
                 bool indexStale = !Main.npc[dragonIndex].active || Main.npc[dragonIndex].type != headType;
                 if (indexStale)
                 {
@@ -117,27 +167,59 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                     }
                 }
 
-                NPC.Center = Main.npc[dragonIndex].Center;
+                TickDuel(authority);
                 return;
             }
 
-            RespawnTimer++;
+            NPC.noGravity = true;
+            NPC.noTileCollide = true;
 
-            if (RespawnTimer == 1 && authority)
-            {
-                rainOffsetX = NextRainOffsetX;
-                NextRainOffsetX = Main.rand.Next(-150, 150);
-                RequestNetworkSnapshot();
-            }
+            RespawnTimer++;
 
             if (RespawnTimer <= RainTicks)
             {
                 SetPose(AttraidiesPose.Overhead);
-                NPC.velocity = Vector2.Zero;
 
-                // Every machine follows the same synced offset above its view of the target.
-                NPC.position.X = TargetPlayer.position.X + rainOffsetX;
-                NPC.position.Y = TargetPlayer.position.Y - RainHeight;
+                // He glides between fixed spots near the target, never following the target itself, so jumps don't move him.
+                // Only the server picks a spot; every machine then steers toward the same synced point.
+                if (authority)
+                {
+                    bool firstPick = RespawnTimer == 1;
+                    bool scheduledPick = RespawnTimer % DriftRepickTicks == 0;
+                    bool targetEscaped = RespawnTimer % DriftLeashCheckTicks == 0
+                        && Math.Abs(TargetPlayer.Center.X - driftGoal.X) > DriftLeash;
+
+                    if (firstPick || scheduledPick || targetEscaped)
+                    {
+                        // Keep the old height unless the target really changed level; a jump is under the dead zone.
+                        float hoverY = TargetPlayer.Center.Y - RainHeight;
+                        if (!firstPick && Math.Abs(hoverY - driftGoal.Y) < DriftHeightDeadZone)
+                        {
+                            hoverY = driftGoal.Y;
+                        }
+
+                        driftGoal = new Vector2(TargetPlayer.Center.X + Main.rand.NextFloat(-190f, 190f), hoverY);
+                        RequestNetworkSnapshot();
+                    }
+                }
+
+                // A client can see the dragon die a moment before the first spot arrives; it waits in place until then.
+                if (driftGoal != Vector2.Zero)
+                {
+                    // 7 px/tick near the goal, up to 18 when far. The 5% blend per tick is the delay: he builds up and
+                    // sheds speed slowly. The sine bob (25px, 2.6s) keeps him moving once he arrives.
+                    Vector2 bobbedGoal = driftGoal + new Vector2(0f, (float)Math.Sin(RespawnTimer * 0.04f) * 25f);
+                    Vector2 toGoal = bobbedGoal - NPC.Center;
+                    float topSpeed = MathHelper.Clamp(toGoal.Length() / 50f, 7f, 18f);
+
+                    Vector2 desiredVelocity = toGoal * 0.03f;
+                    if (desiredVelocity.Length() > topSpeed)
+                    {
+                        desiredVelocity = Vector2.Normalize(desiredVelocity) * topSpeed;
+                    }
+
+                    NPC.velocity = Vector2.Lerp(NPC.velocity, desiredVelocity, 0.05f);
+                }
 
                 rainTimer++;
                 if (rainTimer >= RainInterval)
@@ -151,8 +233,8 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
             else
             {
-                SetPose(AttraidiesPose.Conduct);
-                NPC.velocity = Vector2.Zero;
+                SetPose(AttraidiesPose.Channel);
+                NPC.velocity *= 0.93f;
                 GatherDust(StaffTip, ArrivalColor, 20f);
             }
 
@@ -166,12 +248,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private void SpawnObscureDrops()
         {
             Vector2 tip = StaffTip;
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, Main.rand.Next(-120, 120) / 10, -7, ModContent.ProjectileType<ObscureDrop>(), ObscureDropDamage, 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, Main.rand.Next(-120, 120) / 10, -7, ModContent.ProjectileType<ObscureDrop>(), EnemyDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
 
             if (Main.rand.NextBool(4))
             {
                 int speedX = Main.rand.Next(Main.rand.Next(-160, -120), Main.rand.Next(120, 160)) / 10;
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, speedX, -7, ModContent.ProjectileType<ObscureDrop>(), ObscureDropDamage, 0f, Main.myPlayer);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), tip.X, tip.Y, speedX, -7, ModContent.ProjectileType<ObscureDrop>(), EnemyDamage.Projectile(ObscureDropDamage), 0f, Main.myPlayer);
             }
         }
 
@@ -195,6 +277,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
         }
 
+        // The rider's 1 contact damage only exists for health scaling. Landing it would grant immunity to the dragon's real hit.
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot)
+        {
+            return false;
+        }
+
         public override bool CheckActive()
         {
             return false;
@@ -210,6 +298,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
 
             BurstDust(NPC.Center, ArrivalColor, 50, 9f);
+
+            // OnKill removes the dragon with him, without a hit of its own.
+            if (dragonAlive)
+            {
+                ShadowDragonDeathBurst.Play(dragonIndex);
+            }
         }
 
         public override void OnKill()
@@ -238,7 +332,8 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             base.SendExtraAI(writer);
             writer.Write((short)dragonIndex);
             writer.Write(dragonSpawned);
-            writer.Write((short)rainOffsetX);
+            writer.Write(dragonAlive);
+            writer.WriteVector2(driftGoal);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -246,7 +341,51 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             base.ReceiveExtraAI(reader);
             dragonIndex = reader.ReadInt16();
             dragonSpawned = reader.ReadBoolean();
-            rainOffsetX = reader.ReadInt16();
+            groundedAtSnapshot = reader.ReadBoolean();
+            driftGoal = reader.ReadVector2();
+        }
+    }
+
+    /// <summary>Attraidies' own bar in the usual place, with the Shadow Dragon's stacked above it while the dragon lives.
+    /// Vanilla only tracks one boss bar, so his draws both.</summary>
+    public class ShadowDragonBossBar : ModBossBar
+    {
+        private const float StackSpacing = 48f;
+
+        // A custom bar with no icon of its own gets the blank "?" head, so hand it his map icon.
+        public override Asset<Texture2D> GetIconTexture(ref Rectangle? iconFrame)
+        {
+            int headSlot = NPCID.Sets.BossHeadTextures[ModContent.NPCType<DarkDragonMask>()];
+            if (headSlot < 0)
+            {
+                return null;
+            }
+
+            return TextureAssets.NpcHeadBoss[headSlot];
+        }
+
+        public override bool PreDraw(SpriteBatch spriteBatch, NPC npc, ref BossBarDrawParams drawParams)
+        {
+            int dragonIndex = NPC.FindFirstNPC(ModContent.NPCType<ShadowDragonHead>());
+            if (dragonIndex < 0)
+            {
+                return true;
+            }
+
+            NPC dragon = Main.npc[dragonIndex];
+            Texture2D icon = ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(ShadowDragonHead)) + "_BarIcon", AssetRequestMode.ImmediateLoad).Value;
+
+            BossBarDrawParams dragonBar = drawParams;
+            dragonBar.BarCenter = drawParams.BarCenter - new Vector2(0f, StackSpacing);
+            dragonBar.IconTexture = icon;
+            dragonBar.IconFrame = icon.Frame();
+            dragonBar.Life = dragon.life;
+            dragonBar.LifeMax = dragon.lifeMax;
+
+            // The stagger meter sits behind the bar's top rim, so it has to be drawn first.
+            BossStaggerBar.DrawForNPC(spriteBatch, dragon, dragonBar.BarCenter);
+            BossBarLoader.DrawFancyBar_TML(spriteBatch, dragonBar);
+            return true;
         }
     }
 }

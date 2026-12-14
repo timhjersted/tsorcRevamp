@@ -15,20 +15,16 @@ using tsorcRevamp.Utilities;
 using tsorcRevamp.Systems;
 
 namespace tsorcRevamp.NPCs.Bosses.Gigas{
-	// Sprite by Omnir, from Omnir's Nostalgia Pack: https://forums.terraria.org/index.php?threads/omnirs-nostalgia-pack.11875/
+	// Original design by Omnir, from Omnir's Nostalgia Pack: https://forums.terraria.org/index.php?threads/omnirs-nostalgia-pack.11875/
 	//
-	// Golden-magic caster giant ("holy" themed mini-boss). All attack language lives in dusts, light and
-	// projectiles because the sprite only has walk/idle/jump frames: the body plants (idle) or jumps and the
-	// spell does the talking. Slow, heavy, never runs — its answer to a fleeing player is magic at the
-	// player's position, not legs.
-	//
+    // The lance and its collision line share the rotating arm's grip in both directions.
 	// Poise contract (per design): HIGH poise (boss-tier in PoiseProfiles). Most telegraphs are fully
 	// hyper-armored (AttackCommitted from the first windup frame). The one LONG telegraph — Wrath of Gold —
 	// is staggerable (AttackTelegraphing) for its first two thirds, then commits; a normal poise break in
 	// that window cancels the cast (IStaggerable.OnStagger) and scatters any orbiting halo suns.
 	public class Gigas : ModNPC, IStaggerable, IDebugAttackLabel
 	{
-        enum AttackState : byte
+        internal enum AttackState : byte
         {
             None = 0,
             SunlightSlam,   // high jump → apex hang → trailing dive → ground slam + shockwaves
@@ -41,6 +37,12 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             SolarBoulder,   // huge lobbed sun → bouncing embers + consecrated ground
             SolarSlabs,     // two solar monoliths hold wide, then converge in a nova clap
             LedgeLeap,      // anti-camping: telegraphed super-jump to a perch, lands as a slam
+            LanceThrust,
+            LanceLunge,
+            LanceSweep,
+            LeapingStab,
+            SpearSlam,
+            Retreat,
         }
 
         enum HeavenlySpearsPattern : byte
@@ -67,27 +69,54 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         const int SweepTelegraphTicks = 70;
         const int SweepActiveTicks = 120;
         const int SweepCastTicks = SweepTelegraphTicks + SweepActiveTicks;
-        const int BoulderCastTicks = 45;
+        const int BoulderRelease = 50;
+        const int BoulderInterval = 90;
+        const int BoulderCastTicks = BoulderRelease + 2 * BoulderInterval + 15;
+        const float WalkSpeed = 1.6f;
+        const int RetreatWalkTicks = 180;
+        const int RetreatFadeTicks = 60;
+        const int RetreatEnd = RetreatWalkTicks + RetreatFadeTicks;
+        NPCDespawnHandler despawnHandler;
+        int retreatDirection;
         const int SolarSlabsCastTicks = 30;
         const int LeapWindupTicks = 45;
         const float MaxCatchupLeapRange = 200f * 16f;   // 200 tiles: long-range ballistic catch-up leap cap
         const float DespawnKeepAliveRange = 240f * 16f; // 240 tiles: prevents vanilla despawn while chasing at long range
 
-        //Projectile damage, tuned for a LATE-HARDMODE boss event (hostile projectiles deal 2x this
-        //on hit in normal mode). SuperHardMode encounters additionally run every value through
-        //ScaleDamage (×1.3 flat SHM bump; SHM progress is applied to every enemy hit in ProgressionScalingPlayer).
-        int ShockwaveDamage => ScaleDamage(60);
-        int NovaDamage => ScaleDamage(70);
-        int SpearDamage => ScaleDamage(45);
-        int PillarDamage => ScaleDamage(55);
-        int HaloSunDamage => ScaleDamage(38);
-        int SweepDamage => ScaleDamage(70);
-        int BoulderDamage => ScaleDamage(60);
-        int SolarSlabsDamage => ScaleDamage(70);
-        int CometDamage => ScaleDamage(40);
-        int ConsecratedDamage => ScaleDamage(25);
+        // Expert hits before defense. Preserve SHM's original rounding to whole projectile units.
+        int ShockwaveDamage => ScaleDamage(240);
+        int NovaDamage => ScaleDamage(280);
+        int SpearDamage => ScaleDamage(180);
+        int PillarDamage => ScaleDamage(220);
+        int HaloSunDamage => ScaleDamage(152);
+        int SweepDamage => ScaleDamage(280);
+        int BoulderDamage => ScaleDamage(240);
+        int SolarSlabsDamage => ScaleDamage(280);
+        int CometDamage => ScaleDamage(160);
+        int ConsecratedDamage => ScaleDamage(100);
 
-        int ScaleDamage(int baseDamage) => SHM ? (int)(baseDamage * 1.3f) : baseDamage;
+        int ScaleDamage(int expertHit)
+        {
+            if (SHM)
+            {
+                int scaledHit = (int)(expertHit * 1.3f);
+                expertHit = scaledHit - scaledHit % 4;
+            }
+
+            return EnemyDamage.Projectile(expertHit);
+        }
+
+        int lanceFacing = 1;
+        bool secondThrust;
+        float lanceAim = 10f;
+        float lanceTravel;
+        float sweepPitch;
+        internal bool LanceOut => State is AttackState.LanceThrust or AttackState.LanceLunge or AttackState.LanceSweep
+            or AttackState.LeapingStab or AttackState.SpearSlam;
+        internal bool Sweeping => State == AttackState.LightningSweep;
+        internal int SweepAge => AttackTimer;
+        bool LanceInUse => LanceOut || Sweeping;
+        internal float WrathCharge => State == AttackState.WrathOfGold ? AttackTimer / (float)WrathTelegraphTicks : 0f;
 
         AttackState State = AttackState.None;
         AttackState LastAttack = AttackState.None;
@@ -99,6 +128,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         {
             get
             {
+                if (State == AttackState.Retreat)
+                {
+                    return AttackTimer <= RetreatWalkTicks ? "Walking Away" : "Fading Away";
+                }
+
                 if (NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer > 0)
                 {
                     return "Staggered";
@@ -124,6 +158,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                     return "Heavenly Spears (Storm)";
                 }
 
+                if (State == AttackState.LanceThrust && secondThrust)
+                {
+                    return "Lance Thrust (Follow-up)";
+                }
+
                 return DebugLabels.Humanize(State.ToString());
             }
         }
@@ -135,11 +174,14 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         float SlamLaunchVelX;   //locked horizontal velocity across the slam jump / ballistic catch-up arc
         bool SlamBallisticCatchup; //true when SunlightSlam is flying a long-range 35-200 tile parabola
         int lockedSweepDir = 1; //facing locked when the lightning sweep telegraph starts
+        int flightTicks;
+        int ascentTicks;
+        int jumpRow = -1;
         bool TeleportUsed;      //the once-per-fight surprise blink (below 50% health, opening Wrath of Gold)
         bool SunfallActive;     //enrage below 20%: comets rain continuously
         int SunfallTimer;
         int LedgeCampTimer;     //counts up while the player perches out of reach above
-        int FootstepTimer;
+        float walkDistance;
         bool SHM;               //SuperHardMode encounter: escalated stats + projectile damage
         bool statsInitialized;  //one-shot world-state stat application on the first AI tick
         bool HolyShieldActive;  //independent distance ability, never an attack state
@@ -161,46 +203,49 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         }
 
         public override void SetDefaults()
-		{
-			NPC.width = 52;
-			NPC.height = 110;
-			//Late-Hardmode boss-event tier (SHM rare-event stats are applied on the first AI tick
-			//from the world flag — see InitializeStats)
-			NPC.damage = 110;
-			NPC.defense = 38;
-			NPC.lifeMax = 32000;
+        {
+            NPC.width = 52;
+            NPC.height = 110;
+            //Late-Hardmode boss-event tier (SHM rare-event stats are applied on the first AI tick
+            //from the world flag — see InitializeStats)
+            EnemyDamage.SetContact(NPC, 220);
+            NPC.defense = 38;
+            NPC.lifeMax = 32000;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
             NPC.value = 500000f; //Dark Souls on Expert = value / 10 = 50000, before soul bonuses
-			NPC.npcSlots = 10;
+            NPC.npcSlots = 10;
             NPC.scale = 1f;
-			DrawOffsetY = 4;
-			NPC.knockBackResist = 0.1f;
-			Main.npcFrameCount[NPC.type] = 16;
-			AnimationType = 28;
+            DrawOffsetY = 4;
+            NPC.knockBackResist = 0.1f;
+            Main.npcFrameCount[NPC.type] = 16;
+            NPC.frame = new Rectangle(0, 0, 176, 170);
 
-			// Phase 2: SmartFighter4AI movement + beast levers. minSurfaceWidth (in AI) keeps it off 1-tile
-			// ledges; NavSearchRadius enables A* (small — it's slow). MaxJumpPower modestly above the 8 default
-			// for a strong jump (NPC.gravity is read-only, so a true "weighty" heavy fall isn't available — feel
-			// comes from the slow walk + strong jump). Tuning values — adjust to taste.
-			tsorcRevampGlobalNPC g = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
-			g.NavSearchRadius = 120; // full SmartFighter4 A* search window so Gigas routes across large arenas
-			g.MaxJumpPower = 9f;
-			g.MaxJumpBoost = 5f;
-			// A two-tile support core may straddle exactly one tile of descent. This keeps the
-			// giant visually centered over a stair-step instead of treating it as a ledge.
-			g.MaxSurfaceStep = 1;
-            g.StableHeavyNavigation = TerrainNavigation;
-			// On-hit evasion: lumber back to reset spacing, or telegraph a hyper-armored charge back in.
-			EvasiveProfile.HeavyBeast(g);
-			// Phase 1 (beast positioner): never stand still — when it can't path to you it falls back to a large
-			// band and oscillates in/out (using its ranged throw); wanders off if it can't reach you AND you stop
-			// hitting it for ~10s. Tune the band to taste.
-			g.KiteRangeMin = 0f;
-			g.KiteRangeMax = 30f;
-			g.KiteLooseness = 0.8f;
-			g.PatrolMode = NPCs.PatrolMode.Wander;
-		}
+            // Phase 2: SmartFighter4AI movement + beast levers. minSurfaceWidth (in AI) keeps it off 1-tile
+            // ledges; NavSearchRadius enables A* (small — it's slow). MaxJumpPower modestly above the 8 default
+            // for a strong jump (NPC.gravity is read-only, so a true "weighty" heavy fall isn't available — feel
+            // comes from the slow walk + strong jump). Tuning values — adjust to taste.
+            tsorcRevampGlobalNPC global = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            // ScriptedEvent.EndEvent must leave this non-boss alive to finish its exit.
+            global.UsesOwnDespawnHandler = true;
+            despawnHandler = new NPCDespawnHandler(DustID.GoldFlame);
+            global.NavSearchRadius = 120; // full SmartFighter4 A* search window so Gigas routes across large arenas
+            global.MaxJumpPower = 9f;
+            global.MaxJumpBoost = 5f;
+            // A two-tile support core may straddle exactly one tile of descent. This keeps the
+            // giant visually centered over a stair-step instead of treating it as a ledge.
+            global.MaxSurfaceStep = 1;
+            global.StableHeavyNavigation = TerrainNavigation;
+            // On-hit evasion: lumber back to reset spacing, or telegraph a hyper-armored charge back in.
+            EvasiveProfile.HeavyBeast(global);
+            // Phase 1 (beast positioner): never stand still — when it can't path to you it falls back to a large
+            // band and oscillates in/out (using its ranged throw); wanders off if it can't reach you AND you stop
+            // hitting it for ~10s. Tune the band to taste.
+            global.KiteRangeMin = 0f;
+            global.KiteRangeMax = 30f;
+            global.KiteLooseness = 0.8f;
+            global.PatrolMode = NPCs.PatrolMode.Wander;
+        }
 
 		//On-hit evasion only from true neutral: attack recovery frames (e.g. after the slam) are a
 		//deliberate punish window, so the HeavyBeast reaction must not bail it out of them.
@@ -229,6 +274,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
         public override bool CheckActive()
         {
+            if (State == AttackState.Retreat)
+            {
+                return false;
+            }
+
             // Keep Holy Gigas loaded while any living player is within 240 tiles so vanilla's ~100-tile
             // offscreen despawn does not delete it while it is leaping or routing to catch up.
             float maxRangeSq = DespawnKeepAliveRange * DespawnKeepAliveRange;
@@ -248,6 +298,12 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         public override void SendExtraAI(BinaryWriter writer)
         {
             writer.Write((byte)State);
+            writer.Write((sbyte)retreatDirection);
+            writer.Write((sbyte)lanceFacing);
+            writer.Write(secondThrust);
+            writer.Write(lanceAim);
+            writer.Write(lanceTravel);
+            writer.Write(sweepPitch);
             writer.Write((byte)SpearsPattern);
             writer.Write(AttackTimer);
             writer.Write((byte)SlamPhase);
@@ -261,12 +317,22 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             writer.Write(HolyShieldActive);
             writer.Write(WrathApproachLaunched);
             writer.Write(WrathApproachVelocityX);
+            writer.Write((sbyte)lockedSweepDir);
+            writer.Write(flightTicks);
+            writer.Write(ascentTicks);
             TerrainNavigation.Send(writer);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
+            bool wasLanding = SlamPhase == 4;
             State = (AttackState)reader.ReadByte();
+            retreatDirection = reader.ReadSByte();
+            lanceFacing = reader.ReadSByte();
+            secondThrust = reader.ReadBoolean();
+            lanceAim = reader.ReadSingle();
+            lanceTravel = reader.ReadSingle();
+            sweepPitch = reader.ReadSingle();
             SpearsPattern = (HeavenlySpearsPattern)reader.ReadByte();
             AttackTimer = reader.ReadInt32();
             SlamPhase = reader.ReadByte();
@@ -280,7 +346,15 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             HolyShieldActive = reader.ReadBoolean();
             WrathApproachLaunched = reader.ReadBoolean();
             WrathApproachVelocityX = reader.ReadSingle();
+            lockedSweepDir = reader.ReadSByte();
+            flightTicks = reader.ReadInt32();
+            ascentTicks = reader.ReadInt32();
             TerrainNavigation.Receive(reader, NPC);
+            if (!wasLanding && SlamPhase == 4 && Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                float shake = State == AttackState.LedgeLeap ? 9f : 12f;
+                LandSlam(shake);
+            }
         }
 
         ///<summary>Poise break (only reachable in neutral or the Wrath of Gold staggerable window): the cast
@@ -288,6 +362,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         ///reading StaggerTimer.</summary>
         public void OnStagger(NPC npc)
         {
+            if (State == AttackState.Retreat)
+            {
+                return;
+            }
+
             TerrainNavigation.CancelForCombat(NPC);
             if (State != AttackState.None && Main.netMode != NetmodeID.Server)
             {
@@ -295,33 +374,79 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                 for (int i = 0; i < 26; i++)
                 {
                     Vector2 vel = Main.rand.NextVector2Circular(4f, 4f);
-                    int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.GoldFlame, vel.X, vel.Y, 120, default, 1.4f);
+                    int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.GoldFlame, vel.X, vel.Y, 55, default, 1.4f);
                     Main.dust[dust].noGravity = true;
-                    Main.dust[dust].fadeIn = 0.3f;
                 }
             }
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            NPC.netUpdate = true;
             State = AttackState.None;
             AttackTimer = 0;
             SlamPhase = 0;
             AttackCooldown = Math.Max(AttackCooldown, 120);
         }
 
-		public override void AI()
-		{
-            tsorcRevampGlobalNPC g = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
-            Player player = Main.player[NPC.target];
+        public override void AI()
+        {
+            tsorcRevampGlobalNPC global = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             InitializeStats();
 
             //Attack-phase flags are re-set every tick by whichever attack is running
-            g.AttackTelegraphing = false;
-            g.AttackCommitted = false;
+            global.AttackTelegraphing = false;
+            global.AttackCommitted = false;
+
+            // Use the boss roster until the last eligible player falls. From that tick
+            // our synced retreat owns removal, so the handler cannot also run a second fade.
+            if (State != AttackState.Retreat && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                despawnHandler.TargetAndDespawn(NPC.whoAmI);
+                if (despawnHandler.IsDespawning)
+                {
+                    StartAttack(AttackState.Retreat);
+                    retreatDirection = NPC.direction > 0 ? -1 : 1;
+                    if (NPC.target >= 0 && NPC.target < Main.maxPlayers)
+                    {
+                        retreatDirection = Main.player[NPC.target].Center.X > NPC.Center.X ? -1 : 1;
+                    }
+
+                    // Cancel any charge or dive. Allow up to 90 ticks to land before walking.
+                    if (NPC.velocity.Y != 0f)
+                    {
+                        AttackTimer = -90;
+                    }
+                    NPC.velocity = Vector2.Zero;
+                    HolyShieldActive = false;
+                    SunfallActive = false;
+                    global.StaggerTimer = 0;
+
+                    int halo = ModContent.ProjectileType<GigasHaloSun>();
+                    foreach (Projectile projectile in Main.ActiveProjectiles)
+                    {
+                        if (projectile.type == halo && projectile.ai[0] == NPC.whoAmI)
+                        {
+                            projectile.Kill();
+                        }
+                    }
+                }
+            }
+            if (State == AttackState.Retreat)
+            {
+                RunRetreat(global);
+                return;
+            }
+
+            Player player = Main.player[NPC.target];
             UpdateHolyShieldAbility(player);
 
             //Staggered (poise broken): the global system roots it; sell it with a slumped lean + falling motes
-            if (g.StaggerTimer > 0)
+            if (global.StaggerTimer > 0)
             {
                 NPC.rotation = MathHelper.Lerp(NPC.rotation, -NPC.direction * 0.18f, 0.08f);
-                if (Main.rand.NextBool(3))
+                if (!Main.dedServ && Main.rand.NextBool(3))
                 {
                     int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.GoldCoin, 0f, 1f, 0, default, 0.9f);
                     Main.dust[dust].velocity *= 0.3f;
@@ -335,51 +460,142 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             {
                 //A committed terrain leap owns horizontal motion until it reaches the landing that was
                 //validated at launch. Do not let the regular fighter mover sand its velocity away mid-arc.
-                if (TerrainNavigation.Update(NPC))
+                if (!TerrainNavigation.Update(NPC))
                 {
-                    FootstepEffects();
-                }
-                else
-                {
-                //Slow, weighty walk — one speed, always. It never runs; its reach is its magic.
-                tsorcRevampAIs.FighterAI(NPC, topSpeed: 0.5f, acceleration: 0.5f, canTeleport: false, canPounce: false, minSurfaceWidth: 2, canWalkBackwards: true); // Generic pounces bypass validated terrain landings; the authored slams own combat leaps.
-                bool recoveringFromNarrowPerch = TerrainNavigation.RecoverFromNarrowPerch(NPC, g, player);
-                if (NPC.lavaWet)
-                {
-                    NPC.velocity.Y -= 2;
-                }
-                FootstepEffects();
-                LedgeCampCheck(player);
-
-                //Only launch across terrain after the ordinary SmartFighter mover has had a chance to
-                //solve a local step. Holy Gigas opts into open-ground ballistic catch-up leaps up to
-                //200 tiles so fleeing players cannot outrun it on flat terrain either.
-                bool terrainLeapStarted = !recoveringFromNarrowPerch
-                    && TerrainNavigation.TryBegin(NPC, player, MaxCatchupLeapRange, allowOpenCatchup: true);
-                float distanceToPlayer = NPC.Distance(player.Center);
-                if (!terrainLeapStarted && AttackCooldown > 0)
-                {
-                    AttackCooldown--;
-                    if (distanceToPlayer > 45f * 16f && distanceToPlayer <= MaxCatchupLeapRange && AttackCooldown > 45)
+                    // Regular movement uses the same stride as the walking spear cast.
+                    tsorcRevampAIs.FighterAI(NPC, topSpeed: WalkSpeed, acceleration: 0.5f, canTeleport: false, canPounce: false, minSurfaceWidth: 2, canWalkBackwards: true); // Generic pounces bypass validated terrain landings; the authored slams own combat leaps.
+                    bool recoveringFromNarrowPerch = TerrainNavigation.RecoverFromNarrowPerch(NPC, global, player);
+                    if (NPC.lavaWet)
                     {
-                        AttackCooldown -= 2;
+                        NPC.velocity.Y -= 2;
                     }
-                }
-                if (!terrainLeapStarted && !recoveringFromNarrowPerch && Main.netMode != NetmodeID.MultiplayerClient && AttackCooldown <= 0 && NPC.velocity.Y == 0f
-                    && !player.dead && player.active && distanceToPlayer <= MaxCatchupLeapRange)
-                {
-                    PickAttack(player);
-                }
+                    LedgeCampCheck(player);
+
+                    //Only launch across terrain after the ordinary SmartFighter mover has had a chance to
+                    //solve a local step. Holy Gigas opts into open-ground ballistic catch-up leaps up to
+                    //200 tiles so fleeing players cannot outrun it on flat terrain either.
+                    bool terrainLeapStarted = !recoveringFromNarrowPerch
+                        && TerrainNavigation.TryBegin(NPC, player, MaxCatchupLeapRange, allowOpenCatchup: true);
+                    float distanceToPlayer = NPC.Distance(player.Center);
+                    if (!terrainLeapStarted && AttackCooldown > 0)
+                    {
+                        AttackCooldown--;
+                        if (distanceToPlayer < 520f && AttackCooldown > 55)
+                        {
+                            AttackCooldown -= 3;
+                        }
+                        if (distanceToPlayer > 45f * 16f && distanceToPlayer <= MaxCatchupLeapRange && AttackCooldown > 45)
+                        {
+                            AttackCooldown -= 2;
+                        }
+                    }
+                    if (!terrainLeapStarted && !recoveringFromNarrowPerch && Main.netMode != NetmodeID.MultiplayerClient && AttackCooldown <= 0 && NPC.velocity.Y == 0f
+                        && !player.dead && player.active && distanceToPlayer <= MaxCatchupLeapRange)
+                    {
+                        PickAttack(player);
+                    }
                 }
             }
             else
             {
-                RunAttack(g, player);
+                RunAttack(global, player);
             }
 
             UpdateAura();
             SunfallTick(player);
-		}
+        }
+
+        internal static float RetreatVisibility(int tick)
+        {
+            float progress = (tick - RetreatWalkTicks) / (float)RetreatFadeTicks;
+            return MathHelper.SmoothStep(1f, 0f, progress);
+        }
+
+        void RunRetreat(tsorcRevampGlobalNPC global)
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            NPC.dontTakeDamage = true;
+            NPC.rotation = 0f;
+            HolyShieldVisualProgress = 0f;
+            AttackTimer++;
+
+            if (authority && AttackTimer < 0 && NPC.collideY && NPC.velocity.Y == 0f)
+            {
+                AttackTimer = 0;
+                NPC.netUpdate = true;
+            }
+
+            // Turn once at a wall or ledge. If both sides are blocked, finish in place.
+            bool walking = AttackTimer > 0 && AttackTimer <= RetreatWalkTicks;
+            if (authority && walking && NPC.velocity.Y == 0f && retreatDirection != 0)
+            {
+                int previous = retreatDirection;
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector2 step = new Vector2(retreatDirection * 4f, 0f);
+                    Vector2 front = NPC.Bottom + new Vector2(retreatDirection * (NPC.width * 0.5f + 4f), 2f);
+                    bool wall = Collision.SolidCollision(NPC.position + step, NPC.width, NPC.height);
+                    if (!wall && IsSolidAt(front))
+                    {
+                        break;
+                    }
+                    retreatDirection = i == 0 ? -previous : 0;
+                }
+                if (previous != retreatDirection)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+            if (retreatDirection != 0)
+            {
+                NPC.direction = retreatDirection;
+                NPC.spriteDirection = retreatDirection;
+            }
+            NPC.velocity.X = walking ? retreatDirection * WalkSpeed : 0f;
+            if (AttackTimer < RetreatWalkTicks)
+            {
+                return;
+            }
+
+            if (authority && AttackTimer == RetreatWalkTicks)
+            {
+                NPC.netUpdate = true;
+            }
+            if (!Main.dedServ && AttackTimer < RetreatEnd)
+            {
+                float fade = 1f - RetreatVisibility(AttackTimer);
+                int count = 2 + (int)(fade * 5f);
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 velocity = new Vector2(Main.rand.NextFloat(-0.9f, 0.9f), Main.rand.NextFloat(-4f, -1.5f));
+                    Dust mote = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.GoldFlame, 0f, 0f, 45, default, 1.1f);
+                    mote.velocity = velocity;
+                    mote.noGravity = true;
+                }
+                Dust spark = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.AncientLight,
+                    0f, -3f, 15, Color.LightYellow, 0.8f);
+                spark.noGravity = true;
+                Lighting.AddLight(NPC.Center, 0.85f, 0.65f, 0.25f);
+
+                if (AttackTimer == RetreatEnd - 8)
+                {
+                    SoundEngine.PlaySound(SoundID.Item8 with { Volume = 0.7f, Pitch = 0.3f }, NPC.Center);
+                    GigasLightHand.SpawnImpactBurst(NPC.Center);
+                }
+            }
+
+            if (authority && AttackTimer >= RetreatEnd)
+            {
+                // A failed event must reset without death loot or GlobalNPC reviving the giant.
+                UsefulFunctions.DespawnFlash(NPC.Center);
+                global.DespawnedByHandler = true;
+                NPC.active = false;
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, NPC.whoAmI);
+                }
+            }
+        }
 
         ///<summary>One-shot on the first AI tick: SuperHardMode rare-event encounters get escalated
         ///stats — double HP, much harder hits (the world flag isn't reliable in SetDefaults).</summary>
@@ -397,7 +613,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                 NPC.life = NPC.lifeMax;
                 // New Enemy Balance: the registry value replaces the line above when enabled. It is applied here, after vanilla scaling, so the helper applies the Expert / Master multiplier.
                 EnemyBalance.ApplyLateLife(NPC);
-                NPC.damage = 200;
+                EnemyDamage.SetContact(NPC, 200);
                 NPC.defense = 55;
                 NPC.netUpdate = true;
             }
@@ -428,12 +644,35 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
             bool sameLevel = Math.Abs(player.Bottom.Y - NPC.Bottom.Y) < 4 * 16f;
 
-            //Weighted pool by range; repeating the previous attack is halved
+            float gap = Math.Abs(player.Center.X - NPC.Center.X);
+            float height = NPC.Bottom.Y - player.Bottom.Y;
+            bool clear = Collision.CanHitLine(NPC.Center, 1, 1, player.Center, 1, 1);
+            bool groundedLane = clear && Math.Abs(height) <= 12f;
+            bool thrust = clear && gap >= 42f && height >= -12f && height <= 110f
+                && NPC.Distance(player.Center) <= 222f && LastAttack != AttackState.LanceThrust;
+            bool sweep = clear && gap >= 80f && gap <= 248f && height >= -6f && height <= 125f
+                && LastAttack != AttackState.LanceSweep;
+            bool lunge = groundedLane && gap > 210f && gap <= 500f && LastAttack != AttackState.LanceLunge;
+            bool slam = groundedLane && gap >= 88f && gap <= 282f && LastAttack != AttackState.SpearSlam;
+            bool leap = groundedLane && gap >= 255f && gap <= 590f && LastAttack != AttackState.LeapingStab;
+            if (leap)
+            {
+                Vector2 ceiling = NPC.position - new Vector2(0f, 90f);
+                leap = !Collision.SolidCollision(ceiling, NPC.width, NPC.height + 90);
+            }
+            bool nearbySweep = clear && gap >= 218f && gap <= 815f && sameLevel;
+
+            // Favor the lance when it can connect. Preserve the spell weights at range.
             Span<(AttackState state, float weight)> pool = stackalloc (AttackState, float)[]
             {
+                (AttackState.LanceThrust,    thrust ? 5.5f : 0f),
+                (AttackState.LanceSweep,     sweep ? 4.5f : 0f),
+                (AttackState.LanceLunge,     lunge ? 6f : 0f),
+                (AttackState.LeapingStab,    leap ? 6f : 0f),
+                (AttackState.SpearSlam,      slam ? 5f : 0f),
                 (AttackState.SunlightSlam,   distTiles < 40f ? 1f : 1.8f),
                 (AttackState.WrathOfGold,    distTiles < 16f ? 1.2f : 0.2f),
-                (AttackState.LightningSweep, distTiles < 40f && sameLevel ? 0.9f : 0f),
+                (AttackState.LightningSweep, nearbySweep ? 0.9f : 0f),
                 (AttackState.SolarSlabs,     distTiles < 45f ? 0.8f : 0f),
                 (AttackState.HeavenlySpears, 0.8f),
                 (AttackState.SunPillars,     0.8f),
@@ -452,10 +691,39 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             float roll = Main.rand.NextFloat(total);
             for (int i = 0; i < pool.Length; i++)
             {
+                if (pool[i].weight <= 0f)
+                {
+                    continue;
+                }
+
                 roll -= pool[i].weight;
                 if (roll <= 0f)
                 {
-                    StartAttack(pool[i].state == AttackState.WrathOfGold ? AttackState.WrathApproach : pool[i].state);
+                    AttackState chosen = pool[i].state;
+                    if (chosen == AttackState.WrathOfGold)
+                    {
+                        chosen = AttackState.WrathApproach;
+                    }
+                    if (chosen is AttackState.LanceThrust or AttackState.LanceLunge or AttackState.LanceSweep
+                        or AttackState.LeapingStab or AttackState.SpearSlam or AttackState.LightningSweep)
+                    {
+                        lanceFacing = player.Center.X > NPC.Center.X ? 1 : -1;
+                        lockedSweepDir = lanceFacing;
+                        sweepPitch = 0f;
+                        secondThrust = false;
+                        lanceAim = 10f;
+                        lanceTravel = 0f;
+                        if (chosen == AttackState.SpearSlam)
+                        {
+                            lanceTravel = MathHelper.Clamp(gap - 108f, 0f, 175f);
+                        }
+                        if (chosen == AttackState.LeapingStab)
+                        {
+                            lanceTravel = gap - 145f;
+                        }
+                    }
+
+                    StartAttack(chosen);
                     return;
                 }
             }
@@ -487,14 +755,23 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
         void EndAttack(int cooldown, bool immediateFollowup = false)
         {
-            if (TerrainNavigation.IsTraversing) return;
+            if (TerrainNavigation.IsTraversing)
+            {
+                return;
+            }
+            bool melee = LanceOut;
             LastAttack = State;
             State = AttackState.None;
             AttackTimer = 0;
             SlamPhase = 0;
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
-                AttackCooldown = immediateFollowup ? 0 : cooldown + Main.rand.Next(60);
+                AttackCooldown = 0;
+                if (!immediateFollowup)
+                {
+                    int variation = melee ? 18 : 60;
+                    AttackCooldown = cooldown + Main.rand.Next(variation);
+                }
                 NPC.netUpdate = true;
             }
         }
@@ -535,8 +812,14 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
         #region Attack execution
 
-        void RunAttack(tsorcRevampGlobalNPC g, Player player)
+        void RunAttack(tsorcRevampGlobalNPC global, Player player)
         {
+            if (LanceOut)
+            {
+                RunLance(global, player);
+                return;
+            }
+
             if (player.dead || !player.active)
             {
                 EndAttack(60);
@@ -544,7 +827,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
 
             //Casts face the player; the sweep locks its facing once its telegraph has started (tick 1)
-            if (State == AttackState.LightningSweep && AttackTimer > 0)
+            if (Sweeping)
             {
                 NPC.direction = lockedSweepDir;
             }
@@ -557,46 +840,70 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             AttackTimer++;
             switch (State)
             {
-                case AttackState.SunlightSlam: RunSlam(g, player, LeapVariant: false); break;
-                case AttackState.LedgeLeap: RunSlam(g, player, LeapVariant: true); break;
-                case AttackState.WrathApproach: RunWrathApproach(g, player); break;
-                case AttackState.WrathOfGold: RunWrathOfGold(g); break;
-                case AttackState.HeavenlySpears: RunHeavenlySpears(g, player); break;
-                case AttackState.SunPillars: RunSunPillars(g, player); break;
-                case AttackState.HaloVolley: RunHaloVolley(g); break;
-                case AttackState.LightningSweep: RunLightningSweep(g); break;
-                case AttackState.SolarBoulder: RunSolarBoulder(g, player); break;
-                case AttackState.SolarSlabs: RunSolarSlabs(g, player); break;
+                case AttackState.SunlightSlam:
+                    RunSlam(global, player, LeapVariant: false);
+                    break;
+                case AttackState.LedgeLeap:
+                    RunSlam(global, player, LeapVariant: true);
+                    break;
+                case AttackState.WrathApproach:
+                    RunWrathApproach(global, player);
+                    break;
+                case AttackState.WrathOfGold:
+                    RunWrathOfGold(global);
+                    break;
+                case AttackState.HeavenlySpears:
+                    RunHeavenlySpears(global, player);
+                    break;
+                case AttackState.SunPillars:
+                    RunSunPillars(global, player);
+                    break;
+                case AttackState.HaloVolley:
+                    RunHaloVolley(global);
+                    break;
+                case AttackState.LightningSweep:
+                    RunLightningSweep(global, player);
+                    break;
+                case AttackState.SolarBoulder:
+                    RunSolarBoulder(global, player);
+                    break;
+                case AttackState.SolarSlabs:
+                    RunSolarSlabs(global, player);
+                    break;
             }
         }
 
         ///<summary>SunlightSlam and its anti-camping cousin LedgeLeap share the jump→dive→slam machine;
         ///the leap variant launches much higher/farther and aims the whole arc at the perched player.</summary>
-        void RunSlam(tsorcRevampGlobalNPC g, Player player, bool LeapVariant)
+        void RunSlam(tsorcRevampGlobalNPC global, Player player, bool LeapVariant)
         {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             int windup = LeapVariant ? LeapWindupTicks : SlamWindupTicks;
             switch (SlamPhase)
             {
                 case 0: //crouch: dust gathers at its feet, hyper-armored
-                    g.AttackCommitted = true;
+                    global.AttackCommitted = true;
                     NPC.velocity.X *= 0.8f;
-                    if (AttackTimer == 1)
+                    if (AttackTimer == 1 && !Main.dedServ)
                     {
                         SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.8f, Pitch = -0.3f }, NPC.Bottom);
                         SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.6f }, NPC.Center);
                     }
-                    for (int i = 0; i < 2; i++)
+                    if (!Main.dedServ)
                     {
-                        Vector2 pos = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.Bottom.Y - Main.rand.NextFloat(20f));
-                        int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, -2f, 100, default, 1.4f);
-                        Main.dust[dust].noGravity = true;
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector2 pos = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.Bottom.Y - Main.rand.NextFloat(20f));
+                            int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, -2f, 60, default, 1.4f);
+                            Main.dust[dust].noGravity = true;
+                        }
                     }
-                    if (AttackTimer >= windup)
+                    if (authority && AttackTimer >= windup)
                     {
                         float rawDx = player.Center.X - NPC.Center.X;
                         float clampedDx = MathHelper.Clamp(rawDx, -MaxCatchupLeapRange, MaxCatchupLeapRange);
                         float absDx = Math.Abs(clampedDx);
-                        float dy = player.Bottom.Y - NPC.Bottom.Y;
+                        float verticalGap = player.Bottom.Y - NPC.Bottom.Y;
                         float gravity = NPC.gravity > 0f ? NPC.gravity : 0.3f;
 
                         if (!LeapVariant && absDx > 560f)
@@ -606,9 +913,9 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                             // so Gigas arcs cleanly up to 200 tiles before slamming down on the player.
                             float rangeFraction = MathHelper.Clamp((absDx - 560f) / (MaxCatchupLeapRange - 560f), 0f, 1f);
                             float jumpSpeed = MathHelper.Lerp(15f, 22f, rangeFraction);
-                            if (dy < -64f)
+                            if (verticalGap < -64f)
                             {
-                                jumpSpeed = Math.Min(25f, jumpSpeed + Math.Min(5f, -dy / 140f));
+                                jumpSpeed = Math.Min(25f, jumpSpeed + Math.Min(5f, -verticalGap / 140f));
                             }
 
                             float riseTicks = jumpSpeed / gravity;
@@ -636,14 +943,15 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                     break;
 
                 case 1: //rising (and ballistic glide for long-range catch-up leaps)
-                    g.AttackCommitted = true;
+                    global.AttackCommitted = true;
                     NPC.velocity.X = SlamLaunchVelX;
                     if (!SlamBallisticCatchup)
                     {
-                        if (NPC.velocity.Y >= 0f)
+                        if (authority && NPC.velocity.Y >= 0f)
                         {
                             SlamPhase = 2;
                             AttackTimer = 0;
+                            NPC.netUpdate = true;
                         }
 
                         break;
@@ -654,6 +962,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                         Dust trail = Dust.NewDustDirect(NPC.position, NPC.width, NPC.height, DustID.GoldFlame,
                             -SlamLaunchVelX * 0.15f, 0f, 80, default, 1.35f);
                         trail.noGravity = true;
+                    }
+
+                    if (!authority)
+                    {
+                        break;
                     }
 
                     if (AttackTimer > 6 && NPC.collideY && NPC.velocity.Y >= 0f)
@@ -681,45 +994,55 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                     break;
 
                 case 2: //apex hang: "gathering" beat before the drop
-                    g.AttackCommitted = true;
+                    global.AttackCommitted = true;
                     NPC.velocity.X = 0f;
                     NPC.velocity.Y = -0.3f; //roughly cancels the gravity added after AI, so it hangs
-                    for (int i = 0; i < 2; i++)
+                    if (!Main.dedServ)
                     {
-                        float angle = Main.rand.NextFloat(MathHelper.TwoPi);
-                        Vector2 pos = NPC.Center + angle.ToRotationVector2() * Main.rand.NextFloat(40f, 70f);
-                        int dust = Dust.NewDust(pos, 4, 4, DustID.GoldCoin, 0f, 0f, 0, default, 1f);
-                        Main.dust[dust].noGravity = true;
-                        Main.dust[dust].velocity = (NPC.Center - pos) * 0.1f;
+                        for (int i = 0; i < 2; i++)
+                        {
+                            float angle = Main.rand.NextFloat(MathHelper.TwoPi);
+                            Vector2 pos = NPC.Center + angle.ToRotationVector2() * Main.rand.NextFloat(40f, 70f);
+                            int dust = Dust.NewDust(pos, 4, 4, DustID.GoldCoin, 0f, 0f, 0, default, 1f);
+                            Main.dust[dust].noGravity = true;
+                            Main.dust[dust].velocity = (NPC.Center - pos) * 0.1f;
+                        }
                     }
-                    if (AttackTimer >= SlamApexTicks)
+                    if (authority && AttackTimer >= SlamApexTicks)
                     {
                         DiveDriftX = MathHelper.Clamp((player.Center.X - NPC.Center.X) / 30f, -5.5f, 5.5f);
                         SlamPhase = 3;
                         AttackTimer = 0;
-                        SoundEngine.PlaySound(SoundID.Item72 with { Volume = 0.7f, Pitch = -0.4f }, NPC.Center);
+                        if (!Main.dedServ)
+                        {
+                            SoundEngine.PlaySound(SoundID.Item72 with { Volume = 0.7f, Pitch = -0.4f }, NPC.Center);
+                        }
                         NPC.netUpdate = true;
                     }
                     break;
 
                 case 3: //dive: afterimage trail (PreDraw) + heavy dust, lands as the slam
-                    g.AttackCommitted = true;
+                    global.AttackCommitted = true;
+                    bool landed = NPC.collideY || (AttackTimer > 2 && NPC.velocity.Y == 0f);
                     NPC.velocity.Y = 32f; //re-set every tick to beat the terminal-velocity clamp
                     NPC.velocity.X = DiveDriftX;
-                    for (int i = 0; i < 3; i++)
+                    if (!Main.dedServ)
                     {
-                        Vector2 pos = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.position.Y + Main.rand.NextFloat(NPC.height));
-                        int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, -6f, 80, default, 1.6f);
-                        Main.dust[dust].noGravity = true;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Vector2 pos = new Vector2(NPC.position.X + Main.rand.NextFloat(NPC.width), NPC.position.Y + Main.rand.NextFloat(NPC.height));
+                            int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, -6f, 55, default, 1.6f);
+                            Main.dust[dust].noGravity = true;
+                        }
                     }
-                    if (NPC.collideY || (AttackTimer > 2 && NPC.velocity.Y == 0f))
+                    if (authority && landed)
                     {
                         LandSlam(LeapVariant ? 9f : 12f);
                         SlamPhase = 4;
                         AttackTimer = 0;
                         NPC.netUpdate = true;
                     }
-                    else if (AttackTimer > 300) //fell into a pit — bail out
+                    else if (authority && AttackTimer > 300) //fell into a pit — bail out
                     {
                         EndAttack(120);
                     }
@@ -727,7 +1050,7 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
 
                 case 4: //recovery: deliberately NO hyper-armor — the punish window after the spectacle
                     NPC.velocity.X *= 0.7f;
-                    if (AttackTimer >= SlamRecoveryTicks)
+                    if (authority && AttackTimer >= SlamRecoveryTicks)
                     {
                         EndAttack(LeapVariant ? 240 : 300);
                     }
@@ -735,33 +1058,33 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
         }
 
-        ///<summary>Landing impact shared by the slam and the ledge leap: screen shake, a dust-geyser ring
-        ///out to the blast radius (the radius IS the telegraph), then the armed shockwaves follow it.</summary>
+        // Keep the shockwave warning across its full travel. Center the two halves
+        // of the terrain field on the nearest tile boundary for equal reach.
         void LandSlam(float shakeStrength)
         {
-            UsefulFunctions.ScreenShake(NPC.Center, shakeStrength, 25);
-            SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 1f, Pitch = -0.2f }, NPC.Bottom);
-
-            //Geyser ring erupting outward along the ground on both sides
-            for (int dir = -1; dir <= 1; dir += 2)
+            float originX = MathF.Round(NPC.Center.X / 16f) * 16f;
+            Vector2 landing = new Vector2(originX, NPC.Bottom.Y);
+            if (!Main.dedServ)
             {
-                for (int tile = 1; tile <= 14; tile++)
+                UsefulFunctions.ScreenShake(NPC.Center, shakeStrength, 25);
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/HollowKnight/false_knight_land_1st_time")
+                    with { Volume = 0.42f, Pitch = 0.18f }, NPC.Bottom);
+
+                for (int offset = -14; offset < 14; offset++)
                 {
-                    Vector2 basePos = new Vector2(NPC.Center.X + dir * tile * 16f, NPC.Bottom.Y);
-                    float groundY = FindGroundY(basePos - new Vector2(0f, 48f), 7);
+                    float x = originX + offset * 16f + 8f;
+                    float groundY = FindGroundY(new Vector2(x, landing.Y - 48f), 7);
                     if (groundY < 0f)
                     {
                         continue;
                     }
-                    float strength = 1f - tile / 16f;
-                    // Taller 152px flames need a little more material, not larger square motes:
-                    // 4 smaller plumes per tile replace the previous 3 oversized ones.
-                    for (int i = 0; i < 4; i++)
+
+                    int count = 5;
+                    if (offset >= -2 && offset < 2)
                     {
-                        int dust = Dust.NewDust(new Vector2(basePos.X - 6f, groundY - 6f), 12, 4, DustID.GoldFlame, 0f, 0f, 80, default, 0.72f + strength * 0.58f);
-                        Main.dust[dust].noGravity = true;
-                        Main.dust[dust].velocity = new Vector2(dir * 0.5f, Main.rand.NextFloat(-7f, -3f) * (0.4f + strength));
+                        count = 16;
                     }
+                    GigasSolarMote.Emit(new Vector2(x, groundY), GigasConsecratedGround.MinHeight, count);
                 }
             }
 
@@ -772,34 +1095,40 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Bottom + new Vector2(dir * 24f, -21f), Vector2.Zero,
                         ModContent.ProjectileType<GigasShockwave>(), ShockwaveDamage, 4f, Main.myPlayer, dir, 12f);
                 }
-                // The lingering field follows the slam's impact outward: 0, left, right, then
-                // progressively farther terrain tiles. Every module anchors to its own floor.
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), new Vector2(NPC.Center.X, NPC.Bottom.Y), Vector2.Zero,
+
+                int variant = GigasConsecratedGround.SlamVariant;
+                int span = GigasConsecratedGround.SlamSpanTiles;
+                if (State == AttackState.LedgeLeap)
+                {
+                    variant = GigasConsecratedGround.LedgeVariant;
+                    span = GigasConsecratedGround.LedgeSpanTiles;
+                }
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), landing, Vector2.Zero,
                     ModContent.ProjectileType<GigasSolarBoulderGroundSpread>(), ConsecratedDamage, 0f, Main.myPlayer,
-                    GigasConsecratedGround.SlamVariant, GigasConsecratedGround.SlamSpanTiles, 7f);
+                    variant, span, 7f);
             }
         }
 
         // Wrath is an area-denial threat, not a distant spell turret. It gets one unmistakable
         // heavy leap into the player's space first; the existing 100-tick telegraph only begins
         // after that leap lands, so its timing and damage window remain unchanged.
-        void RunWrathApproach(tsorcRevampGlobalNPC g, Player player)
+        void RunWrathApproach(tsorcRevampGlobalNPC global, Player player)
         {
-            g.AttackCommitted = true;
+            global.AttackCommitted = true;
             if (!WrathApproachLaunched)
             {
                 NPC.velocity.X *= 0.70f;
-                if (AttackTimer == 1)
+                if (AttackTimer == 1 && !Main.dedServ)
                 {
                     SoundEngine.PlaySound(SoundID.DeerclopsRubbleAttack with { Volume = 0.75f, Pitch = -0.22f }, NPC.Bottom);
                 }
-                if (AttackTimer >= WrathApproachWindupTicks)
+                if (AttackTimer >= WrathApproachWindupTicks && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    float dx = player.Center.X - NPC.Center.X;
-                    WrathApproachVelocityX = MathHelper.Clamp(dx / 52f, -11f, 11f);
+                    float distanceX = player.Center.X - NPC.Center.X;
+                    WrathApproachVelocityX = MathHelper.Clamp(distanceX / 52f, -11f, 11f);
                     NPC.velocity.Y = -15f;
                     NPC.velocity.X = WrathApproachVelocityX;
-                    NPC.direction = Math.Sign(WrathApproachVelocityX);
+                    NPC.direction = distanceX >= 0f ? 1 : -1;
                     NPC.spriteDirection = NPC.direction;
                     WrathApproachLaunched = true;
                     NPC.netUpdate = true;
@@ -810,6 +1139,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             // Lock the horizontal impulse during the rise and fall; without this the normal fighter
             // steering can sand off the leap and leave Wrath safely out of range.
             NPC.velocity.X = WrathApproachVelocityX;
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
             if ((NPC.collideY && NPC.velocity.Y >= 0f) || (AttackTimer > WrathApproachWindupTicks + 6 && NPC.velocity.Y == 0f))
             {
                 StartAttack(AttackState.WrathOfGold);
@@ -822,96 +1156,88 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
         }
 
-        void RunWrathOfGold(tsorcRevampGlobalNPC g)
+        void RunWrathOfGold(tsorcRevampGlobalNPC global)
         {
-            if (AttackTimer <= WrathTelegraphTicks)
+            if (AttackTimer > WrathTelegraphTicks)
             {
-                NPC.velocity.X *= 0.75f;
-                //THE long telegraph: staggerable for the first two thirds (poise builds normally and a
-                //break cancels the nova via OnStagger), hyper-armored for the final stretch.
-                if (AttackTimer < WrathStaggerableTicks)
-                {
-                    g.AttackTelegraphing = true;
-                }
-                else
-                {
-                    g.AttackCommitted = true;
-                }
-
-                if (AttackTimer == 1)
-                {
-                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.8f, Pitch = -0.6f }, NPC.Center);
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<GigasNovaTelegraph>(), 0, 0f, Main.myPlayer, 300f, NPC.whoAmI);
-                    }
-                }
-                if (AttackTimer == WrathStaggerableTicks)
-                {
-                    //Commit cue: the flash means "too late to interrupt"
-                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.9f, Pitch = 0.2f }, NPC.Center);
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<TelegraphFlash>(), 0, 0, Main.myPlayer, UsefulFunctions.ColorToFloat(Color.Gold));
-                    }
-                }
-
-                //Inward-spiralling gold converging on its chest — classic "get away NOW" language
-                float progress = AttackTimer / (float)WrathTelegraphTicks;
-                int count = 2 + (int)(progress * 3f);
-                for (int i = 0; i < count; i++)
-                {
-                    float angle = Main.rand.NextFloat(MathHelper.TwoPi);
-                    float radius = MathHelper.Lerp(160f, 20f, progress) + Main.rand.NextFloat(20f);
-                    Vector2 pos = NPC.Center + angle.ToRotationVector2() * radius;
-                    int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 100, default, 1.2f);
-                    Main.dust[dust].noGravity = true;
-                    Main.dust[dust].velocity = (NPC.Center - pos) * 0.06f;
-                }
-
-                if (AttackTimer == WrathTelegraphTicks)
-                {
-                    UsefulFunctions.ScreenShake(NPC.Center, 10f, 20);
-                    SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.9f, Pitch = -0.2f }, NPC.Center);
-                    SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.5f }, NPC.Center);
-                    for (int i = 0; i < 40; i++)
-                    {
-                        Vector2 vel = Main.rand.NextVector2Circular(8f, 8f);
-                        int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.GoldFlame, vel.X, vel.Y, 60, default, 2f);
-                        Main.dust[dust].noGravity = true;
-                    }
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                            ModContent.ProjectileType<GigasNovaRing>(), NovaDamage, 8f, Main.myPlayer, 300f);
-                    }
-                }
-            }
-            else
-            {
-                //Post-burst recovery: vulnerable
                 NPC.velocity.X = 0f;
-                if (AttackTimer >= WrathTelegraphTicks + WrathRecoveryTicks)
+                if (AttackTimer >= WrathTelegraphTicks + WrathRecoveryTicks && Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     EndAttack(360);
                 }
+                return;
+            }
+
+            NPC.velocity.X *= 0.75f;
+            global.AttackTelegraphing = AttackTimer < WrathStaggerableTicks;
+            global.AttackCommitted = AttackTimer >= WrathStaggerableTicks;
+
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                if (AttackTimer == 1)
+                {
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<GigasNovaTelegraph>(), 0, 0f, Main.myPlayer, 0f, NPC.whoAmI);
+                }
+                if (AttackTimer == WrathStaggerableTicks)
+                {
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<TelegraphFlash>(), 0, 0, Main.myPlayer, UsefulFunctions.ColorToFloat(Color.Gold));
+                }
+                if (AttackTimer == WrathTelegraphTicks)
+                {
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<GigasNovaRing>(), NovaDamage, 8f, Main.myPlayer);
+                }
+            }
+
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            if (AttackTimer == 1)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.8f, Pitch = -0.6f }, NPC.Center);
+            }
+            if (AttackTimer == WrathStaggerableTicks)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.9f, Pitch = 0.2f }, NPC.Center);
+            }
+
+            // Draw light into the chest until the burst reverses the flow.
+            int count = 2 + (int)(WrathCharge * 3f);
+            for (int i = 0; i < count; i++)
+            {
+                float radius = MathHelper.Lerp(160f, 20f, WrathCharge) + Main.rand.NextFloat(20f);
+                Vector2 offset = Main.rand.NextVector2Unit() * radius;
+                Dust flame = Dust.NewDustPerfect(NPC.Center + offset, DustID.GoldFlame, -offset * 0.06f, 55, default, 1.2f);
+                flame.noGravity = true;
+            }
+            Dust glint = Dust.NewDustPerfect(NPC.Center, DustID.AncientLight, Main.rand.NextVector2Circular(2f, 2f),
+                15, Color.LightYellow, 0.8f);
+            glint.noGravity = true;
+
+            if (AttackTimer == WrathTelegraphTicks)
+            {
+                UsefulFunctions.ScreenShake(NPC.Center, 10f, 20);
+                SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.9f, Pitch = -0.2f }, NPC.Center);
+                SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.5f }, NPC.Center);
+                GigasLightHand.SpawnImpactBurst(NPC.Center);
             }
         }
 
-        void RunHeavenlySpears(tsorcRevampGlobalNPC g, Player player)
+        void RunHeavenlySpears(tsorcRevampGlobalNPC global, Player player)
         {
             // Walking cast: the giant keeps lumbering while the threat forms at the player's position
             // (no dodgeroll/pounce — the cast should read as stately, not acrobatic).
             if (!TerrainNavigation.Update(NPC))
             {
-                tsorcRevampAIs.FighterAI(NPC, topSpeed: 0.5f, acceleration: 0.5f, canTeleport: false, canDodgeroll: false, canPounce: false, minSurfaceWidth: 2, canWalkBackwards: true);
-                TerrainNavigation.RecoverFromNarrowPerch(NPC, g, player);
+                tsorcRevampAIs.FighterAI(NPC, topSpeed: WalkSpeed, acceleration: 0.5f, canTeleport: false, canDodgeroll: false, canPounce: false, minSurfaceWidth: 2, canWalkBackwards: true);
+                TerrainNavigation.RecoverFromNarrowPerch(NPC, global, player);
             }
 
-            FootstepEffects();
-            g.AttackCommitted = true;
+            global.AttackCommitted = true;
 
             if (!Main.dedServ)
             {
@@ -1055,83 +1381,522 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
         }
 
-        void RunLightningSweep(tsorcRevampGlobalNPC g)
+        void RunLightningSweep(tsorcRevampGlobalNPC global, Player player)
         {
-            g.AttackCommitted = true;
-            NPC.velocity.X *= 0.8f;
+            global.AttackCommitted = true;
+            NPC.velocity.X = 0f;
+            if (AttackTimer == 1 && !Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.2f }, NPC.Center);
+            }
+
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
             if (AttackTimer == 1)
             {
-                lockedSweepDir = NPC.direction;
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.2f }, NPC.Center);
-                if (Main.netMode != NetmodeID.MultiplayerClient)
+                Vector2 origin = NPC.Bottom + CurrentLance.Tip;
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, Vector2.Zero,
+                    ModContent.ProjectileType<GigasSweepBeam>(), SweepDamage, 6f, Main.myPlayer,
+                    SweepTelegraphTicks, lockedSweepDir, NPC.whoAmI);
+            }
+
+            // Track only the original side. One small correction every three ticks lets a jump
+            // clear the beam without pulling the whole sweep overhead or turning it backwards.
+            float ahead = (player.Center.X - NPC.Center.X) * lockedSweepDir;
+            if (AttackTimer > 24 && AttackTimer % 3 == 0 && ahead > 175f)
+            {
+                Vector2 hand = NPC.Bottom + CurrentLance.Hand;
+                float angle = MathF.Atan2(player.Center.Y - hand.Y, ahead);
+                float target = MathHelper.Clamp(angle, -0.30f, 0.11f);
+                float correction = MathHelper.Clamp(target - sweepPitch, -0.006f, 0.006f);
+                if (Math.Abs(correction) > 0.0005f)
                 {
-                    Vector2 beamCenter = new Vector2(NPC.Center.X + lockedSweepDir * (24f + GigasSweepBeam.BeamLength / 2f), NPC.Bottom.Y - GigasSweepBeam.BeamHeight / 2f);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), beamCenter, Vector2.Zero,
-                        ModContent.ProjectileType<GigasSweepBeam>(), SweepDamage, 6f, Main.myPlayer, SweepTelegraphTicks, lockedSweepDir);
+                    sweepPitch += correction;
+                    NPC.netUpdate = true;
                 }
             }
-            //Crackle building at the torso while the line telegraphs
-            if (Main.rand.NextBool(2))
-            {
-                Vector2 pos = NPC.Center + new Vector2(lockedSweepDir * Main.rand.NextFloat(10f, 30f), Main.rand.NextFloat(-20f, 20f));
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, lockedSweepDir * 2f, 0f, 80, default, 1.3f);
-                Main.dust[dust].noGravity = true;
-            }
-            if (AttackTimer >= SweepCastTicks)
+            if (AttackTimer > SweepCastTicks)
             {
                 EndAttack(300);
             }
         }
 
-        void RunSolarBoulder(tsorcRevampGlobalNPC g, Player player)
+        // Keep the three casts on the same 90-tick clock. Each gets 30 ticks to form,
+        // 20 at full size above the hand and 15 of follow-through before the next windup.
+        internal static Vector2 BoulderOffset(int facing, float armAim)
         {
-            g.AttackCommitted = true;
-            NPC.velocity.X *= 0.8f;
-            if (AttackTimer == 1)
+            Vector2 shoulder = new Vector2(-19f * facing, -97f);
+            float angle = MathHelper.ToRadians(armAim);
+            Vector2 hand = shoulder + new Vector2(facing * MathF.Cos(angle), MathF.Sin(angle)) * 57f;
+            return hand - new Vector2(0f, 25f);
+        }
+
+        void RunSolarBoulder(tsorcRevampGlobalNPC global, Player player)
+        {
+            global.AttackCommitted = true;
+            NPC.velocity.X = 0f;
+            int tick = (AttackTimer - 1) % BoulderInterval + 1;
+            if (tick <= BoulderRelease)
             {
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.5f }, NPC.Center);
-            }
-            //The sun forms above its head: converging gather for the first 30 ticks
-            if (AttackTimer <= 30)
-            {
-                Vector2 focus = NPC.Center + new Vector2(0f, -100f);
-                for (int i = 0; i < 2; i++)
+                float aim = CastArmAim(State, AttackTimer).Value;
+                Vector2 focus = NPC.Bottom + BoulderOffset(NPC.direction, aim);
+                if (!Main.dedServ)
                 {
-                    float angle = Main.rand.NextFloat(MathHelper.TwoPi);
-                    Vector2 pos = focus + angle.ToRotationVector2() * Main.rand.NextFloat(20f, 60f);
-                    int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 80, default, 1.3f);
-                    Main.dust[dust].noGravity = true;
-                    Main.dust[dust].velocity = (focus - pos) * 0.1f;
+                    if (tick == 1)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = -0.5f }, NPC.Center);
+                    }
+
+                    int count = 2 + tick / 12;
+                    for (int i = 0; i < count; i++)
+                    {
+                        Vector2 offset = Main.rand.NextVector2Unit() * Main.rand.NextFloat(25f, 60f);
+                        Dust flame = Dust.NewDustPerfect(focus + offset, DustID.GoldFlame, -offset * 0.12f, 45, default, 1.3f);
+                        flame.noGravity = true;
+                    }
+                    Dust glint = Dust.NewDustPerfect(focus, DustID.AncientLight, Main.rand.NextVector2Circular(3f, 3f),
+                        10, Color.LightYellow, 0.84f);
+                    glint.noGravity = true;
+                    Lighting.AddLight(focus, 1f, 0.8f, 0.25f);
+                    if (tick == BoulderRelease)
+                    {
+                        SoundEngine.PlaySound(SoundID.Item72 with { Volume = 0.8f, Pitch = -0.6f }, focus);
+                    }
                 }
-                Lighting.AddLight(focus, 0.6f * AttackTimer / 30f, 0.5f * AttackTimer / 30f, 0.2f * AttackTimer / 30f);
-            }
-            if (AttackTimer == 30)
-            {
-                SoundEngine.PlaySound(SoundID.Item72 with { Volume = 0.8f, Pitch = -0.6f }, NPC.Center);
-                if (Main.netMode != NetmodeID.MultiplayerClient)
+
+                if (tick == BoulderRelease && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    Vector2 origin = NPC.Center + new Vector2(0f, -90f);
-                    Vector2 vel = UsefulFunctions.BallisticTrajectory(origin, player.Center, 12f, 0.25f);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, vel,
+                    float distance = Vector2.Distance(focus, player.Center);
+                    float speed = Math.Max(12f, MathF.Sqrt(distance * 0.25f) + 1f);
+                    Vector2 velocity = UsefulFunctions.BallisticTrajectory(focus, player.Center, speed, 0.25f);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), focus, velocity,
                         ModContent.ProjectileType<GigasSolarBoulder>(), BoulderDamage, 6f, Main.myPlayer, 0.25f);
                 }
             }
-            if (AttackTimer >= BoulderCastTicks)
+            if (AttackTimer >= BoulderCastTicks && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 EndAttack(270);
             }
         }
 
-        void RunSolarSlabs(tsorcRevampGlobalNPC g, Player player)
+        // Frame 14 plants the feet. Its shoulder is (118,66) relative to the 176x170
+        // sprite and the ground anchor is (88,162). The fist is (10,69) in the arm.
+        static readonly Vector2 ArmPivot = new Vector2(11f, 12f);
+        static readonly Vector2 DiscPivot = new Vector2(14f, 12f);
+        static readonly Vector2 GroundAnchor = new Vector2(88f, 162f);
+        static readonly float RestAim = MathF.Atan2(57f, 1f);
+
+        // The 250x250 lance points up-left from (246,246) to (2,2). Slide the grip
+        // from (120,120) to (194,194) during extension.
+        // Thrust: 38t tell, 12t live, 34t reload only if still in reach, 12t live, 36t open.
+        // Lunge: 48t tell, 18t live with a 320px eased step, 42t open. Jump or roll past the point.
+        // Sweep: 46t tell to -160°, 16t overhand to +11° with a 48px step, 40t open.
+        // Leap: 36t plant, 22t rise and aim, 14t descending thrust, 36t recovery.
+        // Slam: 52t raise, 14t diagonal drive from overhead, light at contact, 46t recovery.
+        internal readonly struct LancePose
         {
-            g.AttackCommitted = true;
+            public const float Scale = 0.84f;
+            public readonly int Frame;
+            public readonly Vector2 Shoulder;
+            public readonly float ArmRotation;
+            public readonly Vector2 Hand;
+            public readonly Vector2 Tip;
+            public readonly Vector2 Origin;
+            public readonly float Rotation;
+            public readonly float Opacity;
+            public readonly float Advance;
+            public readonly int StrikeTick;
+            public readonly int RecoveryTick;
+            public readonly int Remaining;
+            public readonly bool Live;
+
+            public LancePose(AttackState move, int tick, int facing, bool repeat, float aim, float advance)
+            {
+                bool leap = move == AttackState.LeapingStab;
+                bool slam = move == AttackState.SpearSlam;
+                bool beam = move == AttackState.LightningSweep;
+                bool sweep = move == AttackState.LanceSweep;
+                bool lunge = move == AttackState.LanceLunge;
+                int tell = 38;
+                int strike = 12;
+                int recovery = 36;
+                float travel = 0f;
+                float ready = -11f;
+                float finish = aim;
+                if (leap)
+                {
+                    tell = 58;
+                    strike = 14;
+                    ready = -28f;
+                }
+                else if (slam)
+                {
+                    tell = 52;
+                    strike = 14;
+                    recovery = 46;
+                    ready = -55f;
+                    finish = 52f;
+                }
+                else if (beam)
+                {
+                    tell = SweepTelegraphTicks;
+                    strike = SweepActiveTicks;
+                }
+                else if (sweep)
+                {
+                    tell = 46;
+                    strike = 16;
+                    recovery = 40;
+                    travel = 48f;
+                    ready = -160f;
+                    finish = 11f;
+                }
+                else if (lunge)
+                {
+                    tell = 48;
+                    strike = 18;
+                    recovery = 42;
+                    travel = 320f;
+                    ready = 3f;
+                }
+                // The server can queue the follow-up on the first thrust's last live tick.
+                // Keep that tick on the original clock for collision and the tip trail.
+                else if (repeat && tick > tell + strike)
+                {
+                    tell += strike + 34;
+                }
+
+                StrikeTick = tick - tell;
+                RecoveryTick = StrikeTick - strike;
+                Remaining = recovery - RecoveryTick;
+                Live = StrikeTick > 0 && RecoveryTick <= 0;
+                Opacity = 1f;
+
+                // Difference two ease samples so the full step covers exactly the authored travel.
+                float progress = MathHelper.Clamp(StrikeTick / (float)strike, 0f, 1f);
+                float last = MathHelper.Clamp((StrikeTick - 1f) / strike, 0f, 1f);
+                float swing = MathHelper.SmoothStep(0f, 1f, progress);
+                Advance = travel * (swing - MathHelper.SmoothStep(0f, 1f, last));
+
+                Frame = 14;
+                if (leap && tick > 36 && tick <= 72)
+                {
+                    Frame = 1;
+                    Advance = advance / 36f;
+                }
+                if (slam && tick <= 40)
+                {
+                    float step = MathHelper.SmoothStep(0f, 1f, tick / 40f);
+                    float previousStep = MathHelper.SmoothStep(0f, 1f, (tick - 1f) / 40f);
+                    Advance = (step - previousStep) * advance;
+                    // Count backward from the planted pose so the final step flows into the strike.
+                    int framesLeft = (int)MathF.Round((1f - step) * advance / 6f);
+                    Frame = 2 + (12 - framesLeft % 14 + 14) % 14;
+                }
+
+                if (move is AttackState.LanceThrust or AttackState.LanceLunge)
+                {
+                    float lockProgress = MathHelper.SmoothStep(0f, 1f, (StrikeTick + 22f) / 14f);
+                    ready = MathHelper.Lerp(ready, aim - 10f, lockProgress);
+                }
+                float raise = MathHelper.SmoothStep(0f, 1f, tick / (tell - 8f));
+                float pitch = MathHelper.Lerp(-20f, ready, raise);
+                float extension = 1f - raise;
+                float cocked = sweep ? -135f : 101f;
+                if (slam)
+                {
+                    cocked = -122f;
+                }
+                float armAim = MathHelper.Lerp(89f, cocked, raise);
+
+                if (repeat && StrikeTick <= 0)
+                {
+                    float reload = MathHelper.SmoothStep(0f, 1f, (StrikeTick + 30f) / 22f);
+                    pitch = MathHelper.Lerp(finish, ready, reload);
+                    extension = 1f - reload;
+                    armAim = MathHelper.Lerp(52f, cocked, reload);
+                }
+
+                if (StrikeTick > 0)
+                {
+                    float drive = MathHelper.SmoothStep(0f, 1f, StrikeTick / 9f);
+                    extension = drive;
+                    float arc = drive;
+                    if (sweep || slam)
+                    {
+                        arc = swing;
+                    }
+                    pitch = MathHelper.Lerp(ready, finish, arc);
+                    float endArm = slam ? -42f : 52f;
+                    armAim = MathHelper.Lerp(cocked, endArm, arc);
+                    if (leap)
+                    {
+                        float descending = MathHelper.SmoothStep(0f, 1f, StrikeTick / 14f);
+                        pitch = MathHelper.Lerp(ready, 32f, drive) - 22f * descending;
+                    }
+                }
+
+                if (RecoveryTick > 6)
+                {
+                    float reset = MathHelper.SmoothStep(0f, 1f, (RecoveryTick - 6f) / (recovery - 6f));
+                    pitch = MathHelper.Lerp(finish, -20f, reset);
+                    float endArm = slam ? -42f : 52f;
+                    armAim = MathHelper.Lerp(endArm, 89f, reset);
+                }
+
+                if (beam)
+                {
+                    float level = MathHelper.SmoothStep(0f, 1f, tick / 24f);
+                    armAim = MathHelper.Lerp(89f, 61f, level);
+                    pitch = MathHelper.Lerp(-20f, aim, level);
+                    extension = 0.54f;
+                    if (Live)
+                    {
+                        // Vibrate around the shoulder. The beam samples this same moving hand.
+                        armAim += 1.7f * MathF.Sin(StrikeTick * 2.4f);
+                    }
+                }
+
+                Shoulder = Frame switch
+                {
+                    1 => new Vector2(-20f * facing, -96f),
+                    2 => new Vector2(-24f * facing, -98f),
+                    3 => new Vector2(-20f * facing, -99f),
+                    4 => new Vector2(-16f * facing, -100f),
+                    5 or 8 => new Vector2(-12f * facing, -100f),
+                    6 or 7 => new Vector2(-8f * facing, -99f),
+                    9 => new Vector2(-15f * facing, -98f),
+                    10 => new Vector2(-20f * facing, -97f),
+                    11 => new Vector2(-23f * facing, -96f),
+                    12 or 15 => new Vector2(-27f * facing, -96f),
+                    _ => new Vector2(-30f * facing, -96f)
+                };
+                ArmRotation = facing * (MathHelper.ToRadians(armAim) - RestAim);
+                Vector2 wrist = new Vector2(facing, 57f);
+                Hand = Shoulder + wrist.RotatedBy(ArmRotation);
+
+                // Keep the butt clear of the floor when the point passes overhead.
+                float grip = MathHelper.Lerp(120f, 194f, extension);
+                if (sweep)
+                {
+                    grip = 206f;
+                }
+                if (slam)
+                {
+                    float plant = MathHelper.SmoothStep(0f, 1f, (tick - 28f) / 22f);
+                    grip = MathHelper.Lerp(194f, 145f, plant);
+                    if (RecoveryTick > 6)
+                    {
+                        grip = MathHelper.SmoothStep(145f, 194f, (RecoveryTick - 6f) / 40f);
+                    }
+                }
+                float angle = MathHelper.ToRadians(pitch);
+                if (angle < 0f)
+                {
+                    // Slide the haft forward for a steep upward thrust so the butt clears the floor.
+                    float dropPerPixel = -MathF.Sin(angle) * MathF.Sqrt(2f) * Scale;
+                    float safeTail = (-Hand.Y - 3f) / dropPerPixel;
+                    grip = Math.Max(grip, 246f - safeTail);
+                }
+                float reach = (grip - 2f) * MathF.Sqrt(2f) * Scale;
+                Vector2 axis = new Vector2(facing * MathF.Cos(angle), MathF.Sin(angle));
+                Tip = Hand + axis * reach;
+                float originX = facing > 0 ? 250f - grip : grip;
+                Origin = new Vector2(originX, grip);
+                Rotation = facing * (angle + MathHelper.PiOver4);
+            }
+        }
+
+        internal LancePose CurrentLance
+        {
+            get
+            {
+                float aim = lanceAim;
+                if (Sweeping)
+                {
+                    aim = MathHelper.ToDegrees(sweepPitch);
+                }
+                return new LancePose(State, AttackTimer, lanceFacing, secondThrust, aim, lanceTravel);
+            }
+        }
+
+        // A roll through the haft must not run straight into a second body hit.
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot) => !LanceOut && State != AttackState.Retreat;
+
+        void RunLance(tsorcRevampGlobalNPC global, Player player)
+        {
+            AttackTimer++;
+            bool leap = State == AttackState.LeapingStab;
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            if (authority && player.active && !player.dead)
+            {
+                // Re-aim each thrust once before the flash. The player can cross behind after lock.
+                bool thrust = State == AttackState.LanceThrust;
+                bool lockThrust = thrust && (AttackTimer == 16 || (secondThrust && AttackTimer == 62));
+                if (lockThrust || (State == AttackState.LanceLunge && AttackTimer == 26))
+                {
+                    float delta = player.Center.X - NPC.Center.X;
+                    lanceFacing = delta >= 0f ? 1 : -1;
+                    float aimHeight = player.Center.Y - (NPC.Bottom.Y - 51f);
+                    float aimDistance = Math.Max(Math.Abs(delta) - 5f, 35f);
+                    if (!thrust)
+                    {
+                        aimDistance = Math.Max(145f, aimDistance - 200f);
+                    }
+                    float angle = MathF.Atan2(aimHeight, aimDistance);
+                    lanceAim = MathHelper.Clamp(MathHelper.ToDegrees(angle), -62f, 12f);
+                    NPC.netUpdate = true;
+                }
+
+                // Re-solve the remaining 18 ticks at the apex, then commit to the landing lane.
+                if (leap && AttackTimer == 55)
+                {
+                    float ahead = (player.Center.X - NPC.Center.X) * lanceFacing;
+                    float remaining = MathHelper.Clamp(ahead - 145f, 0f, 275f);
+                    lanceTravel = remaining * 2f;
+                    NPC.netUpdate = true;
+                }
+            }
+
+            NPC.direction = lanceFacing;
+            NPC.spriteDirection = lanceFacing;
+            LancePose pose = CurrentLance;
+            if (authority)
+            {
+                if (AttackTimer == 1)
+                {
+                    int hit = State == AttackState.LanceThrust ? 200 : 240;
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
+                        ModContent.ProjectileType<GigasLanceHitbox>(), ScaleDamage(hit), 4f, Main.myPlayer, NPC.whoAmI);
+                }
+
+                if (State == AttackState.LanceThrust && !secondThrust && pose.RecoveryTick == 0)
+                {
+                    float ahead = (player.Center.X - NPC.Center.X) * lanceFacing;
+                    float rise = Math.Abs(player.Bottom.Y - NPC.Bottom.Y);
+                    if (player.active && !player.dead && ahead >= 42f && ahead <= 225f && rise <= 6f
+                        && Collision.CanHitLine(NPC.Center, 1, 1, player.Center, 1, 1))
+                    {
+                        secondThrust = true;
+                        NPC.netUpdate = true;
+                    }
+                }
+
+                if (pose.Remaining <= 0)
+                {
+                    NPC.velocity.X = 0f;
+                    EndAttack(26);
+                    return;
+                }
+            }
+
+            global.AttackCommitted = pose.RecoveryTick <= 0;
+            NPC.velocity.X = lanceFacing * pose.Advance;
+            if (leap && AttackTimer > 36 && AttackTimer <= 72)
+            {
+                // A 36-tick hop peaks at 81px. Subtract gravity because Terraria applies it after AI.
+                float elapsed = AttackTimer - 36f;
+                NPC.velocity.Y = (elapsed - 18.5f) * 0.5f - NPC.gravity;
+            }
+
+            if (State == AttackState.SpearSlam && pose.RecoveryTick == 0)
+            {
+                Vector2 impact = NPC.Bottom + pose.Tip;
+                if (authority)
+                {
+                    Vector2 center = impact - Vector2.UnitY * (GigasSunPillar.PillarHeight * 0.5f);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), center, Vector2.Zero,
+                        ModContent.ProjectileType<GigasSunPillar>(), 0, 0f, Main.myPlayer, 0f, 0f, 1f);
+                }
+                if (!Main.dedServ)
+                {
+                    UsefulFunctions.ScreenShake(impact, 6f, 14);
+                    SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.65f, Pitch = 0.18f }, impact);
+                }
+            }
+
+            if (Main.dedServ || pose.Remaining <= 0)
+            {
+                return;
+            }
+
+            Vector2 tip = NPC.Bottom + pose.Tip;
+            if (AttackTimer == 1 || pose.StrikeTick == -22)
+            {
+                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.55f, Pitch = 0.3f }, tip);
+            }
+            if (pose.StrikeTick == 1)
+            {
+                SoundEngine.PlaySound(SoundID.Item71 with { Volume = 0.9f, Pitch = -0.35f }, NPC.Center);
+            }
+
+            // Converge on the silver point, then sample its swept path at most six pixels apart.
+            Vector2 step = Vector2.Zero;
+            int count = pose.StrikeTick < -22 ? 2 : 4;
+            if (pose.Live)
+            {
+                LancePose previous = new LancePose(State, AttackTimer - 1, lanceFacing, secondThrust, lanceAim, lanceTravel);
+                step = pose.Tip - previous.Tip + NPC.position - NPC.oldPosition;
+                int samples = (int)MathF.Ceiling(step.Length() / 6f);
+                count = Math.Clamp(samples, 3, 20);
+            }
+            if (pose.RecoveryTick <= 0)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 offset = Main.rand.NextVector2Circular(24f, 24f);
+                    Vector2 velocity = -offset * 0.16f;
+                    if (pose.Live)
+                    {
+                        offset = -step * (i / (float)count);
+                        velocity = Main.rand.NextVector2Circular(1.4f, 1.4f);
+                    }
+                    Dust flame = Dust.NewDustPerfect(tip + offset, DustID.GoldFlame, velocity, 45, default, 1.14f);
+                    flame.noGravity = true;
+                }
+                Dust glint = Dust.NewDustPerfect(tip, DustID.AncientLight, Main.rand.NextVector2Circular(2f, 2f),
+                    10, Color.LightGoldenrodYellow, 0.82f);
+                glint.noGravity = true;
+                Lighting.AddLight(tip, 0.9f, 0.65f, 0.2f);
+            }
+
+            if (pose.StrikeTick == -22 || pose.StrikeTick == 1 || pose.RecoveryTick == 0)
+            {
+                int burst = pose.RecoveryTick == 0 ? 26 : 14;
+                for (int i = 0; i < burst; i++)
+                {
+                    Vector2 direction = Main.rand.NextVector2Unit();
+                    Dust fire = Dust.NewDustPerfect(tip, DustID.GoldFlame, direction * Main.rand.NextFloat(2f, 5f), 45, default, 1.25f);
+                    fire.noGravity = true;
+                    if (i % 2 == 0)
+                    {
+                        Dust spark = Dust.NewDustPerfect(tip, DustID.AncientLight, direction * 7f, 10, Color.LightYellow, 0.8f);
+                        spark.noGravity = true;
+                    }
+                    if (i % 3 == 0)
+                    {
+                        Dust haze = Dust.NewDustPerfect(tip, DustID.Smoke, direction * 1.2f, 150, Color.Goldenrod, 0.68f);
+                        haze.fadeIn = 1.45f;
+                        haze.noLight = true;
+                        haze.noGravity = true;
+                    }
+                }
+            }
+        }
+
+        void RunSolarSlabs(tsorcRevampGlobalNPC global, Player player)
+        {
+            global.AttackCommitted = true;
             NPC.velocity.X *= 0.8f;
             if (AttackTimer == 8 && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), player.Center, Vector2.Zero,
-                    ModContent.ProjectileType<GigasLightHand>(), SolarSlabsDamage, 6f, Main.myPlayer, 50f);
+                    ModContent.ProjectileType<GigasLightHand>(), SolarSlabsDamage, 6f, Main.myPlayer);
             }
-            if (AttackTimer >= SolarSlabsCastTicks)
+            if (AttackTimer >= SolarSlabsCastTicks && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 EndAttack(330);
             }
@@ -1420,26 +2185,23 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
         }
 
-        ///<summary>Weight through effects, not physics: each footfall thuds, puffs dust and nudges the
-        ///screen a little when the player is close.</summary>
-        void FootstepEffects()
+        // Measured from the upper-left of each 176x170 source frame. Carry the lance
+        // under the knuckles of the baked hand, or in the free hand during a spell.
+        internal static readonly Vector2[] WalkGrip =
         {
-            if (NPC.velocity.Y == 0f && Math.Abs(NPC.velocity.X) > 0.15f)
-            {
-                FootstepTimer++;
-                if (FootstepTimer >= 26)
-                {
-                    FootstepTimer = 0;
-                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.5f, Pitch = -0.15f }, NPC.Bottom);
-                    UsefulFunctions.ScreenShake(NPC.Bottom, 1.5f, 8, 6f, 350f);
-                    for (int i = 0; i < 4; i++)
-                    {
-                        int dust = Dust.NewDust(new Vector2(NPC.position.X, NPC.Bottom.Y - 6f), NPC.width, 6, DustID.Smoke, NPC.velocity.X * 0.3f, -0.5f, 120, default, 0.9f);
-                        Main.dust[dust].velocity *= 0.4f;
-                    }
-                }
-            }
-        }
+            new(86, 113), new(129, 112), new(98, 115), new(88, 114),
+            new(78, 111), new(70, 109), new(64, 107), new(64, 107),
+            new(72, 111), new(82, 113), new(93, 116), new(100, 116),
+            new(110, 117), new(118, 119), new(121, 119), new(114, 118)
+        };
+
+        internal static readonly Vector2[] JumpGrip =
+        {
+            new(86, 113), new(93, 116), new(103, 118), new(114, 117),
+            new(121, 116), new(126, 114), new(129, 112), new(131, 112),
+            new(126, 111), new(123, 114), new(116, 116), new(107, 118),
+            new(97, 115), new(91, 114), new(86, 113)
+        };
 
         ///<summary>If the player perches on a ledge out of reach for ~4s, answer with the telegraphed
         ///super-jump (LedgeLeap) instead of pacing below forever.</summary>
@@ -1468,6 +2230,11 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
         ///frames of every telegraph — the universal "an attack is coming" read.</summary>
         void UpdateAura()
         {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
             float intensity = 0.35f + 0.65f * (1f - NPC.life / (float)NPC.lifeMax);
             if (State != AttackState.None && AttackTimer < 20)
             {
@@ -1756,49 +2523,365 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
                 : null;
         }
 
-        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        // Two planted strides use rows 2-8 and 9-15. A planted foot travels 6px
+        // per frame, so both the footfalls and sprite follow displacement, even backing up.
+        public override void FindFrame(int frameHeight)
         {
-            bool diving = (State == AttackState.SunlightSlam || State == AttackState.LedgeLeap) && SlamPhase == 3;
-            if (diving || NPC.velocity.Length() > 8f)
+            jumpRow = -1;
+            NPC.frame = new Rectangle(0, 0, 176, frameHeight);
+            if (NPC.direction != 0)
             {
-                Texture2D texture = TextureAssets.Npc[NPC.type].Value;
-                SpriteEffects effects = NPC.spriteDirection < 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
-                Vector2 origin = new Vector2(NPC.frame.Width / 2f, NPC.frame.Height); //bottom-center
-                for (int k = NPC.oldPos.Length - 1; k > 0; k -= 2)
+                NPC.spriteDirection = NPC.direction;
+            }
+            if (LanceInUse)
+            {
+                flightTicks = 0;
+                ascentTicks = 0;
+                return;
+            }
+            bool slam = State is AttackState.SunlightSlam or AttackState.LedgeLeap;
+
+            if (slam && SlamPhase == 2)
+            {
+                jumpRow = 6 + AttackTimer * 2 / SlamApexTicks;
+                jumpRow = Math.Min(jumpRow, 7);
+                return;
+            }
+
+            if (slam && SlamPhase == 3)
+            {
+                jumpRow = 7;
+                return;
+            }
+
+            if (slam && SlamPhase == 4)
+            {
+                flightTicks = 0;
+                ascentTicks = 0;
+
+                if (AttackTimer < 12)
                 {
-                    Vector2 drawPos = NPC.oldPos[k] + new Vector2(NPC.width / 2f, NPC.height + NPC.gfxOffY + 6f) - screenPos;
-                    Color color = new Color(255, 210, 90, 0) * ((NPC.oldPos.Length - k) / (float)NPC.oldPos.Length) * 0.6f;
-                    spriteBatch.Draw(texture, drawPos, NPC.frame, color, NPC.rotation, origin, NPC.scale, effects, 0f);
+                    jumpRow = 12 + AttackTimer / 4;
+                }
+
+                return;
+            }
+
+            bool atApex = ascentTicks > 0 && flightTicks == ascentTicks && !NPC.collideY;
+            bool airborne = NPC.velocity.Y != 0f || atApex || (slam && SlamPhase == 1);
+
+            if (airborne)
+            {
+                if (flightTicks <= 0)
+                {
+                    flightTicks = 0;
+                    ascentTicks = 0;
+                }
+
+                flightTicks++;
+
+                if (flightTicks == 4 && Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
+                }
+
+                if (NPC.velocity.Y < 0f)
+                {
+                    ascentTicks = flightTicks;
+                    float gravity = NPC.gravity > 0f ? NPC.gravity : 0.3f;
+                    float ticksToApex = -NPC.velocity.Y / gravity;
+                    float progress = (ascentTicks - 1) / (ascentTicks + ticksToApex);
+                    jumpRow = (int)(6f * progress);
+                }
+                else if (slam)
+                {
+                    // Ballistic catch-up can coast past the physical apex before the hang.
+                    jumpRow = 6;
+                }
+                else if (ascentTicks == 0 && flightTicks < 4)
+                {
+                    NPC.frame.Y = 0;
+                }
+                else
+                {
+                    int falling = flightTicks - ascentTicks - 1;
+                    int duration = ascentTicks > 0 ? ascentTicks : 24;
+                    jumpRow = 6 + Math.Clamp(falling * 6 / duration, 0, 5);
+                }
+
+                return;
+            }
+
+            if (flightTicks > 0)
+            {
+                flightTicks = flightTicks >= 6 ? -12 : 0;
+                ascentTicks = 0;
+
+                if (flightTicks < 0 && Main.netMode == NetmodeID.Server)
+                {
+                    NPC.netUpdate = true;
                 }
             }
 
-            if (HolyShieldVisualProgress > 0f)
+            if (flightTicks < 0)
             {
-                // Hydra's Magic Shield language, rebuilt around Gigas's fixed sprite as a warm radial
-                // halo and echoes. The standard NPC draw remains untouched, preserving its ground anchor.
-                Texture2D texture = TextureAssets.Npc[NPC.type].Value;
-                SpriteEffects effects = NPC.spriteDirection < 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
-                Vector2 origin = NPC.frame.Size() * 0.5f;
-                Vector2 drawPos = NPC.Center - screenPos + new Vector2(0f, NPC.gfxOffY + 6f);
-                float intensity = HolyShieldVisualProgress;
+                if (Math.Abs(NPC.velocity.X) > 0.5f || State != AttackState.None)
+                {
+                    flightTicks = 0;
+                    return;
+                }
+
+                jumpRow = 12 + (flightTicks + 12) / 4;
+                flightTicks++;
+                return;
+            }
+
+            float movement = NPC.position.X - NPC.oldPosition.X;
+            if (Math.Abs(movement) < 0.05f || Math.Abs(movement) > 16f)
+            {
+                return;
+            }
+
+            int previous = (int)(walkDistance / 42f);
+            walkDistance += movement * NPC.spriteDirection;
+            walkDistance = (walkDistance + 84f) % 84f;
+            int row = 2 + (int)(walkDistance / 6f);
+            NPC.frame.Y = row * frameHeight;
+            if (!Main.dedServ && previous != (int)(walkDistance / 42f))
+            {
+                SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.5f, Pitch = -0.15f }, NPC.Bottom);
+                UsefulFunctions.ScreenShake(NPC.Bottom, 1.5f, 8, 6f, 350f);
+                for (int i = 0; i < 4; i++)
+                {
+                    int dust = Dust.NewDust(new Vector2(NPC.position.X, NPC.Bottom.Y - 6f), NPC.width, 6,
+                        DustID.Smoke, NPC.velocity.X * 0.3f, -0.5f, 120, new Color(167, 132, 81), 0.9f);
+                    Main.dust[dust].velocity *= 0.4f;
+                }
+            }
+        }
+
+        // Angles below forward. Each planted cast returns to the idle arm before the
+        // next move. Mobile spear rain and the short pillar tell retain their walk.
+        internal static float? CastArmAim(AttackState move, int tick)
+        {
+            const float rest = 65f;
+
+            switch (move)
+            {
+                case AttackState.SolarBoulder:
+                    int cycle = (Math.Max(1, tick) - 1) % BoulderInterval + 1;
+                    if (cycle <= BoulderRelease)
+                    {
+                        return MathHelper.SmoothStep(rest, -90f, cycle / 24f);
+                    }
+                    if (cycle <= BoulderRelease + 6)
+                    {
+                        return MathHelper.SmoothStep(-90f, 3f, (cycle - BoulderRelease) / 6f);
+                    }
+                    return MathHelper.SmoothStep(3f, rest, (cycle - BoulderRelease - 6f) / 9f);
+
+                case AttackState.HaloVolley:
+                    if (tick <= 15)
+                    {
+                        return MathHelper.SmoothStep(rest, -9f, tick / 15f);
+                    }
+
+                    return MathHelper.SmoothStep(-9f, rest, (tick - 17f) / (HaloCastTicks - 17f));
+
+                case AttackState.WrathOfGold:
+                    if (tick <= WrathStaggerableTicks)
+                    {
+                        return MathHelper.SmoothStep(rest, -4f, tick / (float)WrathStaggerableTicks);
+                    }
+
+                    if (tick <= WrathTelegraphTicks)
+                    {
+                        return MathHelper.SmoothStep(-4f, 57f, (tick - WrathTelegraphTicks + 10f) / 10f);
+                    }
+
+                    return MathHelper.SmoothStep(57f, rest, (tick - WrathTelegraphTicks) / (float)WrathRecoveryTicks);
+
+                default:
+                    return null;
+            }
+        }
+
+        static ReLogic.Content.Asset<Texture2D> jumpTexture, bodyTexture, armTexture, castTexture, discTexture, lanceTexture;
+
+        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            bool wielding = LanceInUse;
+            lanceTexture ??= ModContent.Request<Texture2D>("tsorcRevamp/Content/Projectiles/Melee/Spears/GiantHolyLanceProj",
+                ReLogic.Content.AssetRequestMode.ImmediateLoad);
+            float? castAim = CastArmAim(State, AttackTimer);
+            bool posing = wielding || (castAim.HasValue && jumpRow < 0);
+            int facing = wielding ? lanceFacing : NPC.spriteDirection;
+            bool flipped = facing > 0;
+            SpriteEffects flip = flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+            Vector2 feet = NPC.Bottom - screenPos;
+            Texture2D texture = TextureAssets.Npc[NPC.type].Value;
+            Texture2D arm = null;
+            Rectangle source = NPC.frame;
+            Vector2 shoulder = Vector2.Zero;
+            Vector2 pivot = ArmPivot;
+            float rotation = 0f;
+            LancePose pose = default;
+
+            if (!wielding)
+            {
+                feet.Y += NPC.gfxOffY;
+            }
+
+            if (posing)
+            {
+                bodyTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(Gigas)) + "_Body", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+                armTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(Gigas)) + "_ArmStraight", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+                discTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(Gigas)) + "_Pauldron", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+                texture = bodyTexture.Value;
+
+                if (wielding)
+                {
+                    arm = armTexture.Value;
+                    pose = CurrentLance;
+                    source.Y = pose.Frame * source.Height;
+                    shoulder = pose.Shoulder;
+                    rotation = pose.ArmRotation;
+                }
+                else
+                {
+                    castTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(Gigas)) + "_CastArm", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+                    arm = castTexture.Value;
+
+                    // Idle shoulder centre (107,65), measured from the same bottom anchor.
+                    source.Y = 0;
+                    shoulder = new Vector2(-19f * facing, -97f);
+                    rotation = facing * (MathHelper.ToRadians(castAim.Value) - RestAim);
+                }
+
+                if (flipped)
+                {
+                    pivot.X = arm.Width - pivot.X;
+                }
+            }
+            else if (jumpRow >= 0)
+            {
+                jumpTexture ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(Gigas)) + "_Jump", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+                texture = jumpTexture.Value;
+                source.Y = jumpRow * source.Height;
+            }
+
+            Vector2 carry = WalkGrip[source.Y / source.Height];
+            if (jumpRow >= 0 && !posing)
+            {
+                carry = JumpGrip[jumpRow];
+            }
+            else if (!wielding && posing)
+            {
+                carry = new Vector2(66f, 95f);
+            }
+
+            float visibility = 1f;
+            if (State == AttackState.Retreat)
+            {
+                visibility = RetreatVisibility(AttackTimer);
+            }
+
+            // Apply a single pose to the gold shield, speed echoes and foreground.
+            // The sun disc stays upright while the arm turns underneath it.
+            void DrawPose(Vector2 anchor, Color tint, float scale, bool foreground)
+            {
+                spriteBatch.Draw(texture, anchor, source, tint, NPC.rotation, GroundAnchor, scale, flip, 0f);
+
+                if (foreground && !wielding)
+                {
+                    Vector2 local = carry - GroundAnchor;
+                    local.X *= -facing;
+                    Vector2 grip = anchor + local.RotatedBy(NPC.rotation) * scale;
+                    float originX = flipped ? 56f : 194f;
+                    float angle = facing * MathHelper.ToRadians(25f) + NPC.rotation;
+                    Color silver = Color.Lerp(tint, Color.White * visibility, 0.75f);
+                    spriteBatch.Draw(lanceTexture.Value, grip, null, silver, angle,
+                        new Vector2(originX, 194f), LancePose.Scale * scale, flip, 0f);
+                    Rectangle knuckles = new Rectangle((int)carry.X - 6, source.Y + (int)carry.Y - 6, 12, 12);
+                    spriteBatch.Draw(texture, grip, knuckles, tint, NPC.rotation, new Vector2(6f), scale, flip, 0f);
+                }
+
+                if (!posing)
+                {
+                    return;
+                }
+
+                if (foreground && wielding)
+                {
+                    Vector2 hand = anchor + pose.Hand * scale;
+                    Color silver = Color.Lerp(tint, Color.White, 0.75f) * pose.Opacity;
+                    spriteBatch.Draw(lanceTexture.Value, hand, null, silver, pose.Rotation, pose.Origin, LancePose.Scale * scale, flip, 0f);
+                }
+
+                Vector2 joint = anchor + shoulder * scale;
+                spriteBatch.Draw(arm, joint, null, tint, rotation, pivot, scale, flip, 0f);
+                spriteBatch.Draw(discTexture.Value, joint, null, tint, 0f, DiscPivot, scale, flip, 0f);
+            }
+
+            bool diving = (State == AttackState.SunlightSlam || State == AttackState.LedgeLeap) && SlamPhase == 3;
+            bool trail = State != AttackState.Retreat && (diving || NPC.velocity.Length() > 8f);
+            float intensity = HolyShieldVisualProgress;
+
+            if (intensity > 0f)
+            {
+                Color halo = new Color(255, 187, 44, 0) * (0.12f + intensity * 0.18f);
+                float haloScale = NPC.scale * (1f + intensity * 0.035f);
+                Vector2 haloCenter = feet + new Vector2(0f, 77f * (haloScale - NPC.scale));
+
                 for (int i = 0; i < 12; i++)
                 {
-                    Vector2 haloOffset = new Vector2(18f * intensity, 0f).RotatedBy(MathHelper.TwoPi * i / 12f);
-                    spriteBatch.Draw(texture, drawPos + haloOffset, NPC.frame, new Color(255, 187, 44, 0) * (0.12f + intensity * 0.18f),
-                        NPC.rotation, origin, NPC.scale * (1f + intensity * 0.035f), effects, 0f);
+                    Vector2 offset = new Vector2(18f * intensity, 0f).RotatedBy(MathHelper.TwoPi * i / 12f);
+                    DrawPose(haloCenter + offset, halo, haloScale, false);
                 }
-                for (int k = NPC.oldPos.Length - 1; k >= 1; k -= 2)
+            }
+
+            if (trail || intensity > 0f)
+            {
+                for (int k = NPC.oldPos.Length - 1; k > 0; k -= 2)
                 {
                     if (NPC.oldPos[k] == Vector2.Zero)
                     {
                         continue;
                     }
-                    Vector2 echo = NPC.oldPos[k] + new Vector2(NPC.width * 0.5f, NPC.height + NPC.gfxOffY + 6f) - screenPos;
-                    float alpha = (NPC.oldPos.Length - k) / (float)NPC.oldPos.Length * 0.25f * intensity;
-                    spriteBatch.Draw(texture, echo, NPC.frame, new Color(255, 179, 36, 0) * alpha, NPC.rotation, origin, NPC.scale, effects, 0f);
+
+                    Vector2 echo = feet + (NPC.oldPos[k] - NPC.position);
+                    float fade = (NPC.oldPos.Length - k) / (float)NPC.oldPos.Length;
+
+                    if (trail)
+                    {
+                        DrawPose(echo, new Color(255, 210, 90, 0) * (fade * 0.6f), NPC.scale, false);
+                    }
+
+                    if (intensity > 0f)
+                    {
+                        DrawPose(echo, new Color(255, 179, 36, 0) * (fade * 0.25f * intensity), NPC.scale, false);
+                    }
                 }
             }
-            return true;
+
+            Color foregroundTint = NPC.GetAlpha(drawColor);
+            if (State == AttackState.Retreat)
+            {
+                foregroundTint = Color.Lerp(foregroundTint, Color.LightGoldenrodYellow, 1f - visibility) * visibility;
+            }
+            DrawPose(feet, foregroundTint, NPC.scale, true);
+
+            if (State == AttackState.SolarBoulder && AttackTimer > 0)
+            {
+                int cycle = (AttackTimer - 1) % BoulderInterval + 1;
+                if (cycle < BoulderRelease)
+                {
+                    float size = MathHelper.SmoothStep(0f, 1f, cycle / 30f);
+                    Vector2 focus = NPC.Bottom + BoulderOffset(facing, castAim.Value);
+                    GigasSolarBoulder.DrawBoulder(focus - screenPos, (cycle - BoulderRelease) * 0.06f, 0f, size);
+                }
+            }
+            return false;
         }
 
         ///<summary>Death spectacle: light pours out of it before the gore flies.</summary>
@@ -1810,10 +2893,10 @@ namespace tsorcRevamp.NPCs.Bosses.Gigas{
             }
             UsefulFunctions.ScreenShake(NPC.Center, 10f, 20);
             SoundEngine.PlaySound(SoundID.Thunder with { Volume = 0.5f, Pitch = 0.2f }, NPC.Center);
-            for (int i = 0; i < 40; i++)
+            for (int i = 0; i < 56; i++)
             {
                 Vector2 pos = NPC.position + new Vector2(Main.rand.NextFloat(NPC.width), Main.rand.NextFloat(NPC.height));
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 60, default, Main.rand.NextFloat(1.5f, 2.4f));
+                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 60, default, Main.rand.NextFloat(1.05f, 1.65f));
                 Main.dust[dust].noGravity = true;
                 Main.dust[dust].velocity = new Vector2(Main.rand.NextFloat(-2f, 2f), Main.rand.NextFloat(-9f, -4f));
             }

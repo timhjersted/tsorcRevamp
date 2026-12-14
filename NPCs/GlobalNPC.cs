@@ -825,8 +825,17 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.SuperHardMode.GhostWyvernMage.WyvernMageShadow>(0f, 120f);
             Add<Bosses.Pinwheel.Pinwheel>(0f, 60f); // clones share the type (and the bar); a stagger snuffs the current attack
             Add<Bosses.PrimeV2.TheMachine>(0f, 150f); // one meter for the whole machine: hits on any arm feed the core's bar
+            // Each Attraidies form owns one boss meter. The linked copies pass their hits through realLife.
+            Add<Bosses.Attraidies.DarkShogunMask>(0f, 120f);
+            Add<Bosses.Attraidies.DarkDragonMask>(0f, 120f);
+            Add<Bosses.Attraidies.Okiku>(0f, 120f);
+            Add<Bosses.Attraidies.BrokenOkiku>(0f, 120f);
+            Add<Bosses.Attraidies.Attraidies>(0f, 120f);
+            Add<Bosses.Attraidies.AttraidiesDuelCopy>(0f, 0f);
+            Add<Bosses.Attraidies.AttraidiesFragment>(0f, 0f);
+
             // Worm dragons: head owns the bar, segments feed it at half; the stagger is a WormStaggerCrash.
-            Add<Bosses.WyvernMage.MechaDragonHead>(0f, 120f);
+            Add<Bosses.WyvernMage.WyvernMageDiscipleHead>(0f, 120f);
             Add<Bosses.SuperHardMode.GhostWyvernMage.GhostDragonHead>(0f, 150f);
             Add<Bosses.Attraidies.ShadowDragonHead>(0f, 120f);
             Add<Invaders.HeroofLumelia>(0.15f, 120f);
@@ -5821,15 +5830,14 @@ namespace tsorcRevamp.NPCs
                     npc.spriteDirection = -1;
                 }
             }
-            //If it splits, ignore the health of the head and keep its own healthbar
-            //If it doesn't, set its real health to the health of the head
+            // Rebuild shared health on clients too. Slot zero is a valid head in the synced ai[3] link.
             if (split)
             {
                 npc.realLife = -1;
             }
-            else if (npc.ai[3] > 0f)
+            else
             {
-                npc.realLife = (int)npc.ai[3];
+                npc.realLife = npc.type == headType ? npc.whoAmI : (int)npc.ai[3];
             }
 
             //Don't do *any* spawning if we're a multiplayer client
@@ -6075,21 +6083,20 @@ namespace tsorcRevamp.NPCs
             npcCenter.X = (float)((int)(npcCenter.X / 16f) * 16); npcCenter.Y = (float)((int)(npcCenter.Y / 16f) * 16);
             playerCenterX -= npcCenter.X; playerCenterY -= npcCenter.Y;
             float dist = (float)Math.Sqrt((double)(playerCenterX * playerCenterX + playerCenterY * playerCenterY));
-            if (npc.ai[1] > 0f && npc.ai[1] < (float)Main.npc.Length)
+            // Only the head steers. The first neck piece can legitimately follow NPC slot zero.
+            int leaderIndex = (int)npc.ai[1];
+            if (npc.type != headType && leaderIndex >= 0 && leaderIndex < Main.maxNPCs)
             {
+                NPC leader = Main.npc[leaderIndex];
+                Vector2 toLeader = leader.Center - npc.Center;
+                // Spawned pieces can share a center. Use the leader's facing until they separate.
+                Vector2 fallback = (leader.rotation - MathHelper.PiOver2).ToRotationVector2();
+                Vector2 direction = toLeader.SafeNormalize(fallback);
+                float spacing = npc.width + partDistanceAddon;
 
-                npcCenter = npc.Center;
-                float offsetX = Main.npc[(int)npc.ai[1]].Center.X - npcCenter.X;
-                float offsetY = Main.npc[(int)npc.ai[1]].Center.Y - npcCenter.Y;
-
-                npc.rotation = (float)Math.Atan2((double)offsetY, (double)offsetX) + 1.57f;
-                dist = (float)Math.Sqrt((double)(offsetX * offsetX + offsetY * offsetY));
-                dist = (dist - (float)npc.width - (float)partDistanceAddon) / dist;
-                offsetX *= dist;
-                offsetY *= dist;
-                npc.velocity = default(Vector2);
-                npc.position.X += offsetX;
-                npc.position.Y += offsetY;
+                npc.rotation = direction.ToRotation() + MathHelper.PiOver2;
+                npc.velocity = Vector2.Zero;
+                npc.Center = leader.Center - direction * spacing;
             }
             else
             {
@@ -6251,7 +6258,9 @@ namespace tsorcRevamp.NPCs
 
         public static bool HasActiveBossBar(NPC npc)
         {
-            if (npc == null || !npc.active || !npc.boss)
+            // A boss head also gives field enemies like Hydra a bar. Trust the
+            // recent draw for this exact slot and type before hiding overhead bars.
+            if (npc == null || !npc.active)
             {
                 return false;
             }

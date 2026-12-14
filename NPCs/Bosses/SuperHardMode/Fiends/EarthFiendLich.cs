@@ -29,7 +29,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         {
             Neutral, Lance, Skulls, Wheel, Step, Reaping, Fault, Crag, Tombfall,
             Takeoff, Landing, PhaseCue, Stagger, Rain, Death, SummonCentipede, FlankVolley, StaffDash,
-            Underhand, Overhand, FlameCombo, FireWaveSlam
+            Underhand, Overhand, FlameCombo, FireWaveSlam, LandingStep
         }
 
         public const int WheelSkulls = 16;
@@ -59,6 +59,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         public const int FlankTravelTicks = 120;
         public const int FlankSecondVolley = 252;
         public const int TeleportTell = 60;
+        private const float TakeoffRise = 160f;
+        private const int LandingStallTicks = 30;
         public const int CataclysmMeteorCount = 12;
         public const int DashTell = 60;
         public const int DashTicks = 120;
@@ -79,6 +81,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         // Horizontal staff reach from the shoulder, used to skip swings at air.
         // He keeps the idle (head-end) grip for melee too, so reach is ~94px shorter than the old butt-end grip.
         public const float MeleeSwingReach = 125f;
+        public const float FlameBladeLength = 120f;
+        private const int FlameBladeSprites = 16;
         // Fraction of max life at which he stops to summon the Ancient Centipede.
         public const float CentipedeSummonHealth = 0.65f;
         public bool IsStaffSweep => Action == Move.Underhand || Action == Move.Overhand || Action == Move.FlameCombo;
@@ -107,6 +111,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     Move.Tombfall => "Tombfall Pulse",
                     Move.Takeoff => "Takeoff",
                     Move.Landing => "Landing",
+                    Move.LandingStep => "Landing (Teleport)",
                     Move.PhaseCue => "Phase Transition",
                     Move.Stagger => "Staggered",
                     Move.Rain => "Cinder Cataclysm",
@@ -163,6 +168,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         }
         public Vector2 StaffHead => rig.Point("Staff", new Vector2(16, 18), NPC.Bottom, facing);
         public Vector2 StaffButt => rig.Point("Staff", new Vector2(20, 174), NPC.Bottom, facing);
+        private Vector2 FlameBladeTip => rig.Point("Staff", new Vector2(16f, EarthFiendLichRig.StaffHeadY - FlameBladeLength), NPC.Bottom, facing);
         public Vector2 Mark => mark;
         public bool StaffDamageActive
         {
@@ -242,6 +248,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         float hitFlash;
         readonly List<EarthFiendLichRig.Snapshot> afterimages = new();
         Vector2 previousSweepHead;
+        Vector2 previousBladeTip;
         int flameClock;
         readonly List<(Vector2 Point, float Rotation, int Birth)> sweepFlames = new();
         readonly LichEncounterTelemetry telemetry = new();
@@ -249,6 +256,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         Vector2 flightWaypoint;
         Vector2 plannedFlightGoal;
         int flightReplan;
+        // Only the authority chooses another route. Clients follow the synced destination and waypoint.
+        Vector2 landingCheckpoint;
+        int landingProgressTick;
+        bool landingRetried;
         int groundBlocked;
         int dashDirection;
         bool dashStopped;
@@ -496,6 +507,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             if (move == Move.Landing && airborne)
             {
+                landingCheckpoint = NPC.Bottom;
+                landingProgressTick = 0;
+                landingRetried = false;
                 destination = Vector2.Zero;
                 // Prefer landing within melee engagement range of the player so hover-chase flows straight into close combat.
                 if (NPC.target >= 0 && NPC.target < Main.maxPlayers && Main.player[NPC.target].active)
@@ -539,6 +553,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         }
                     }
                 }
+
+                hoverGoal = destination == Vector2.Zero ? NPC.Bottom : destination;
+                flightReplan = 0;
             }
             Action = move;
             surgeAttack = false;
@@ -645,9 +662,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         public override void AI()
         {
-            if (rig != null)
+            if (rig != null && initialized)
             {
-                previousSweepHead = StaffHead;
+                // The engine moved the body after last tick's pose. Undo that displacement
+                // for the sweep so a fast push-in leaves no gap between consecutive blades.
+                Vector2 displacement = NPC.Bottom - previousFeet;
+                previousSweepHead = StaffHead - displacement;
+                previousBladeTip = FlameBladeTip - displacement;
             }
             bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             telemetry.Sample(NPC, Action.ToString(), Clock,
@@ -815,7 +836,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 jumpClock = -1;
             }
-            if (airborne && Action != Move.Lance && !(Action == Move.Wheel && wheelStage == 1))
+            if (airborne && Action != Move.Lance && Action != Move.LandingStep && !(Action == Move.Wheel && wheelStage == 1))
             {
                 flightTicks++;
                 if (authority)
@@ -1017,6 +1038,29 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 }
                 RunAttack(target, authority, global);
             }
+
+            // A low ceiling can overlap the 44 px of crown above the physical body. Back straight
+            // down only through clear space below the collider, even when normal flight rejects the start.
+            if (airborne && Action != Move.LandingStep && Action != Move.Death && !passReady)
+            {
+                Vector2 crown = NPC.Bottom - new Vector2(44f, 224f);
+                if (Collision.SolidCollision(crown, NPC.width, 224 - NPC.height)
+                    && !Collision.SolidCollision(NPC.position, NPC.width, NPC.height))
+                {
+                    NPC.velocity = Vector2.Zero;
+                    for (int drop = 4; drop >= 1; drop--)
+                    {
+                        if (!Collision.SolidCollision(NPC.position, NPC.width, NPC.height + drop))
+                        {
+                            NPC.velocity.Y = drop;
+                            flightReplan = 0;
+                            navigationReason = "descending clear of ceiling";
+                            break;
+                        }
+                    }
+                }
+            }
+
             PreparePose();
             Decorate();
             previousFeet = NPC.Bottom;
@@ -1091,16 +1135,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 if (airborne)
                 {
                     Enter(Move.Landing, 0);
-                    if (destination != Vector2.Zero)
-                    {
-                        hoverGoal = destination;
-                        flightReplan = 0;
-                        return;
-                    }
-                    // Nowhere to land: take the breather hovering instead.
-                    restPending = false;
-                    Enter(Move.Neutral, 0);
-                    wait = RestTicks;
                     return;
                 }
                 Enter(Move.Neutral, 0);
@@ -1129,21 +1163,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             if (airborne && !HasMajorHazard() && (actionsInMode >= 4 || flightTicks >= 1500))
             {
                 Enter(Move.Landing, 0);
-                if (destination != Vector2.Zero)
-                {
-                    hoverGoal = destination;
-                    flightReplan = 0;
-                    return;
-                }
-                Enter(Move.Neutral, 40);
+                return;
             }
             // Stay grounded for ~4 ground attacks before willingly taking off (unless no ground attack can reach).
             if (!airborne && !HasMajorHazard() && actionsInMode >= 4 && !IsPressuring)
             {
                 if (TryFloor(NPC.Center.X, NPC.Bottom.Y - 16f, 96f, out Vector2 floor)
-                    && CanTakeoff())
+                    && CanTakeoff(floor))
                 {
-                    destination = floor - new Vector2(0f, 160f);
+                    destination = floor - new Vector2(0f, TakeoffRise);
                     Enter(Move.Takeoff, 0);
                     return;
                 }
@@ -1314,9 +1342,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
 
             // If no grounded attack can reach the player (e.g. player stays high in the air), switch to hover mode.
-            if (!airborne && !HasMajorHazard() && TryFloor(NPC.Center.X, NPC.Bottom.Y - 16f, 96f, out Vector2 takeoffFloor) && CanTakeoff())
+            if (!airborne && !HasMajorHazard() && TryFloor(NPC.Center.X, NPC.Bottom.Y - 16f, 96f, out Vector2 takeoffFloor) && CanTakeoff(takeoffFloor))
             {
-                destination = takeoffFloor - new Vector2(0f, 160f);
+                destination = takeoffFloor - new Vector2(0f, TakeoffRise);
                 Enter(Move.Takeoff, 0);
                 return;
             }
@@ -1562,11 +1590,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             return Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1);
         }
 
-        bool CanTakeoff()
+        bool CanTakeoff(Vector2 floor)
         {
-            // Clear the 224px silhouette plus 120px ascent, including the head above the core hurtbox.
-            Vector2 top = NPC.Bottom - new Vector2(NPC.width / 2f, 344f);
-            return !Collision.SolidCollision(top, NPC.width, 342);
+            // Check the whole ascent from the actual feet to the planned crown, including uneven floors.
+            Vector2 top = floor - new Vector2(NPC.width / 2f, 224f + TakeoffRise);
+            int height = (int)MathF.Ceiling(NPC.Bottom.Y - top.Y);
+            return !Collision.SolidCollision(top, NPC.width, height);
         }
 
         internal static bool TryFloor(float horizontal, float start, float depth, out Vector2 floor)
@@ -1722,6 +1751,76 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             flightPath.Reverse();
             navigationReason = "routed flight " + flightPath.Count;
+        }
+
+        void RecoverLanding(Player target)
+        {
+            // First retry directly below him, then fan out. Require room along the entire descent,
+            // not just line of sight to the floor. Keep a supported spot for a blink if the route fails.
+            Vector2 blinkFloor = Vector2.Zero;
+            if (destination != Vector2.Zero)
+            {
+                TryFloor(destination.X, destination.Y - 8f, 32f, out blinkFloor);
+            }
+
+            for (int index = 0; index <= 24; index++)
+            {
+                int side = index % 2 == 0 ? 1 : -1;
+                int offset = (index + 1) / 2 * 32;
+                float horizontal = NPC.Bottom.X + side * offset;
+                if (!TryFloor(horizontal, NPC.Bottom.Y - 16f, 640f, out Vector2 floor))
+                {
+                    continue;
+                }
+                if (blinkFloor == Vector2.Zero)
+                {
+                    blinkFloor = floor;
+                }
+                if (landingRetried || Vector2.DistanceSquared(floor, destination) < 16f * 16f || !FlightClear(NPC.Bottom, floor))
+                {
+                    continue;
+                }
+
+                landingRetried = true;
+                landingCheckpoint = NPC.Bottom;
+                landingProgressTick = Clock;
+                destination = floor;
+                hoverGoal = floor;
+                flightWaypoint = floor;
+                flightReplan = 0;
+                NPC.velocity = Vector2.Zero;
+                navigationReason = "retrying landing";
+                NPC.netUpdate = true;
+                return;
+            }
+
+            // A sealed pocket may have no floor locally. A teleport can cross the obstruction,
+            // but still needs a clear, supported destination away from the player's center.
+            for (int index = 0; index < 12 && blinkFloor == Vector2.Zero; index++)
+            {
+                int side = index % 2 == 0 ? 1 : -1;
+                float horizontal = target.Center.X + side * (200f + index / 2 * 64f);
+                TryFloor(horizontal, target.Bottom.Y - 160f, 560f, out blinkFloor);
+            }
+
+            NPC.velocity = Vector2.Zero;
+            actionsInMode = 0;
+            bag.Clear();
+            if (blinkFloor != Vector2.Zero)
+            {
+                destination = blinkFloor;
+                navigationReason = "landing teleport";
+                Enter(Move.LandingStep, 0);
+                return;
+            }
+
+            // No safe endpoint even for a blink. Resume hovering without immediately requesting another landing.
+            flightTicks = 0;
+            hoverClock = 0;
+            navigationReason = "no supported landing";
+            int delay = restPending ? RestTicks : 40;
+            restPending = false;
+            Enter(Move.Neutral, delay);
         }
 
         bool FindStep(Player target)
@@ -2565,10 +2664,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     }
                     end = 114;
                     break;
+                case Move.LandingStep:
                 case Move.Step:
                     int stepTell = TeleportTell;
                     tell = stepTell;
-                    if (phase == 3 && !stepAmbush)
+                    bool landingStep = Action == Move.LandingStep;
+                    if (landingStep && airborne)
+                    {
+                        NPC.velocity = Vector2.Zero;
+                    }
+                    if (!landingStep && phase == 3 && !stepAmbush)
                     {
                         for (int index = 0; index < 8; index++)
                         {
@@ -2581,7 +2686,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     }
                     if (Event(0, stepTell))
                     {
-                        if (!Collision.SolidCollision(destination - new Vector2(44f, 224f), 88, 224))
+                        // Recheck support at release. Never blink into a tile placed during the tell.
+                        bool clear = !Collision.SolidCollision(destination - new Vector2(44f, 224f), 88, 224);
+                        if (landingStep && (!clear || !TryFloor(destination.X, destination.Y - 8f, 32f, out Vector2 support) || support != destination))
+                        {
+                            Enter(Move.Landing, 0);
+                            return;
+                        }
+                        if (clear)
                         {
                             mark = NPC.Bottom;
                             NPC.Bottom = destination;
@@ -2591,6 +2703,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                             anchor = destination;
                             hoverGoal = destination + new Vector2(-facing * 90f, 0f);
                             hoverClock = 90;
+
+                            if (landingStep)
+                            {
+                                airborne = false;
+                                NPC.noGravity = false;
+                                NPC.netUpdate = true;
+                                return;
+                            }
 
                             if (stepAmbush)
                             {
@@ -2625,6 +2745,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                                 Main.npc[vessel].netUpdate = true;
                             }
                         }
+                    }
+                    if (landingStep)
+                    {
+                        // Keep the arrival visible for the normal teleport effect, with no attack follow-up.
+                        if (authority && Clock >= stepTell + 9)
+                        {
+                            Enter(Move.Neutral, 24);
+                        }
+                        return;
                     }
                     if (!stepAmbush && phase >= 2 && Event(9, stepTell + 18))
                     {
@@ -2825,8 +2954,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 case Move.Takeoff:
                     global.AttackCommitted = true;
                     NPC.noGravity = true;
+                    NPC.velocity.X = 0f;
                     NPC.velocity.Y = MathHelper.Clamp((destination.Y - NPC.Bottom.Y) * 0.10f, -4f, 0f);
-                    if (authority && Clock >= 36)
+                    bool ceilingBlocked = !FlightClear(NPC.Bottom, NPC.Bottom + NPC.velocity);
+                    if (ceilingBlocked)
+                    {
+                        NPC.velocity.Y = 0f;
+                    }
+                    if (authority && (Clock >= 36 || ceilingBlocked))
                     {
                         airborne = true;
                         anchor = NPC.Bottom;
@@ -2834,6 +2969,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         flightTicks = 0;
                         hoverGoal = Vector2.Zero;
                         hoverClock = 0;
+                        flightReplan = 0;
                         bag.Clear();
                         Enter(Move.Neutral, 24);
                     }
@@ -2850,27 +2986,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         }
                         return;
                     }
-                    if (airborne)
+                    if (airborne && Action == Move.Landing)
                     {
-                        // No supported landing exists: cancel the attack and remain harmless in low hover.
-                        if (destination == Vector2.Zero)
+                        if (!authority)
                         {
-                            NPC.velocity *= 0.8f;
-                            if (authority && Clock >= 30)
-                            {
-                                actionsInMode = 0;
-                                bag.Clear();
-                                Enter(Move.Neutral, 24);
-                            }
                             return;
                         }
-                        hoverGoal = destination;
-                        if (Vector2.Distance(NPC.Bottom, destination) > 8f)
+
+                        if (destination == Vector2.Zero || Vector2.DistanceSquared(NPC.Bottom, destination) > 8f * 8f)
                         {
-                            if (authority && Clock > 600)
+                            // Ignore sub-pixel jitter. A real detour can move away from the goal, so
+                            // track movement from a checkpoint and cap looping routes separately.
+                            if (destination != Vector2.Zero && Vector2.DistanceSquared(NPC.Bottom, landingCheckpoint) >= 4f * 4f)
                             {
-                                actionsInMode = 0;
-                                Enter(Move.Neutral, 24);
+                                landingCheckpoint = NPC.Bottom;
+                                landingProgressTick = Clock;
+                            }
+                            if (Clock - landingProgressTick >= LandingStallTicks || Clock >= 300)
+                            {
+                                RecoverLanding(target);
                             }
                             return;
                         }
@@ -2932,7 +3066,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
         }
 
-        // 220-degree envelope /179.4-degree live arc. Two live windows start44t apart, leaving34t after the first ends.
+        // Underhand -180° to 40°, overhand reversed. Tell 54t (44t in surge), then 16t SmoothStep, peak 20.5°/t.
+        // Live ticks 4–13 only. Combo releases are 44t apart. The final 2t and 60t recovery (44t in surge) are safe.
         internal void GetSweep(out float angle, out float extension, out bool armed, out int releaseTick)
         {
             int tell = 54;
@@ -3059,7 +3194,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     tell = 88;
                 }
-                if (Action == Move.Step)
+                if (Action == Move.Step || Action == Move.LandingStep)
                 {
                     tell = TeleportTell;
                 }
@@ -3223,24 +3358,60 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         public bool StaffCollides(Rectangle target)
         {
-            if (IsStaffSweep)
+            if (IsStaffSweep || Action == Move.FireWaveSlam || Action == Move.Reaping)
             {
-                if (!StaffDamageActive || !Collision.CanHitLine(StaffHead, 1, 1, target.Center.ToVector2(), 1, 1))
+                if (!StaffDamageActive)
                 {
                     return false;
                 }
-                float collision = 0f;
-                return Collision.CheckAABBvLineCollision(target.TopLeft(), target.Size(), previousSweepHead, StaffHead, 76f, ref collision);
-            }
-            if (Action == Move.FireWaveSlam)
-            {
-                if (!StaffDamageActive || !Collision.CanHitLine(StaffHead, 1, 1, target.Center.ToVector2(), 1, 1))
+
+                Vector2 head = StaffHead;
+                Vector2 targetPosition = target.TopLeft();
+                Vector2 targetSize = target.Size();
+                bool clearPath = Collision.CanHitLine(head, 1, 1, target.Center.ToVector2(), 1, 1);
+                if (Action != Move.Reaping && !clearPath)
                 {
                     return false;
                 }
+
                 float collision = 0f;
-                return Collision.CheckAABBvLineCollision(target.TopLeft(), target.Size(), previousSweepHead, StaffHead, 80f, ref collision)
-                    || Collision.CheckAABBvLineCollision(target.TopLeft(), target.Size(), StaffButt, StaffHead, 64f, ref collision);
+                if (clearPath)
+                {
+                    // Sweep the blade between poses so a fast tip cannot skip a player. Sample at most
+                    // 8 px apart, inside the narrowest 12 px strip, and taper the hit along the flame.
+                    Vector2 tip = FlameBladeTip;
+                    float tipTravel = Vector2.Distance(previousBladeTip, tip);
+                    float headTravel = Vector2.Distance(previousSweepHead, head);
+                    float travel = Math.Max(tipTravel, headTravel);
+                    int steps = Math.Clamp((int)MathF.Ceiling(travel / 8f), 1, 32);
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        float progress = i / (float)steps;
+                        Vector2 start = Vector2.Lerp(previousSweepHead, head, progress);
+                        Vector2 end = Vector2.Lerp(previousBladeTip, tip, progress);
+                        Vector2 middle = Vector2.Lerp(start, end, 0.55f);
+                        Vector2 taper = Vector2.Lerp(start, end, 0.82f);
+                        if (Collision.CheckAABBvLineCollision(targetPosition, targetSize, start, middle, 32f, ref collision)
+                            || Collision.CheckAABBvLineCollision(targetPosition, targetSize, middle, taper, 22f, ref collision)
+                            || Collision.CheckAABBvLineCollision(targetPosition, targetSize, taper, end, 12f, ref collision))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                if (Action == Move.Reaping)
+                {
+                    return rig.HitsStaff(target, previousFeet, NPC.Bottom, facing, Clock);
+                }
+
+                float headWidth = IsStaffSweep ? 76f : 80f;
+                if (Collision.CheckAABBvLineCollision(targetPosition, targetSize, previousSweepHead, head, headWidth, ref collision))
+                {
+                    return true;
+                }
+
+                return Action == Move.FireWaveSlam && Collision.CheckAABBvLineCollision(targetPosition, targetSize, StaffButt, head, 64f, ref collision);
             }
             if (Action == Move.StaffDash)
             {
@@ -3254,11 +3425,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 return Collision.CheckAABBvLineCollision(target.TopLeft(), target.Size(), burningStaff, StaffHead, 84f, ref collision)
                     || Collision.CheckAABBvLineCollision(target.TopLeft(), target.Size(), previousHead, StaffHead, 84f, ref collision);
             }
-            if (Action != Move.Reaping || Clock < 49 || Clock >= 61)
-            {
-                return false;
-            }
-            return rig.HitsStaff(target, previousFeet, NPC.Bottom, facing, Clock);
+            return false;
         }
 
         void Decorate()
@@ -3651,7 +3818,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 }
             }
             int activeStepTell = TeleportTell;
-            if (Action == Move.Step && Clock < activeStepTell)
+            bool teleporting = Action == Move.Step || Action == Move.LandingStep;
+            if (teleporting && Clock < activeStepTell)
             {
                 if (previousVisualClock < activeStepTell - 2 && Clock >= activeStepTell - 2)
                 {
@@ -3660,7 +3828,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 LichHazard.TeleportCloud(NPC.Center, false);
                 LichHazard.TeleportCloud(destination - new Vector2(0f, 90f), false);
             }
-            if (Action == Move.Step && (fired & 1) != 0 && seenTeleportSequence != sequence && Clock <= activeStepTell + 8)
+            if (teleporting && (fired & 1) != 0 && seenTeleportSequence != sequence && Clock <= activeStepTell + 8)
             {
                 seenTeleportSequence = sequence;
                 LichHazard.TeleportCloud(mark - new Vector2(0f, 90f), true);
@@ -4000,6 +4168,74 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             // Keep the actual staff, hands and upright silhouette readable over the surrounding fire.
             rig.Draw(spriteBatch, NPC.Bottom + new Vector2(0f, NPC.gfxOffY), facing, NPC.GetAlpha(drawColor), hitFlash, phaseGlow);
 
+            if (IsStaffSweep || Action == Move.Reaping || Action == Move.FireWaveSlam)
+            {
+                // Kindle during the tell and hold through both halves of the combo. The slam plants
+                // the staff upright after impact, so extinguish its blade before that pose change.
+                int lastLiveTick = 60;
+                int fadeTicks = 10;
+                if (IsStaffSweep)
+                {
+                    int tell = surgeAttack ? 44 : 54;
+                    lastLiveTick = tell + 13;
+                    if (Action == Move.FlameCombo)
+                    {
+                        lastLiveTick += SweepTicks + 8 + 20;
+                    }
+                }
+                else if (Action == Move.FireWaveSlam)
+                {
+                    int tell = surgeAttack ? FireWaveSlamPressureTell : FireWaveSlamTell;
+                    lastLiveTick = tell + FireWaveSlamStrikeTicks - 1;
+                    fadeTicks = 2;
+                }
+
+                float ignition = MathHelper.SmoothStep(0f, 1f, (Clock - 5f) / 18f);
+                float remaining = MathHelper.SmoothStep(1f, 0f, (Clock - lastLiveTick) / (float)fadeTicks);
+                float strength = ignition * remaining;
+                if (strength > 0f)
+                {
+                    Texture2D blaze = Terraria.GameContent.TextureAssets.Projectile[ModContent.ProjectileType<Content.Projectiles.Enemy.EnemySpellBlaze>()].Value;
+                    int frameHeight = blaze.Height / 5;
+                    Vector2 origin = new(blaze.Width * 0.5f, frameHeight * 0.5f);
+                    Vector2 head = StaffHead;
+                    Vector2 blade = FlameBladeTip - head;
+                    Vector2 sideways = new(-blade.Y / FlameBladeLength, blade.X / FlameBladeLength);
+                    float rotation = blade.ToRotation() + MathHelper.PiOver2;
+                    Vector2 hilt = head - screenPos + new Vector2(0f, NPC.gfxOffY);
+
+                    // Overlap the same blaze frames as the sweep trail. Stagger their flicker and
+                    // narrow the final licks so the bright edge ends at the collision tip.
+                    for (int i = FlameBladeSprites - 1; i >= 0; i--)
+                    {
+                        float along = i / (FlameBladeSprites - 1f);
+                        float wave = MathF.Sin(flameClock * 0.38f - along * 8f);
+                        float flicker = MathF.Sin(i * 2.4f + flameClock * 0.23f);
+                        float width = MathHelper.Lerp(0.65f, 0.22f, along * along);
+                        float scale = width * (1f + flicker * 0.15f) * strength;
+                        Vector2 position = hilt + blade * (along * 0.95f * strength);
+                        position += sideways * ((wave * 3f + flicker * 5f) * width);
+                        int frame = 3 + (flameClock / 3 + i / 2) % 2;
+                        Rectangle source = new(0, frame * frameHeight, blaze.Width, frameHeight);
+                        SpriteEffects flip = i % 2 == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+                        float tilt = flicker * 0.62f;
+                        spriteBatch.Draw(blaze, position, source, Color.White * strength, rotation + tilt, origin, scale, flip, 0f);
+                    }
+
+                    // A narrow, additive core ties the moving flame edges together.
+                    Rectangle coreFrame = new(0, 4 * frameHeight, blaze.Width, frameHeight);
+                    Color heat = new Color(255, 224, 145, 0) * strength;
+                    for (int i = 0; i < FlameBladeSprites; i++)
+                    {
+                        float along = i / (FlameBladeSprites - 1f);
+                        Vector2 position = hilt + blade * (along * 0.95f * strength);
+                        float width = MathHelper.Lerp(0.23f, 0.09f, along);
+                        Vector2 scale = new Vector2(width, 0.36f - along * 0.14f) * strength;
+                        spriteBatch.Draw(blaze, position, coreFrame, heat, rotation, origin, scale, SpriteEffects.None, 0f);
+                    }
+                }
+            }
+
             if (Action == Move.Rain && Clock >= 12 && Clock < 180)
             {
                 // Phase 3 Cinder Cataclysm overhead swirling sun vortex using the GPU-verified LichCinderOrb shader.
@@ -4104,7 +4340,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 return NPC.whoAmI + ": " + DebugAttackLabel + "; HP " + NPC.life + "/" + NPC.lifeMax;
             }
             if (!Enum.TryParse(name, true, out Move move) || move == Move.Neutral || move == Move.PhaseCue
-                || move == Move.Stagger || move == Move.Death || move == Move.SummonCentipede)
+                || move == Move.Stagger || move == Move.Death || move == Move.SummonCentipede || move == Move.LandingStep)
             {
                 return "Moves: " + string.Join(", ", Enum.GetNames<Move>());
             }
@@ -4124,8 +4360,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             if (move == Move.Takeoff)
             {
-                destination = NPC.Bottom - new Vector2(0f, 96f);
-                if (!CanTakeoff())
+                destination = NPC.Bottom - new Vector2(0f, TakeoffRise);
+                if (!CanTakeoff(NPC.Bottom))
                 {
                     return "Blocked overhead.";
                 }

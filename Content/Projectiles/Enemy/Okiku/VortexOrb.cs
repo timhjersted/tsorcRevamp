@@ -101,7 +101,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
                             }
                             projVel = UsefulFunctions.Aim(Projectile.Center, attraidiesPoint, 1);
                         }
-                        Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, projVel, ModContent.ProjectileType<Projectiles.Enemy.Marilith.MarilithLightning>(), Projectile.damage, Projectile.knockBack, Main.myPlayer, 1);
+                        Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, projVel, ModContent.ProjectileType<Projectiles.Enemy.Marilith.MarilithLightning>(), Projectile.damage, Projectile.knockBack, Main.myPlayer, 1, 0, Projectiles.Enemy.Marilith.MarilithLightning.Pixelated);
                         chargeTime = 0;
                     }
                 }
@@ -135,6 +135,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             effect.Parameters["noiseTexture"].SetValue(tsorcRevamp.NoiseTurbulent);
             effect.Parameters["fadeOut"].SetValue(fadeOut);
             effect.Parameters["time"].SetValue(timeFactor);
+            effect.Parameters["PixelGrid"].SetValue(TrailPixelGrid(2f));
             effect.Parameters["WorldViewProjection"].SetValue(GetWorldViewProjectionMatrix());
         }
         public override bool PreDraw(ref Color lightColor)

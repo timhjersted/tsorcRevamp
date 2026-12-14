@@ -1,6 +1,7 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 
@@ -10,7 +11,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
     public class NebulaShot : ModProjectile
     {
 
-        public static Texture2D antiMatterBlastTexture;
+        private const float SpinPerTick = MathHelper.TwoPi * 1.2f / 60f;
+
         public override void SetDefaults()
         {
             Projectile.width = 35;
@@ -32,7 +34,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
         public override void AI()
         {
-            Projectile.rotation += 0.5f;
+            Projectile.rotation += SpinPerTick;
             Projectile.velocity = Projectile.velocity.RotatedBy(0.01f * Projectile.ai[0] * Projectile.timeLeft / 600f);
 
 
@@ -45,21 +47,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
         public override bool PreDraw(ref Color lightColor)
         {
-            SpriteEffects spriteEffects = SpriteEffects.None;
-            if (Projectile.spriteDirection == -1)
-            {
-                spriteEffects = SpriteEffects.FlipHorizontally;
-            }
-            //Get the premultiplied, properly transparent texture
-            Texture2D texture = TransparentTextureHandler.TransparentTextures[TransparentTextureHandler.TransparentTextureType.PhasedMatterBlast];
-            int frameHeight = ((Texture2D)Terraria.GameContent.TextureAssets.Projectile[Projectile.type]).Height / Main.projFrames[Projectile.type];
-            int startY = frameHeight * Projectile.frame;
-            Rectangle sourceRectangle = new Rectangle(0, startY, texture.Width, frameHeight);
-            Vector2 origin = sourceRectangle.Size() / 2f;
-            Color drawColor = Projectile.GetAlpha(lightColor);
-            Main.EntitySpriteDraw(texture,
-                Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY),
-                sourceRectangle, drawColor, Projectile.rotation, origin, Projectile.scale, spriteEffects, 0);
+            // One 100x100 frame spins about the bright core. The outer wisps extend beyond the 35px hitbox.
+            Texture2D texture = TextureAssets.Projectile[Type].Value;
+            Vector2 origin = texture.Size() / 2f;
+            Vector2 position = Projectile.Center - Main.screenPosition;
+            position.Y += Projectile.gfxOffY;
+            Main.EntitySpriteDraw(texture, position, null, Color.White, Projectile.rotation, origin, Projectile.scale, SpriteEffects.None, 0);
 
             return false;
         }

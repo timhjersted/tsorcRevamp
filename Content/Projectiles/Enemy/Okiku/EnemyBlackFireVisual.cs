@@ -41,23 +41,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
             // Align projectile facing with velocity normal
             Projectile.rotation = (float)Math.Atan2(Projectile.velocity.Y, Projectile.velocity.X) - 2.355f;
-            // Render fire particles [every frame]
-            int particle = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 54, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f, 160, default(Color), 3f);
-            Main.dust[particle].noGravity = true;
-            Main.dust[particle].velocity *= 1.4f;
-            int lol = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 58, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f, 160, default(Color), 3f);
-            Main.dust[lol].noGravity = true;
-            Main.dust[lol].velocity *= 1.4f;
-
-
-            // Render smoke particles [every other frame]
-            if (Projectile.timeLeft % 10 == 0)
-            {
-                int particle2 = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, 1, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f - 1f, 180, default(Color), 1f + (float)Main.rand.Next(2));
-                Main.dust[particle2].noGravity = true;
-                Main.dust[particle2].noLight = true;
-                Main.dust[particle2].fadeIn = 3f;
-            }
+            EnemyAttraidiesBlackFire.SpawnTrailDust(Projectile);
         }
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)

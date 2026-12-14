@@ -1,3 +1,5 @@
+#include "PixelShaderCommon.fxh"
+
 sampler uImage0 : register(s0);
 sampler uImage1 : register(s1);
 float3 uColor;
@@ -15,6 +17,8 @@ float2 uImageSize1;
 float2 uTargetPosition;
 float4 uLegacyArmorSourceRect;
 float2 uLegacyArmorSheetSize;
+// 2px/4px block filter: xy = blocks per unit of the incoming coords, zw = 1 / blocks across the quad.
+float4 PixelGrid;
 
 
 float4 PixelShaderFunction(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0) : COLOR0
@@ -22,7 +26,6 @@ float4 PixelShaderFunction(float4 sampleColor : COLOR0, float2 coords : TEXCOORD
 
 
     //float uTime = 0.5;
-    float pixelSize = 0.001;
     //Calculate the radius based on the time
     //Ingame the radius will be controlled by an external variable instead
     float modTime = frac(uTime / 10) * 1.0;
@@ -32,10 +35,8 @@ float4 PixelShaderFunction(float4 sampleColor : COLOR0, float2 coords : TEXCOORD
     //float2 fragCenter = uImageSize0.xy / 2.0;
     float2 fragCenter = float2(0.5, 0.5);
 
-    //Pixelation effect, achieved via fucking with the coordinates. Commented out right now because it nukes the detail on the noise map from orbit.
-    float2 pixelatedCoord = coords;
-    //pixelatedCoord.x = coords.x - fmod(coords.x, pixelSize);
-    //pixelatedCoord.y = coords.y - fmod(coords.y, pixelSize);
+    //Snap to the block grid so the fire front reads as pixel art
+    float2 pixelatedCoord = PixelateShaderUV(coords, PixelGrid);
 
     //Calculate how far the current pixel is from the center
     float dist = distance(pixelatedCoord, fragCenter) * 2;
@@ -65,7 +66,7 @@ float4 PixelShaderFunction(float4 sampleColor : COLOR0, float2 coords : TEXCOORD
     //float2 uv = coords.xy / uResolution;
 
     //Calculate how intense a pixel should be based on the noise generator
-    float intensity = tex2D(uImage0, pixelatedCoord * 1).r * sampleColor;
+    float intensity = tex2D(uImage0, pixelatedCoord).r;
     intensity = pow(intensity, 0.2);
     //intensity -= 0.3;
     //intensity /= 0.7;
@@ -83,7 +84,8 @@ float4 PixelShaderFunction(float4 sampleColor : COLOR0, float2 coords : TEXCOORD
     float r = pow(intensity, 5) * 1.5f * pow(distanceFactor, 1.5);
     float g = pow(intensity, 7.0) * .5f * pow(distanceFactor, 3);
     float b = pow(intensity, 2.0) * 0.04f * pow(distanceFactor, 4);
-    return float4(r , g , b , 1) * sampleColor * uOpacity;
+    // Step the colours like a sprite palette. Smooth ramps hide the block grid, however large the blocks are.
+    return float4(floor(float3(r, g, b) * 5.0 + 0.5) * 0.2, 1) * uOpacity;
 }
 
 technique FireWaveShader

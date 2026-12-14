@@ -3,12 +3,10 @@
 #include "PixelShaderCommon.fxh"
 sampler MacroNoise : register(s0);
 sampler DetailNoise : register(s1);
-sampler FlameNoise : register(s2);
 float3 OuterColor;
 float3 MiddleColor;
 float3 CoreColor;
 float Opacity;
-float Time;
 float2 DrawSize;
 float RingRadius;
 float Progress;
@@ -17,11 +15,28 @@ float PixelBlockSize;
 float4 GigasNovaTelegraphPixel(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0) : COLOR0
 {
     coords = PixelateShaderUV(coords, DrawSize, PixelBlockSize);
-    float radius = length((coords - 0.5) * DrawSize);
-    float edge = saturate((8.0 - abs(radius - RingRadius * Progress)) / 5.0);
-    float fill = saturate((RingRadius * Progress - radius) / 16.0) * 0.09;
-    float alpha = (fill + edge * 0.42) * Opacity;
-    return float4(sampleColor.rgb * MiddleColor * alpha, sampleColor.a * alpha);
+    float2 offset = (coords - 0.5) * DrawSize;
+    float radius = length(offset);
+    // Move along each ray from the center. The 56px soft core keeps adjacent rays
+    // together near the origin, where normalizing the offset would cause a pinwheel.
+    float2 ray = offset / (radius + 56.0);
+    float2 flow = ray * (1.04 + radius * 0.0016 - Progress * 0.64);
+    float veil = tex2D(MacroNoise, flow + 0.5).r;
+    float glints = tex2D(DetailNoise, flow * 1.47 + 0.5).r;
+    float light = saturate(veil * 1.18 + glints * 0.92 - 0.59);
+
+    // Keep the warning translucent, with a luminous yellow base and white crests.
+    // The rim has 16px of padding and fades to zero in 14px.
+    float inside = RingRadius - radius;
+    float depth = saturate(inside / RingRadius);
+    float fill = saturate(inside / 30.0) * (0.34 + depth * 0.12 + light * 0.28);
+    float glow = saturate(1.0 - abs(inside) / 14.0);
+    float rim = glow * glow * (0.66 + light * 0.23);
+    float alpha = (fill + rim) * Opacity;
+    float white = saturate(light * light * 1.14 + rim * 0.84);
+    float3 gold = lerp(MiddleColor, CoreColor, white);
+    float3 emission = gold * (0.36 + white * 0.18);
+    return float4(sampleColor.rgb * (gold + emission) * alpha, sampleColor.a * alpha);
 }
 
 float4 GigasNovaSunPixel(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0) : COLOR0
@@ -29,11 +44,13 @@ float4 GigasNovaSunPixel(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0)
     coords = PixelateShaderUV(coords, DrawSize, PixelBlockSize);
     float radius = length((coords - 0.5) * DrawSize);
 
-    // Counter-flowing planar samples form the molten body. Macro alone also pushes/pulls the
-    // corona, so the silhouette breaks into slow uneven tongues rather than a clean circle.
-    float macro = tex2D(MacroNoise, coords * 1.75 + float2(-Time * 0.10, Time * 0.14)).r;
-    float detail = tex2D(DetailNoise, coords * 5.20 + float2(Time * 0.23, -Time * 0.31)).r;
-    float flame = saturate(macro * 0.68 + detail * 0.56 - 0.12);
+    // The quad grows with the blast. Keep both samples centered so the material
+    // expands with it, stretching the finer detail along the radius.
+    float2 offset = coords - 0.5;
+    float2 flow = offset / (length(offset) + 0.10);
+    float macro = tex2D(MacroNoise, flow * 1.05 + 0.5).r;
+    float detail = tex2D(DetailNoise, flow * 1.62 + 0.5).r;
+    float flame = saturate(macro * 0.68 + detail * 0.95 - 0.08);
     float safeField = saturate((RingRadius - radius) / 12.0) * (0.26 + flame * 0.58);
     float solarReach = RingRadius + (macro - 0.48) * 74.0;
     float solarField = saturate((solarReach - radius) / 13.0) * (0.18 + flame * 0.62);
@@ -42,23 +59,23 @@ float4 GigasNovaSunPixel(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0)
     float hotPockets = safeField * saturate(flame * 1.32 - 0.16);
 
     float3 color = lerp(OuterColor, MiddleColor, saturate(safeField * 0.70 + flame * 0.30));
-    color = lerp(color, CoreColor, hotPockets * 0.48);
+    color = lerp(color, CoreColor, hotPockets);
     float alpha = saturate(safeField * 0.68 + corona * 0.38 + edge * 0.28) * Opacity;
-    float3 emission = CoreColor * (hotPockets * 0.17 + edge * 0.04) * Opacity;
+    float3 emission = CoreColor * (hotPockets * 0.48 + edge * 0.12) * Opacity;
     return float4(sampleColor.rgb * (color * alpha + emission), sampleColor.a * alpha);
 }
 
-// A separate, slower crown pass. Its high-contrast fire texture only displaces the outer
-// envelope; the dense solar body stays in the first pass so this reads as flame around a sun.
+// Break up the expanding crown along the same rays. Even at 300px the longest
+// tongue extends 100.5px past the field, inside the quad's 114px margin.
 float4 GigasNovaCoronaPixel(float4 sampleColor : COLOR0, float2 coords : TEXCOORD0) : COLOR0
 {
     coords = PixelateShaderUV(coords, DrawSize, PixelBlockSize);
     float radius = length((coords - 0.5) * DrawSize);
-    float macro = tex2D(MacroNoise, coords * 1.18 + float2(Time * 0.045, -Time * 0.072)).r;
-    float flame = tex2D(FlameNoise, coords * 0.94 + float2(-Time * 0.035, Time * 0.235)).r;
-    float tongues = saturate(flame * 1.24 + macro * 0.46 - 0.23);
-    // Scale the corona travel with the actual field. This also lets Solar Slabs reuse the same
-    // molten-nova burst at a compact contact size instead of sampling a 270px-only envelope.
+    float2 ray = (coords - 0.5) * DrawSize / (radius + 24.0);
+    float2 flow = ray * (0.94 + radius * 0.0021 - Progress * 0.75);
+    float macro = tex2D(MacroNoise, flow + 0.5).r;
+    float flame = tex2D(DetailNoise, flow * 1.46 + 0.5).r;
+    float tongues = saturate(flame * 0.95 + macro * 0.63 - 0.35);
     float reach = RingRadius + 18.0 + tongues * RingRadius * 0.275;
     float crown = saturate((reach - radius) / 10.0)
         * saturate((radius - RingRadius + 18.0) / 14.0);

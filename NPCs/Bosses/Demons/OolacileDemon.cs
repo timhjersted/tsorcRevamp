@@ -227,14 +227,18 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
         public override void ModifyNPCLoot(NPCLoot npcLoot)
         {
-            npcLoot.Add(ItemDropRule.BossBag(ModContent.ItemType<OolacileDemonBag>()));
+            // A wild Primordial one drops no boss loot (souls only).
+            LeadingConditionRule bossLoot = new LeadingConditionRule(new NotWildDemonCondition());
+            bossLoot.OnSuccess(ItemDropRule.BossBag(ModContent.ItemType<OolacileDemonBag>()));
+
             IItemDropRule notExpertCondition = new LeadingConditionRule(new Conditions.NotExpert());
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<BandOfCosmicPower>()));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<PermanentShinePotion>()));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<PermanentNightOwlPotion>()));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ItemID.CloudinaBalloon));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<ShockwavePotion>(), 1, 1, 3));
-            npcLoot.Add(notExpertCondition);
+            bossLoot.OnSuccess(notExpertCondition);
+            npcLoot.Add(bossLoot);
         }
     }
 }

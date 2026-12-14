@@ -242,6 +242,23 @@ namespace tsorcRevamp
             }
             return "null";
         }
+
+        /// <summary>
+        /// The PixelGrid value for shaders that use PixelateShaderUV: xy = block count, zw = its reciprocal.
+        /// Counts are rounded to an even number (minimum 2) so no block is centered on the middle of a radial effect, where its math divides by zero.
+        /// </summary>
+        /// <param name="quadSize">Size the effect is drawn at, in world pixels</param>
+        /// <param name="blockSize">Block size in world pixels. 2 normally, 4 for screen-sized effects</param>
+        /// <param name="sourceFraction">Source rectangle size / texture size. Only for shaders whose grid also scales texture coords up to 0..1</param>
+        public static Vector4 PixelGrid(Vector2 quadSize, float blockSize, Vector2? sourceFraction = null)
+        {
+            float blocksX = Math.Max(2f * (float)Math.Round(quadSize.X / (2f * blockSize)), 2f);
+            float blocksY = Math.Max(2f * (float)Math.Round(quadSize.Y / (2f * blockSize)), 2f);
+            Vector2 coordRange = Vector2.Max(sourceFraction ?? Vector2.One, new Vector2(0.0001f));
+
+            return new Vector4(blocksX / coordRange.X, blocksY / coordRange.Y, 1f / blocksX, 1f / blocksY);
+        }
+
         /// <summary>
         /// Whether an NPC is a genuine combat threat to the player. This deliberately does not inspect
         /// <see cref="NPC.damage"/> because puppet and invader enemies deal damage through weapon hitboxes

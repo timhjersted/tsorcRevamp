@@ -9,6 +9,7 @@ using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
+using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
@@ -209,6 +210,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
         {
             // This is a companion with an explicit health budget, independent of the Lich's boss scaling.
             NPC.lifeMax = Health;
+        }
+
+        // Souls for a wild Primordial kill. Set after Expert value scaling, so Expert souls = value x DefaultSoulMult (0.04) = 25,000.
+        public const int WildSouls = 25000;
+
+        public override void OnSpawn(IEntitySource source)
+        {
+            // A natural spawn has no Lich: in the Primordial Age it roams the underworld as an ordinary enemy and pays souls.
+            // The Lich's own centipede keeps value 0. Only the spawning machine runs this, which is where souls drop.
+            if (source is EntitySource_SpawnNPC && tsorcRevampWorld.PrimordialAge)
+            {
+                NPC.value = WildSouls / DarkSoulPlayer.DefaultSoulMult;
+            }
         }
 
         public void Bind(EarthFiendLich lich, Vector2 groundHole, int direction)
@@ -1883,6 +1897,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             {
                 // Scripted collapse bypasses the normal death hooks. Register once here; the tracker syncs server credit.
                 Main.BestiaryTracker.Kills.RegisterKill(NPC);
+
+                // Same reason for souls: a wild Primordial centipede (the only one with a value) pays out through the
+                // shared Dark Soul drop by hand. Server only, like Collapse itself.
+                bool wildKill = NPC.life <= 0 && OwnerIndex < 0 && NPC.value > 0f;
+                if (wildKill)
+                {
+                    NPC.GetGlobalNPC<DarkSoulNPC>().OnKill(NPC);
+                }
             }
             rebuildAfterCollapse = owner != null && !owner.EncounterEnding && owner.Action != EarthFiendLich.Move.Death;
             bonesAlreadySettled = false;

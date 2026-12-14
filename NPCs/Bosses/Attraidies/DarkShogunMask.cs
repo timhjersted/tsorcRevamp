@@ -25,10 +25,15 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const int TransformTicks = 600;
         private const int TransformLife = 1000;
         private const int SoulCount = 6;
-        private const int ShieldedAlpha = 180;
+
+        // About 65% visible: still reads as protected next to the solid vulnerable form, but the robe and dye stay clear.
+        private const int ShieldedAlpha = 90;
         private const int SpawnTellTicks = 30;
         private const float SpawnRadius = 500f;
-        private const int ProjectileDamage = 30;
+
+        // Real Expert damage per hit, before defense.
+        private const int ProjectileDamage = 120;
+        private const int RapidBoltDamage = 60;
 
         private const int NebulaInterval = 90;
         private const int ThunderInterval = 200;
@@ -53,6 +58,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private int attackMode;
         private int transitionTimer;
         private float rotationSpeed = 0.015f;
+        private float lastSoulAngle;
+        private int hoverTicks;
+
+        // Hover bob: 8px up and down over about 2.6s (0.04 rad a tick).
+        private const float HoverBobHeight = 8f;
+        private const float HoverBobRate = 0.04f;
         private float rotationDistance = 1f;
         private float nebulaRotation;
         private float lightningRotation;
@@ -73,7 +84,20 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             set => NPC.ai[2] = value;
         }
 
-        protected override int ArmorDyeItemType => ItemID.PhaseDye;
+        // Mask, robe and legs all shed the dye once the shield breaks, and stay bare through the transformation.
+        protected override int ArmorDyeItemType
+        {
+            get
+            {
+                if (NPC.dontTakeDamage && !transforming)
+                {
+                    return ItemID.PhaseDye;
+                }
+
+                return 0;
+            }
+        }
+
         protected override NPCDespawnHandler DespawnHandler => despawnHandler;
 
         public override void SetStaticDefaults()
@@ -86,7 +110,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void SetDefaults()
         {
-            ApplyBodyDefaults();
+            ApplyBodyDefaults(FightWidth, FightHeight);
             NPC.defDamage = 20;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath1;
@@ -113,9 +137,11 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 ShareWorldTime();
             }
 
-            // Waits idle during the arena arrival scene, so the shield, quote and player tether all begin with the fight.
+            // Waits idle during the arena arrival scene, so the shield and player tether begin with the fight.
+            // The scene speaks his opening quote itself, so initiate is set here to keep it from repeating in chat.
             if (Systems.CutsceneSystem.IsActive && Systems.CutsceneSystem.SceneId == NPCs.Special.AttraidiesCutscenes.ArrivalScene)
             {
+                initiate = true;
                 NPC.dontTakeDamage = true;
                 NPC.velocity *= 0.9f;
                 SetPose(AttraidiesPose.Carry);
@@ -158,7 +184,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         private void SpawnFlash()
         {
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20, ExplosionFlash.Pixelated);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 520, 60);
         }
 
@@ -170,7 +196,33 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             {
                 NPC.dontTakeDamage = true;
                 NPC.alpha = ShieldedAlpha;
-                SetPose(AttraidiesPose.Conduct);
+                SetPose(AttraidiesPose.Stir);
+
+                // Stir the way the souls circle. Their orbit speeds up, slows and reverses on its own clock, so read it
+                // from one soul's angle change. Facing-space angles mirror the world when he faces left, hence the direction.
+                NPC orbitSoul = null;
+                for (int i = 0; i < Main.maxNPCs; i++)
+                {
+                    NPC candidate = Main.npc[i];
+                    bool orbitsThisMask = candidate.active && candidate.type == ModContent.NPCType<DamnedSoul>() && (int)candidate.ai[1] == NPC.whoAmI && candidate.ai[0] > -1;
+                    if (orbitsThisMask)
+                    {
+                        orbitSoul = candidate;
+                        break;
+                    }
+                }
+
+                if (orbitSoul != null)
+                {
+                    float soulAngle = (orbitSoul.Center - NPC.Center).ToRotation();
+                    float angleStep = MathHelper.WrapAngle(soulAngle - lastSoulAngle);
+                    lastSoulAngle = soulAngle;
+
+                    if (Math.Abs(angleStep) > 0.0005f)
+                    {
+                        StirDirection = Math.Sign(angleStep) * NPC.direction;
+                    }
+                }
 
                 if (shieldRadius > 100)
                 {
@@ -231,6 +283,13 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             {
                 NPC.velocity *= 0.98f;
             }
+
+            // A slow bob on top of the drift, so he floats rather than hangs. The position moves by the sine's per-tick
+            // change, so the bob never accumulates into a drift of its own.
+            hoverTicks++;
+            float bobNow = (float)Math.Sin(hoverTicks * HoverBobRate) * HoverBobHeight;
+            float bobBefore = (float)Math.Sin((hoverTicks - 1) * HoverBobRate) * HoverBobHeight;
+            NPC.position.Y += bobNow - bobBefore;
 
             // The tether: each client reels in its own player.
             Player localPlayer = LocalLivingPlayer;
@@ -362,7 +421,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         for (int i = 0; i < 3; i++)
                         {
                             Vector2 spawnPoint = NPC.Center + spawnOffset;
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, NPC.Center, 6), ModContent.ProjectileType<NebulaShot>(), ProjectileDamage, 0, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, NPC.Center, 6), ModContent.ProjectileType<NebulaShot>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
                             spawnOffset = spawnOffset.RotatedBy(MathHelper.TwoPi / 3f);
                         }
                     }
@@ -377,7 +436,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         for (int i = 0; i < 4; i++)
                         {
                             Vector2 spawnPoint = NPC.Center + spawnOffset;
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<MarilithLightning>(), ProjectileDamage, 0, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                             spawnOffset = spawnOffset.RotatedBy(MathHelper.PiOver2);
                         }
                     }
@@ -386,7 +445,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 case 2:
                     if (vulnerableTimer % DetonatorInterval == 0)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), TakePendingSpawnPoint(), Vector2.Zero, ModContent.ProjectileType<SolarDetonator>(), ProjectileDamage, 0, Main.myPlayer);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), TakePendingSpawnPoint(), Vector2.Zero, ModContent.ProjectileType<SolarDetonator>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer);
                     }
                     break;
 
@@ -394,7 +453,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                     if (vulnerableTimer % LanceInterval == 0)
                     {
                         Vector2 spawnPoint = TakePendingSpawnPoint();
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<StardustShot>(), ProjectileDamage, 0, Main.myPlayer, NPC.target, 45);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPoint, UsefulFunctions.Aim(spawnPoint, TargetPlayer.Center, 1), ModContent.ProjectileType<StardustShot>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, NPC.target, 45);
                     }
                     break;
             }
@@ -428,12 +487,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 if (slowBolt || offBeatBolt)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), 30, 0, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(ProjectileDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                 }
 
                 if (rapidBolt)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), 15, 0, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(1, 1), ModContent.ProjectileType<MarilithLightning>(), EnemyDamage.Projectile(RapidBoltDamage), 0, Main.myPlayer, 0, 0, MarilithLightning.Pixelated);
                 }
             }
 
@@ -499,39 +558,34 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 if (shieldEffect == null || shieldEffect.IsDisposed)
                 {
-                    shieldEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/SimpleRing", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                    shieldEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/SimpleRingPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
                 }
 
                 shieldRotation += 0.01f;
                 Rectangle ringRectangle = new Rectangle(0, 0, 500, 500);
                 Vector2 ringOrigin = ringRectangle.Size() / 2f;
 
-                float shaderAngle = MathHelper.Pi / 3f;
-                float shaderRotation = 0;
-                shieldEffect.Parameters["textureToSizeRatio"].SetValue(tsorcRevamp.NoiseWavy.Size() / ringRectangle.Size());
+                Vector2 ringSourceFraction = ringRectangle.Size() / tsorcRevamp.NoiseWavy.Size();
+                shieldEffect.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(ringRectangle.Size(), 2f, ringSourceFraction));
                 shieldEffect.Parameters["shaderColor"].SetValue(Color.Purple.ToVector4());
-                shieldEffect.Parameters["splitAngle"].SetValue(shaderAngle);
-                shieldEffect.Parameters["rotation"].SetValue(shaderRotation);
+                shieldEffect.Parameters["splitAngle"].SetValue(MathHelper.Pi / 3f);
                 shieldEffect.Parameters["length"].SetValue(.1f);
                 shieldEffect.Parameters["firstEdge"].SetValue(.15f);
                 shieldEffect.Parameters["secondEdge"].SetValue(.115f);
 
-                //Precomputed
-                shieldEffect.Parameters["rotationMinusPI"].SetValue(shaderRotation - MathHelper.Pi);
-                shieldEffect.Parameters["splitAnglePlusRotationMinusPI"].SetValue(shaderRotation + shaderAngle - MathHelper.Pi);
-                shieldEffect.Parameters["RotationMinus2PIMinusSplitAngleMinusPI"].SetValue((shaderRotation - (MathHelper.TwoPi - shaderAngle)) - MathHelper.Pi);
-                shieldEffect.CurrentTechnique.Passes[0].Apply();
-
                 for (int i = 0; i < SoulCount; i++)
                 {
-                    Main.EntitySpriteDraw(tsorcRevamp.NoiseWavy, NPC.Center - Main.screenPosition, ringRectangle, Color.White, MathHelper.PiOver2 + shieldRotation + i * MathHelper.TwoPi / SoulCount, ringOrigin, 1, SpriteEffects.None);
+                    // The shader turns each arc, not the quad, so all the arcs stay on one upright block grid.
+                    shieldEffect.Parameters["rotation"].SetValue(MathHelper.PiOver2 + shieldRotation + i * MathHelper.TwoPi / SoulCount);
+                    shieldEffect.CurrentTechnique.Passes[0].Apply();
+                    Main.EntitySpriteDraw(tsorcRevamp.NoiseWavy, NPC.Center - Main.screenPosition, ringRectangle, Color.White, 0, ringOrigin, 1, SpriteEffects.None);
                 }
             }
 
             Main.spriteBatch.End();
             Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
 
-            inverseAuraData ??= new ArmorShaderData(ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesInverseAura", ReLogic.Content.AssetRequestMode.ImmediateLoad), "AttraidiesInverseAuraPass");
+            inverseAuraData ??= new ArmorShaderData(ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesInverseAuraPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad), "AttraidiesInverseAuraPass");
 
             // The flow direction travels through the color and opacity parameters, because there is no direction one.
             inverseAuraData.UseColor(NPC.Center.X, NPC.Center.Y, 0f);
@@ -544,10 +598,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
 
             inverseAuraData.UseSaturation(saturation);
-            inverseAuraData.Apply(null);
 
             Rectangle noiseSize = new Rectangle(0, 0, tsorcRevamp.NoiseTurbulent.Width, tsorcRevamp.NoiseTurbulent.Height);
             float noiseScale = 20;
+            inverseAuraData.Shader.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(noiseSize.Size() * noiseScale, 4f));
+            inverseAuraData.Apply(null);
+
             Vector2 auraCorner = NPC.Center - Main.screenPosition - new Vector2(noiseSize.Width, noiseSize.Height) / 2 * noiseScale;
             Main.spriteBatch.Draw(tsorcRevamp.NoiseTurbulent, auraCorner, noiseSize, Color.White, 0, Vector2.Zero, noiseScale, SpriteEffects.None, 0);
 

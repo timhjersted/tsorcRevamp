@@ -36,7 +36,11 @@ namespace tsorcRevamp.NPCs.Special
 
         // The solid arena floor spans about 60 tiles either side of the ring center.
         private const float ActorMaxRingOffset = 60f * 16f;
-        private const float BossSpawnHeight = 20f * 16f;
+        // He appears beside the Cube holder, not over the ring's centre, so the zoomed arrival shot fits them both:
+        // 8 tiles above the floor, 6-14 tiles to the side (toward the ring's centre, or the way the holder faces).
+        private const float BossSpawnHeight = 8f * 16f;
+        private const float BossMinSideOffset = 6f * 16f;
+        private const float BossMaxSideOffset = 14f * 16f;
         private const int ArrivalZoomStartTick = 20;
         private const int ArrivalZoomTicks = 45;
         private const float ArrivalZoom = 1.5f;
@@ -50,6 +54,7 @@ namespace tsorcRevamp.NPCs.Special
             Curse,
             ArrivalZoomIn,
             ArrivalLine,
+            ArrivalSecondLine,
             ArrivalZoomOut,
             FightWatch,
         }
@@ -252,15 +257,29 @@ namespace tsorcRevamp.NPCs.Special
                 {
                     scriptLead = cubeHolder;
                     Player holder = Main.player[cubeHolder];
-                    float floorY = FindFloorY(ringCenter.X, holder.Bottom.Y - 8f);
-                    Vector2 bossPosition = new Vector2(ringCenter.X, floorY - BossSpawnHeight);
+                    float sideOffset = MathHelper.Clamp(ringCenter.X - holder.Center.X, -BossMaxSideOffset, BossMaxSideOffset);
+                    if (Math.Abs(sideOffset) < BossMinSideOffset)
+                    {
+                        sideOffset = holder.direction * BossMinSideOffset;
+                    }
 
-                    NPC.NewNPC(NPC.GetBossSpawnSource(cubeHolder), (int)bossPosition.X, (int)bossPosition.Y, ModContent.NPCType<DarkShogunMask>());
-                    Projectile.NewProjectile(new EntitySource_BossSpawn(holder), bossPosition, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20);
+                    float bossX = holder.Center.X + sideOffset;
+                    float floorY = FindFloorY(bossX, holder.Bottom.Y - 8f);
+                    Vector2 bossPosition = new Vector2(bossX, floorY - BossSpawnHeight);
+
+                    int maskIndex = NPC.NewNPC(NPC.GetBossSpawnSource(cubeHolder), (int)bossPosition.X, (int)bossPosition.Y, ModContent.NPCType<DarkShogunMask>());
+                    Projectile.NewProjectile(new EntitySource_BossSpawn(holder), bossPosition, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20, ExplosionFlash.Pixelated);
                     Projectile.NewProjectile(new EntitySource_BossSpawn(holder), bossPosition, Vector2.Zero, ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 520, 60);
 
                     CutsceneCast arrivalCast = BuildCast(ringCenter, cubeHolder, ArrivalScene);
-                    CutsceneSystem.Start(ArrivalScene, OpenEndedSceneTicks, CutsceneFocus.OnPlayer(cubeHolder), -1, arrivalCast);
+                    // Frame the holder and Attraidies together while he speaks. Falls back to the holder alone if the spawn failed (NewNPC returns maxNPCs).
+                    CutsceneFocus arrivalFocus = CutsceneFocus.OnPlayer(cubeHolder);
+                    if (maskIndex < Main.maxNPCs)
+                    {
+                        arrivalFocus = CutsceneFocus.BetweenPlayerAndNpc(cubeHolder, maskIndex);
+                    }
+
+                    CutsceneSystem.Start(ArrivalScene, OpenEndedSceneTicks, arrivalFocus, -1, arrivalCast);
                     activeScript = RingScript.ArrivalZoomIn;
                 }
                 else
@@ -309,7 +328,8 @@ namespace tsorcRevamp.NPCs.Special
 
                     if (scriptTimer >= ArrivalZoomStartTick + ArrivalZoomTicks)
                     {
-                        CutsceneLine arrivalLine = CutsceneLine.FromPlayer(scriptLead, "Cutscenes.Speakers.Red", "Cutscenes.Arrival.Red");
+                        // No speaker anchor, like his curse taunt: a bubble placed above him covers his own sprite.
+                        CutsceneLine arrivalLine = CutsceneLine.FromNobody("Cutscenes.Speakers.Attraidies", "Cutscenes.Arrival.Attraidies");
                         CutsceneSystem.ShowLine(arrivalLine, ArrivalLineAutoTicks);
                         activeScript = RingScript.ArrivalLine;
                         scriptTimer = 0;
@@ -317,6 +337,17 @@ namespace tsorcRevamp.NPCs.Special
                     break;
 
                 case RingScript.ArrivalLine:
+                    if (CutsceneSystem.LineFinished)
+                    {
+                        // The same text opens the fight as a chat message when he is summoned without this scene.
+                        CutsceneLine secondLine = CutsceneLine.FromNobody("Cutscenes.Speakers.Attraidies", "NPCs.DarkShogunMask.Quote");
+                        CutsceneSystem.ShowLine(secondLine, ArrivalLineAutoTicks);
+                        activeScript = RingScript.ArrivalSecondLine;
+                        scriptTimer = 0;
+                    }
+                    break;
+
+                case RingScript.ArrivalSecondLine:
                     if (CutsceneSystem.LineFinished)
                     {
                         CutsceneSystem.ClearLine();
@@ -356,7 +387,7 @@ namespace tsorcRevamp.NPCs.Special
                     break;
             }
 
-            bool arrivalRunning = activeScript == RingScript.ArrivalZoomIn || activeScript == RingScript.ArrivalLine || activeScript == RingScript.ArrivalZoomOut;
+            bool arrivalRunning = activeScript == RingScript.ArrivalZoomIn || activeScript == RingScript.ArrivalLine || activeScript == RingScript.ArrivalSecondLine || activeScript == RingScript.ArrivalZoomOut;
             if (arrivalRunning && CutsceneSystem.SkipRequested)
             {
                 CutsceneSystem.ClearLine();
@@ -381,6 +412,9 @@ namespace tsorcRevamp.NPCs.Special
             Descend,
             Vanish,
         }
+
+        // A story figure, not a boss form: keeps the 1x body.
+        protected override float FormScale => BodyScale;
 
         public const int CastTicks = 40;
         private const int FormingTicks = 75;
@@ -785,8 +819,9 @@ namespace tsorcRevamp.NPCs.Special
         private const int DetonateTolerance = 20;
 
         // Launch velocity in pixels per tick. Vanilla physics takes over from there: gravity, air drag of about 0.1 per
-        // tick and the player's own steering. 15 stays under one tile per tick, so walls stop the player instead of being skipped.
-        private const float LaunchSpeedX = 15f;
+        // tick and the player's own steering. 22.5 carries about 110 tiles on flat ground, slide included. Above 16, vanilla's
+        // DryCollision splits the move into 16 px steps, so walls still stop the player.
+        private const float LaunchSpeedX = 22.5f;
         private const float LaunchVelocityY = -9f;
         private const int CrippleTicks = 6 * 60;
 
@@ -1041,7 +1076,7 @@ namespace tsorcRevamp.NPCs.Special
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
-                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20);
+                Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, Vector2.Zero, ModContent.ProjectileType<ExplosionFlash>(), 0, 0, Main.myPlayer, 550, 20, ExplosionFlash.Pixelated);
                 Projectile.NewProjectile(Projectile.GetSource_FromThis(), Projectile.Center, Vector2.Zero, ModContent.ProjectileType<ShockwaveEffect>(), 0, 0, Main.myPlayer, 520, 60);
                 CutsceneSystem.MarkSeen(AttraidiesCutscenes.CurseScene);
             }

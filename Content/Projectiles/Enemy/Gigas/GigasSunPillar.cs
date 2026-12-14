@@ -27,15 +27,23 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
         static Asset<Texture2D> macroNoise;
         static Asset<Texture2D> detailNoise;
 
+        // The spear already dealt the hit. Its column is a harmless flash with no second windup.
+        bool SlamFlash => Projectile.ai[2] == 1f;
         int TelegraphTicks => (int)Projectile.ai[0] > 0 ? (int)Projectile.ai[0] : 45;
         int StartDelayTicks => (int)Projectile.ai[1];
         int StartedAge => (int)Projectile.localAI[0] - StartDelayTicks;
         bool Started => StartedAge > 0;
-        bool Striking => Started && StartedAge > TelegraphTicks;
+        bool Striking => Started && (SlamFlash || StartedAge > TelegraphTicks);
+
+        public override void SetStaticDefaults()
+        {
+            ProjectileID.Sets.DontAttachHideToAlpha[Type] = true;
+        }
 
         public override void SetDefaults()
         {
             Projectile.hostile = true;
+            Projectile.hide = true;
             Projectile.width = PillarWidth;
             Projectile.height = PillarHeight;
             Projectile.tileCollide = false;
@@ -46,12 +54,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 
         public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
         {
-            Projectile.timeLeft = StartDelayTicks + TelegraphTicks + StrikeTicks;
+            Projectile.timeLeft = SlamFlash ? 42 : StartDelayTicks + TelegraphTicks + StrikeTicks;
         }
 
         public override bool? CanDamage()
         {
-            return Striking;
+            return Striking && !SlamFlash;
         }
 
         // The entire shader quad, including its inner filament, is occluded by terrain. Dust remains
@@ -73,7 +81,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
         {
             Projectile.velocity = Vector2.Zero;
             Projectile.localAI[0]++;
-            if (!Started)
+            if (!Started || Main.dedServ)
             {
                 return;
             }
@@ -109,7 +117,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             for (int i = 0; i < 10; i++)
             {
                 Vector2 pos = new Vector2(Projectile.position.X + Main.rand.NextFloat(PillarWidth), Projectile.position.Y + Main.rand.NextFloat(PillarHeight));
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 60, default, Main.rand.NextFloat(1.5f, 2.2f));
+                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 60, default, Main.rand.NextFloat(1.2f, 1.65f));
                 Main.dust[dust].noGravity = true;
                 Main.dust[dust].velocity = new Vector2(Main.rand.NextFloat(-0.5f, 0.5f), Main.rand.NextFloat(-4f, -1f));
             }
@@ -145,7 +153,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 
             float progress = MathHelper.Clamp(StartedAge / (float)TelegraphTicks, 0f, 1f);
             float active = Striking ? 1f : 0f;
-            float fadeOut = Striking ? MathHelper.Clamp(Projectile.timeLeft / 5f, 0f, 1f) : 1f;
+            float fadeOut = 1f;
+            if (SlamFlash)
+            {
+                progress = 1f;
+                fadeOut = MathHelper.Clamp(Projectile.timeLeft / 30f, 0f, 1f);
+            }
+            else if (Striking)
+            {
+                fadeOut = MathHelper.Clamp(Projectile.timeLeft / 5f, 0f, 1f);
+            }
             float opacity = (Striking ? 0.92f : 0.70f) * fadeOut;
             Texture2D primary = macroNoise.Value;
 

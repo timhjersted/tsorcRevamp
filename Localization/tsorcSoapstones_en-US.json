@@ -274,7 +274,7 @@
   "locationName": "SUNKEN SKY TEMPLE"
 }
 {
-  "text": "You\u0027ve found the Temple of Attraidies --NEWLINE  --NEWLINE Once you\u0027ve obtained a shard from defeating each of the 8 demon-gods, combine them with the contents in the chest to create the catalyst necessary to summon Attraidies here. The catalyst will weaken Attraidies just enough to give you a chance. --NEWLINE \u0022It\u0027s time to end this.\u0022",
+  "text": "Miakoda: \u0022This is his temple, Red. I can feel him in my thoughts already. --NEWLINE  --NEWLINE Seven demon-gods, and each left a shard behind. Join them with what is kept in this chest, and his curse cannot take hold of you. --NEWLINE  --NEWLINE Do not go before him without it.\u0022",
   "tileX": 1400,
   "tileY": 325,
   "textWidth": 320,
@@ -2693,6 +2693,16 @@
   "style": 1,
   "category": "location",
   "locationName": "SHADEWOOD GARDEN",
+  "expandedOnly": true
+}
+{
+  "text": "You've discovered Hellkite Mountain.",
+  "tileX": 1016,
+  "tileY": 928,
+  "textWidth": 320,
+  "style": 1,
+  "category": "location",
+  "locationName": "HELLKITE MOUNTAIN",
   "expandedOnly": true
 }
 {

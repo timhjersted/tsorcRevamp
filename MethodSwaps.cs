@@ -388,7 +388,15 @@ namespace tsorcRevamp
                 && Main.player[mp] != null && Main.player[mp].active
                 && AbyssVisualOpacity > 0f)
             {
-                DrawAbyssSpaceBackground(AbyssVisualOpacity);
+                // The world Abyss leaves the night sky visible behind its stars. Combat voids and the Abyss curse
+                // outside it still black out the whole background.
+                float blackoutOpacity = AbyssVisualOpacity;
+                if (Systems.AbyssWorldSystem.Active && !IsVesselVoidVisualActive() && !IsArtoriasAbyssSurgeActive())
+                {
+                    blackoutOpacity = Systems.AbyssWorldSystem.BlackoutOpacity;
+                }
+
+                DrawAbyssSpaceBackground(AbyssVisualOpacity, blackoutOpacity);
             }
         }
 
@@ -429,11 +437,11 @@ namespace tsorcRevamp
             return NPCs.Bosses.VesselOfSouls.VesselOfSoulsFadeSystem.WorldHidden;
         }
 
-        private static void DrawAbyssSpaceBackground(float opacity)
+        private static void DrawAbyssSpaceBackground(float opacity, float blackoutOpacity)
         {
             Texture2D pixel = TextureAssets.MagicPixel.Value;
             Rectangle pixelSource = new Rectangle(0, 0, 1, 1);
-            Main.spriteBatch.Draw(pixel, new Rectangle(0, 0, Main.screenWidth, Main.screenHeight), pixelSource, Color.Black * opacity);
+            Main.spriteBatch.Draw(pixel, new Rectangle(0, 0, Main.screenWidth, Main.screenHeight), pixelSource, Color.Black * blackoutOpacity);
 
             if (abyssLastScreenPosition == Vector2.Zero)
             {
@@ -2544,8 +2552,9 @@ namespace tsorcRevamp
                     float offsetY = Hash01(cellX, cellY, 61) * cellSize;
                     Vector2 particlePosition = new Vector2(cellX * cellSize + offsetX, cellY * cellSize + offsetY) - scrollPosition;
                     float pulse = 0.5f + 0.5f * (float)Math.Sin(visualTime * (1.5f + Hash01(cellX, cellY, 113) * 2.0f) + seed * MathHelper.TwoPi);
-                    Color accent = vesselVoid ? new Color(255, 55, 45) : new Color(180, 220, 255);
-                    Color baseColor = vesselVoid ? new Color(255, 125, 105) : Color.White;
+                    // Purple sets these drifting foreground motes apart from the white stars in the background layer.
+                    Color accent = vesselVoid ? new Color(255, 55, 45) : new Color(215, 130, 255);
+                    Color baseColor = vesselVoid ? new Color(255, 125, 105) : new Color(185, 85, 255);
                     Color color = (Hash01(cellX, cellY, 173) > 0.7f ? accent : baseColor) * (0.75f * pulse * visualOpacity);
                     int size = Hash01(cellX, cellY, 233) > 0.85f ? 2 : 1;
 

@@ -117,9 +117,22 @@ namespace tsorcRevamp.Systems
         // Spawns, rolled by the pool itself because pool weights are relative (a lone 0.1 entry would always win).
         private const float WildDrakeChance = 0.05f;
         private const float AncientDemonChance = 0.1f;
+        private const float AncientCentipedeChance = 0.02f; // underworld
+        private const float DefiledDemonChance = 0.02f;     // where the jungle was
+        private const float OolacileDemonChance = 0.02f;    // plain underground
+
+        // The age turns jungle grass, mud and jungle walls to ash and rock, so ZoneJungle never fires. These are the adventure
+        // map's two jungles in legacy tiles, read from the jungle grass in the 1.6.91 .wld: the big eastern one and the west edge.
+        private static readonly Rectangle[] JungleRegionsLegacy =
+        {
+            new Rectangle(4400, 650, 2700, 1250),
+            new Rectangle(0, 250, 700, 1750)
+        };
 
         // Older bosses: one Expert health total, and a hit multiplier chosen so an ordinary hit lands near Gwyn's weapon.
         public const int OlderBossExpertLife = 500000;
+        // Defiled and Oolacile Demons are older bosses too, but match the Ancient Demon's own 300,000 instead.
+        public const int OlderDemonExpertLife = 300000;
         private const float OlderBossTargetHit = 95f;
         private const float OlderBossDamageMultiplierMax = 5f;
         private const float OlderBossDamageMultiplierFallback = 2f;
@@ -1449,8 +1462,9 @@ namespace tsorcRevamp.Systems
         }
 
         /// <summary>
-        /// Replaces the spawn pool in the Primordial world. Only wild Hellkite Drakes on the surface and Ancient Demons
-        /// underground; nothing during the scene. Returns false outside the age so the normal pool runs.
+        /// Replaces the spawn pool in the Primordial world: wild Hellkite Drakes on the surface; underground, Ancient
+        /// Centipedes in the underworld, Defiled Demons where the jungle was, Oolacile Demons in plain caves, and Ancient
+        /// Demons anywhere below. One of each alive at a time; nothing during the scene. Returns false outside the age.
         /// </summary>
         public static bool ReplaceSpawnPool(IDictionary<int, float> pool, NPCSpawnInfo spawnInfo)
         {
@@ -1468,20 +1482,63 @@ namespace tsorcRevamp.Systems
             Player player = spawnInfo.Player;
             bool surface = player.ZoneOverworldHeight || player.ZoneSkyHeight;
             bool underground = player.ZoneDirtLayerHeight || player.ZoneRockLayerHeight || player.ZoneUnderworldHeight;
+            bool underworld = player.ZoneUnderworldHeight;
+            bool formerJungle = underground && IsFormerJungle(player);
+
+            // "Plain" caves: not the underworld, the old jungle, or a structure that kept its walls (Dungeon, Temple).
+            bool plainUnderground = underground && !underworld && !formerJungle && !player.ZoneDungeon && !player.ZoneLihzhardTemple;
+
             int drakeType = ModContent.NPCType<HellkiteDrake>();
             int ancientDemonType = ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>();
+            int centipedeType = ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>();
+            int defiledDemonType = ModContent.NPCType<NPCs.Bosses.Demons.DefiledDemon>();
+            int oolacileDemonType = ModContent.NPCType<NPCs.Bosses.Demons.OolacileDemon>();
 
+            // Each candidate rolls its own chance in turn; the first that passes is the only pool entry. The demons mark
+            // themselves Wild on spawning; a centipede with no Lich is already an ordinary enemy.
             if (surface && !NPC.AnyNPCs(drakeType) && Main.rand.NextFloat() < WildDrakeChance)
             {
                 pool[drakeType] = 1f;
             }
+            else if (underworld && !NPC.AnyNPCs(centipedeType) && Main.rand.NextFloat() < AncientCentipedeChance)
+            {
+                pool[centipedeType] = 1f;
+            }
+            else if (formerJungle && !NPC.AnyNPCs(defiledDemonType) && Main.rand.NextFloat() < DefiledDemonChance)
+            {
+                pool[defiledDemonType] = 1f;
+            }
+            else if (plainUnderground && !NPC.AnyNPCs(oolacileDemonType) && Main.rand.NextFloat() < OolacileDemonChance)
+            {
+                pool[oolacileDemonType] = 1f;
+            }
             else if (underground && !NPC.AnyNPCs(ancientDemonType) && Main.rand.NextFloat() < AncientDemonChance)
             {
-                // One at a time, like the Drake. It marks itself Wild on spawning.
                 pool[ancientDemonType] = 1f;
             }
 
             return true;
+        }
+
+        /// <summary>True when the player stands inside one of the adventure map's old jungles. Other maps have no regions.</summary>
+        private static bool IsFormerJungle(Player player)
+        {
+            if (!tsorcRevampWorld.OnlyAdventureMap)
+            {
+                return false;
+            }
+
+            Point playerTile = player.Center.ToTileCoordinates();
+            Point legacyTile = ExpandedWorldTransform.InverseMapTile(playerTile.X, playerTile.Y);
+            foreach (Rectangle region in JungleRegionsLegacy)
+            {
+                if (region.Contains(legacyTile))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // Condition names whose own rule still applies in the age: story, Abyss and map-scoped checks, and the two rings
@@ -1570,7 +1627,9 @@ namespace tsorcRevamp.Systems
         /// <summary>A boss without its own Super Hardmode values: vanilla bosses and the mod's pre-SHM bosses.</summary>
         public static bool IsOlderBoss(NPC npc)
         {
-            if (!npc.boss)
+            // A wild Defiled/Oolacile Demon dropped NPC.boss but keeps its older-boss health and hit multiplier.
+            bool wildDemon = npc.ModNPC is NPCs.Bosses.Demons.DemonBase demon && demon.Wild;
+            if (!npc.boss && !wildDemon)
             {
                 return false;
             }
@@ -1609,7 +1668,7 @@ namespace tsorcRevamp.Systems
     /// <summary>
     /// Per-NPC Primordial rules: older-boss health (set during SetDefaults/ScaleStats on every machine, so server and
     /// clients agree), Pinwheel's mid-fight life bars, The Machine's arms, the biome checks of vanilla bosses whose biome
-    /// the age removed, and the wild Drake's despawn.
+    /// the age removed, and the despawn of a wild Drake or Lich-less Ancient Centipede.
     /// </summary>
     public class PrimordialBossNPC : GlobalNPC
     {
@@ -1624,9 +1683,9 @@ namespace tsorcRevamp.Systems
         private const int MachineCoreLife = 35000;
         private const int MachineArmCount = 6;
 
-        // Wild Drake leaves when no living player has been within this range (px) for this long (ticks). Server only.
-        private const float WildDrakeDespawnRange = 3200f;
-        private const int WildDrakeDespawnTicks = 600;
+        // A wild Drake or a Lich-less Ancient Centipede leaves when no living player has been within this range (px) for this long (ticks). Server only.
+        private const float WildDespawnRange = 3200f;
+        private const int WildDespawnTicks = 600;
 
         private enum BossHome : byte
         {
@@ -1661,7 +1720,7 @@ namespace tsorcRevamp.Systems
         private int ownUnitsLifeMax;
 
         private bool zonesSwapped;
-        private int wildDrakeFarTicks;
+        private int wildFarTicks;
 
         /// <summary>
         /// The Machine's arms take their share of 500,000 here. So does any older boss that vanilla scaling skips:
@@ -1671,7 +1730,7 @@ namespace tsorcRevamp.Systems
         public override void SetDefaults(NPC npc)
         {
             ownUnitsFactor = 0f;
-            wildDrakeFarTicks = 0;
+            wildFarTicks = 0;
             if (!tsorcRevampWorld.PrimordialAge)
             {
                 return;
@@ -1707,7 +1766,7 @@ namespace tsorcRevamp.Systems
         }
 
         /// <summary>
-        /// Older bosses get 500,000 Expert health. The ratio to the boss's own Expert value is applied on top of what
+        /// Older bosses get 500,000 Expert health (the two older demons 300,000). The ratio to the boss's own Expert value is applied on top of what
         /// scaling already did, so Normal, Master and multiplayer scaling keep their usual effect. expertScaled: vanilla
         /// doubled this boss for Expert, so its own Expert value is twice its unscaled life. Paired bosses split the
         /// total by their own proportions; Eater of Worlds splits it across its segments.
@@ -1762,7 +1821,13 @@ namespace tsorcRevamp.Systems
                 ownExpertLife += PinwheelSecondBarLife;
             }
 
-            float scale = PrimordialWorldSystem.OlderBossExpertLife * share / ownExpertLife;
+            float targetExpertLife = PrimordialWorldSystem.OlderBossExpertLife;
+            if (npc.ModNPC is NPCs.Bosses.Demons.DemonBase)
+            {
+                targetExpertLife = PrimordialWorldSystem.OlderDemonExpertLife;
+            }
+
+            float scale = targetExpertLife * share / ownExpertLife;
             npc.lifeMax = Math.Max(1, (int)Math.Round(npc.lifeMax * scale));
 
             if (pinwheel)
@@ -1842,25 +1907,28 @@ namespace tsorcRevamp.Systems
                 }
             }
 
-            bool wildDrake = Main.netMode != NetmodeID.MultiplayerClient && PrimordialWorldSystem.IsWildDrake(npc);
-            if (wildDrake)
+            // An Ancient Centipede with no Lich (OwnerIndex -1) is a natural spawn. Its own AI never lets it despawn
+            // (CheckActive false, timeLeft refreshed); its bone hurtboxes remove themselves once it is gone.
+            bool freeCentipede = npc.ModNPC is NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede centipede && centipede.OwnerIndex < 0;
+            bool wildRoamer = PrimordialWorldSystem.IsWildDrake(npc) || freeCentipede;
+            if (Main.netMode != NetmodeID.MultiplayerClient && wildRoamer)
             {
                 bool playerNear = false;
                 foreach (Player player in Main.ActivePlayers)
                 {
-                    if (!player.dead && Vector2.Distance(player.Center, npc.Center) < WildDrakeDespawnRange)
+                    if (!player.dead && Vector2.Distance(player.Center, npc.Center) < WildDespawnRange)
                     {
                         playerNear = true;
                     }
                 }
 
-                wildDrakeFarTicks++;
+                wildFarTicks++;
                 if (playerNear)
                 {
-                    wildDrakeFarTicks = 0;
+                    wildFarTicks = 0;
                 }
 
-                if (wildDrakeFarTicks >= WildDrakeDespawnTicks)
+                if (wildFarTicks >= WildDespawnTicks)
                 {
                     npc.active = false;
                     npc.netSkip = -1;

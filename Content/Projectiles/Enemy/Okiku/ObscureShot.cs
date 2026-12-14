@@ -1,12 +1,32 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.ModLoader;
 
 namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 {
     public class ObscureShot : ModProjectile
     {
+        // Only Attraidies selects this skin. The spawn packet carries the choice in ai[1].
+        internal const float Eclipse = 1f;
+        private const float EclipseSpinPerTick = MathHelper.TwoPi * 2.3f / 60f;
+        private static Asset<Texture2D> eclipseTexture;
+
+        public override void Load()
+        {
+            if (!Main.dedServ)
+            {
+                string path = UsefulFunctions.RefactorableFilepath(typeof(ObscureShot)) + "_Eclipse";
+                eclipseTexture = ModContent.Request<Texture2D>(path);
+            }
+        }
+
+        public override void Unload()
+        {
+            eclipseTexture = null;
+        }
 
         public override void SetDefaults()
         {
@@ -27,7 +47,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
         public override void AI()
         {
-            Projectile.rotation++;
+            float spin = Projectile.ai[1] == Eclipse ? EclipseSpinPerTick : 1f;
+            Projectile.rotation += spin;
+
             if (Projectile.ai[0] == 3)
             {
                 Projectile.scale = 3;
@@ -51,27 +73,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             target.AddBuff(ModContent.BuffType<Buffs.Debuffs.DarkInferno>(), 100);
         }
 
-        //This is too hard to see especially at night, so i'm making it ignore all lighting and always draw at full brightness
-        static Texture2D texture;
         public override bool PreDraw(ref Color lightColor)
         {
-            if (texture == null || texture.IsDisposed)
+            Texture2D texture = TextureAssets.Projectile[Type].Value;
+            float scale = Projectile.scale;
+
+            // Both shots spin around a single frame. The 32px eclipse replaces the 16px star at 2x.
+            if (Projectile.ai[1] == Eclipse)
             {
-                texture = (Texture2D)ModContent.Request<Texture2D>("tsorcRevamp/Content/Projectiles/Enemy/Okiku/ObscureShot");
+                texture = eclipseTexture.Value;
+                scale = 1f;
             }
+
             SpriteEffects spriteEffects = SpriteEffects.None;
             if (Projectile.spriteDirection == -1)
             {
                 spriteEffects = SpriteEffects.FlipHorizontally;
             }
-            //Get the premultiplied, properly transparent texture
-            int frameHeight = ((Texture2D)Terraria.GameContent.TextureAssets.Projectile[Projectile.type]).Height / Main.projFrames[Projectile.type];
-            int startY = frameHeight * Projectile.frame;
-            Rectangle sourceRectangle = new Rectangle(0, startY, texture.Width, frameHeight);
-            Vector2 origin = sourceRectangle.Size() / 2f;
-            Main.EntitySpriteDraw(texture,
-                Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY),
-                sourceRectangle, Color.White, Projectile.rotation, origin, Projectile.scale, spriteEffects, 0);
+
+            // Keep the shot visible at night by drawing at full brightness.
+            Vector2 origin = texture.Size() / 2f;
+            Vector2 position = Projectile.Center - Main.screenPosition;
+            position.Y += Projectile.gfxOffY;
+            Main.EntitySpriteDraw(texture, position, null, Color.White, Projectile.rotation, origin, scale, spriteEffects, 0);
 
             return false;
         }

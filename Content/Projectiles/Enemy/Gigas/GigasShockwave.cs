@@ -1,6 +1,5 @@
 using Microsoft.Xna.Framework;
 using Terraria;
-using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
@@ -52,10 +51,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             if (!Armed)
             {
                 //Simmer in place while the landing dust ring telegraphs the radius
-                if (Main.rand.NextBool(2))
+                if (!Main.dedServ && Main.rand.NextBool(2))
                 {
-                    int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldFlame, 0f, -1f, 100, default, 1.1f);
-                    Main.dust[dust].noGravity = true;
+                    GigasSolarMote.Emit(Projectile.Bottom, Projectile.height, 1);
                 }
                 return;
             }
@@ -68,19 +66,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
                 return;
             }
 
-            //The wave itself: dense golden geysers erupting from the ground as it passes
-            for (int i = 0; i < 3; i++)
+            if (!Main.dedServ)
             {
-                Vector2 pos = new Vector2(Projectile.position.X + Main.rand.NextFloat(Projectile.width), Projectile.position.Y + Projectile.height - 6f);
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, Direction * 0.5f, Main.rand.NextFloat(-6f, -3f), 80, default, Main.rand.NextFloat(1.4f, 2f));
-                Main.dust[dust].noGravity = true;
+                GigasSolarMote.Emit(Projectile.Bottom, Projectile.height, 4);
+                Lighting.AddLight(Projectile.Center, 0.7f, 0.6f, 0.2f);
             }
-            if (Main.rand.NextBool(2))
-            {
-                int sparkle = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldCoin, 0f, -2f, 0, default, 1f);
-                Main.dust[sparkle].noGravity = true;
-            }
-            Lighting.AddLight(Projectile.Center, 0.7f, 0.6f, 0.2f);
         }
 
         ///<summary>Aligns the projectile bottom with the ground below/above; false = blocked by a tall wall or open pit.</summary>

@@ -2,6 +2,9 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using tsorcRevamp.Utilities;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent.ItemDropRules;
@@ -10,19 +13,105 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
+using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.Golem;
 using tsorcRevamp.Content.Projectiles.VFX;
 
 namespace tsorcRevamp.NPCs.Enemies
 {
-    // Sprite by Omnir, from Omnir's Nostalgia Pack: https://forums.terraria.org/index.php?threads/omnirs-nostalgia-pack.11875/
-    public class Hydra : ModNPC
+    [AutoloadBossHead]
+    public class Hydra : ModNPC, IDebugAttackLabel
     {
-        public override string Texture => "tsorcRevamp/NPCs/Enemies/Hydra_Headless";
+        private static HydraRig.Definition definition;
+        private static readonly Dictionary<string, (int Width, int Height, Color[] Pixels)> sources = new();
+        private static readonly Dictionary<(string Image, int Frame, int Angle), (Texture2D Texture, Vector2 Offset)> rotations = new();
+        private HydraRig rig;
+        private int facing;
+        private int turnTick = -1;
+        private int turnCooldown;
+        private int behindTicks;
+        private int turnSequence;
+        private int lastImpact;
+        private float stride;
+        private float idle;
+        private int poseClock;
+        private const int ContactDamage = 100;
+        private const int RetreatWalkTicks = 180;
+        private const int DeathHoldEnd = 144;
+        private const int FadeTicks = 60;
+        private NPCDespawnHandler despawnHandler;
+        private Vector2 lastAim;
+        private readonly float[] headGround = new float[3];
+        private bool Exiting => phase == Phase.Dying || phase == Phase.Retreat;
 
-        private static ReLogic.Content.Asset<Texture2D> neckTexture;
-        private static ReLogic.Content.Asset<Texture2D> headTexture;
+        public float DebugLabelRise => turnTick >= 0 ? 460f : 270f;
+
+        public string DebugAttackLabel
+        {
+            get
+            {
+                if (Exiting)
+                {
+                    return phase == Phase.Dying ? "Collapse" : "Retreat";
+                }
+
+                if (turnTick >= 0)
+                {
+                    return "Turning Slam";
+                }
+
+                string label = DebugLabels.Humanize(moveState.ToString());
+                if (holyBeamActiveTimer > 0)
+                {
+                    label = "Consecrated Light";
+                }
+                else if (phase != Phase.Chase)
+                {
+                    label = DebugLabels.Humanize(currentAttack.ToString());
+                }
+
+                if (middleAttackTimer > 0)
+                {
+                    label += " / " + DebugLabels.Humanize(currentMiddleAttack.ToString());
+                }
+
+                return label;
+            }
+        }
+
+        public override void Load()
+        {
+            string path = UsefulFunctions.RefactorableFilepath(typeof(Hydra)) + "_Rig.json";
+            byte[] bytes = Mod.GetFileBytes(path.Substring(Mod.Name.Length + 1));
+            definition = JsonSerializer.Deserialize<HydraRig.Definition>(bytes);
+        }
+
+        public override void SetStaticDefaults()
+        {
+            NPCID.Sets.MustAlwaysDraw[Type] = true;
+        }
+
+        public override void Unload()
+        {
+            List<Texture2D> textures = new();
+            foreach (var raster in rotations.Values)
+            {
+                textures.Add(raster.Texture);
+            }
+
+            Main.QueueMainThreadAction(() =>
+            {
+                foreach (Texture2D texture in textures)
+                {
+                    texture.Dispose();
+                }
+            });
+
+            rotations.Clear();
+            sources.Clear();
+            definition = null;
+        }
 
         float npcAcSPD = 0.48f; // How fast they accelerate (20% slower).
         float npcSPD = 1.76f; // Max speed (20% slower).
@@ -39,6 +128,8 @@ namespace tsorcRevamp.NPCs.Enemies
             SmiteInterval,
             FireballCharge,
             BiteLunge,
+            Retreat,
+            Dying,
         }
 
         private enum AttackID
@@ -54,9 +145,7 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             AttackID.ConsecratedLight,
             AttackID.SmiteMark,
-            AttackID.FireballBarrage,
-            AttackID.HydraScream,
-            AttackID.LungeBite
+            AttackID.FireballBarrage
         };
 
         const int AimLockTicks = 45;
@@ -66,7 +155,7 @@ namespace tsorcRevamp.NPCs.Enemies
         const int SmiteFireTick = 55;
         const int SmiteIntervalTicks = 15;
         const int MaxSmiteMarks = 5;
-        const int SmiteDamage = 45;
+        const int SmiteDamage = 180;
 
         // HydraScream Attack (Witchking purple vacuum pull + shockwave blast)
         const int ScreamTelegraphTicks = 90;
@@ -103,6 +192,7 @@ namespace tsorcRevamp.NPCs.Enemies
         private AttackID currentMiddleAttack = AttackID.HydraScream;
         private float middleAttackProgress = 0f;
         private Vector2 middleLockedDir = Vector2.Zero;
+        private Vector2 biteOffset;
         private int screamState = 0;
         private int screamSubTimer = 0;
 
@@ -127,81 +217,37 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             NPC.width = 170;
             NPC.height = 130;
-            NPC.damage = 50;
+            EnemyDamage.SetContact(NPC, ContactDamage);
             NPC.defense = 30;
             NPC.lifeMax = 100000;
             NPC.HitSound = SoundID.NPCHit1;
             NPC.DeathSound = SoundID.NPCDeath5;
             NPC.value = 20000f;
             NPC.npcSlots = 10;
-            NPC.scale = 1.1f;
+            NPC.scale = 1f;
             NPC.knockBackResist = 0.1f;
-            Main.npcFrameCount[NPC.type] = 16;
             NPC.lavaImmune = true;
             NPC.buffImmune[BuffID.Venom] = true;
             NPC.buffImmune[BuffID.Confused] = true;
             NPC.buffImmune[BuffID.CursedInferno] = true;
             NPC.buffImmune[BuffID.OnFire] = true;
 
-            tsorcRevampGlobalNPC g = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
-            g.NavSearchRadius = 24;
-            g.MaxJumpPower = 0f; // No jumping for navigation/evasion
-            g.MaxJumpBoost = 0f;
-            g.BeastSinkMaxTiles = 2;
-            g.KiteRangeMin = 12f;
-            g.KiteRangeMax = 30f;
-            g.PatrolMode = NPCs.PatrolMode.Wander;
+            tsorcRevampGlobalNPC navigation = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            navigation.UsesOwnDespawnHandler = true;
+            despawnHandler = new NPCDespawnHandler(DustID.MagicMirror);
+            navigation.NavSearchRadius = 24;
+            navigation.MaxJumpPower = 0f; // No jumping for navigation/evasion
+            navigation.MaxJumpBoost = 0f;
+            navigation.BeastSinkMaxTiles = 2;
+            navigation.KiteRangeMin = 12f;
+            navigation.KiteRangeMax = 30f;
+            navigation.PatrolMode = NPCs.PatrolMode.Wander;
 
             attackCooldown = 90;
             middleAttackCooldown = 120;
             holyBeamCooldown = 0;
             moveState = MoveState.Pursue;
             moveStateTimer = 0;
-        }
-
-        public override void FindFrame(int frameHeight)
-        {
-            if (NPC.velocity.Y == 0f && Math.Abs(NPC.velocity.X) > 0.1f)
-            {
-                // Walking animation frames cycle 20% slower (0.8 frameCounter step per tick)
-                NPC.frameCounter += 0.8;
-                if (NPC.frameCounter >= 3.0)
-                {
-                    NPC.frameCounter = 0;
-                    int currentFrame = NPC.frame.Y / frameHeight;
-                    int nextFrame = currentFrame + 1;
-                    
-                    // Seamless walking loop: frames 3 through 15 (skipping frame 0 idle and frame 2 air jump frame!)
-                    if (nextFrame < 3 || nextFrame >= Main.npcFrameCount[NPC.type])
-                    {
-                        nextFrame = 3;
-                    }
-                    NPC.frame.Y = nextFrame * frameHeight;
-
-                    // Footfall screen shake & footstep sound on ground impact frames (frames 3 and 11)
-                    if (nextFrame == 3 || nextFrame == 11)
-                    {
-                        SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.4f, Pitch = -0.2f }, NPC.Bottom);
-                        UsefulFunctions.ScreenShake(NPC.Bottom, 1.2f, 6, 4f, 300f);
-                    }
-                }
-            }
-            else if (NPC.velocity.Y != 0f)
-            {
-                NPC.frame.Y = 2 * frameHeight; // Jump/air frame
-            }
-            else
-            {
-                NPC.frame.Y = 0; // Idle standing frame
-            }
-        }
-
-        public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)
-        {
-        }
-
-        public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
-        {
         }
 
         void TryStartAttack(Player player)
@@ -262,7 +308,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
 
             float distToPlayer = Vector2.Distance(player.Center, NPC.Center);
-            bool playerInFront = (player.Center.X - NPC.Center.X) * NPC.direction > -40f;
+            bool playerInFront = (player.Center.X - NPC.Center.X) * facing >= -32f;
 
             // Trigger middle head attack when off cooldown (HydraScream at close range, LungeBite up to 550px long range)
             if (middleAttackTimer == 0 && middleAttackCooldown == 0 && playerInFront && Main.netMode != NetmodeID.MultiplayerClient)
@@ -319,7 +365,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 }
 
                 // Burst of purple dusts at middle head mouth
-                if (Main.rand.NextBool(2))
+                if (!Main.dedServ && Main.rand.NextBool(2))
                 {
                     int d1 = Dust.NewDust(headPos - new Vector2(16f, 16f), 32, 32, DustID.ShadowbeamStaff, 0f, 0f, 100, default, 1.4f);
                     Main.dust[d1].noGravity = true;
@@ -359,7 +405,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
                 // Visual pull effects: WitchkingsGrasp debuff + purple dust streams from player to head
                 player.AddBuff(ModContent.BuffType<Buffs.Debuffs.WitchkingsGrasp>(), 5, false);
-                for (int k = 0; k < 2; k++)
+                for (int k = 0; !Main.dedServ && k < 2; k++)
                 {
                     Vector2 offset = Main.rand.NextVector2Circular(16f, 16f);
                     Vector2 dustPos = player.position + offset;
@@ -370,7 +416,7 @@ namespace tsorcRevamp.NPCs.Enemies
 
                 // Check pull completion: reached 150px area OR 5 seconds elapsed!
                 float distToHead = Vector2.Distance(player.Center, headPos);
-                if (distToHead <= 150f || screamSubTimer >= 300)
+                if (Main.netMode != NetmodeID.MultiplayerClient && (distToHead <= 150f || screamSubTimer >= 300))
                 {
                     screamState = 2; // Transition to 30-tick reaction window!
                     screamSubTimer = 0;
@@ -410,7 +456,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     }
 
                     // Burst of purple and red dust
-                    for (int i = 0; i < 30; i++)
+                    for (int i = 0; !Main.dedServ && i < 30; i++)
                     {
                         Vector2 dustSpeed = Main.rand.NextVector2Circular(20f, 20f);
                         int d1 = Dust.NewDust(headPos, 0, 0, DustID.ShadowbeamStaff, dustSpeed.X, dustSpeed.Y, 0, default, 1.8f);
@@ -477,20 +523,27 @@ namespace tsorcRevamp.NPCs.Enemies
                     tsorcRevampAIs.SpawnTelegraphFlash(NPC, Color.White, headPos);
                 }
 
-                if (middleAttackTimer == LungeBiteTelegraphTicks)
+                if (middleAttackTimer == LungeBiteTelegraphTicks && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    // Lock lunge direction at end of 40t telegraph
-                    middleLockedDir = (player.Center - headPos).SafeNormalize(NPC.direction == 1 ? Vector2.UnitX : -Vector2.UnitX);
+                    // Solve the locked reach from the new head's strike pose. Measuring
+                    // from the reared head would put the bite above a grounded player.
+                    Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+                    Vector2 target = player.Center - root;
+                    rig.Evaluate(facing, (int)stride, -1, poseClock, target, mouthOpenProgress, 1f, Vector2.Zero, true);
+                    biteOffset = rig.BiteOffset(facing, target);
                 }
             }
             else if (middleAttackTimer <= LungeBiteTelegraphTicks + LungeBiteAttackTicks)
             {
-                // 2. 3x Range Physical Snapping Bite (Ticks 41-60): thrusts 340px out along locked direction
-                float lungeProg = (middleAttackTimer - LungeBiteTelegraphTicks) / (float)LungeBiteAttackTicks;
-                middleAttackProgress = MathHelper.Lerp(0.0f, 1.0f, MathF.Sin(lungeProg * MathHelper.PiOver2));
+                // The hit resolves five ticks after lock. Reach the mark on that tick,
+                // then hold through the remainder of the original strike interval.
+                float lungeProg = Math.Min(1f, (middleAttackTimer - LungeBiteTelegraphTicks) / 5f);
+                middleAttackProgress = MathHelper.SmoothStep(-0.25f, 1f, lungeProg);
 
                 if (middleAttackTimer == LungeBiteTelegraphTicks + 5)
                 {
+                    UpdatePose(player.Center);
+                    headPos = MiddleHeadWorldPosition;
                     // Physical heavy bite sound (no scream)
                     SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = 0.2f }, headPos);
                     SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.9f, Pitch = -0.3f }, headPos);
@@ -509,7 +562,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
             else if (middleAttackTimer <= LungeBiteTelegraphTicks + LungeBiteAttackTicks + LungeBiteHoldTicks)
             {
-                // 3. Extended Peak Hold (Ticks 61-105): holds extended 340px out in front
+                // Keep the locked extension during the peak hold.
                 middleAttackProgress = 1.0f;
             }
             else if (middleAttackTimer <= LungeBiteDuration)
@@ -541,15 +594,15 @@ namespace tsorcRevamp.NPCs.Enemies
             }
 
             // 40-tick Torch Dust Converging Telegraph at Back Head Mouth
-            if (phaseTimer <= 40)
+            if (!Main.dedServ && phaseTimer <= 40)
             {
                 float progress = phaseTimer / 40f;
                 for (int i = 0; i < 3; i++)
                 {
                     Vector2 ringOffset = Main.rand.NextVector2CircularEdge(36f, 36f) * (1f - progress * 0.5f);
-                    int d = Dust.NewDust(mouthPos + ringOffset, 4, 4, DustID.Torch, 0f, 0f, 100, default, 1.4f + progress * 0.4f);
-                    Main.dust[d].noGravity = true;
-                    Main.dust[d].velocity = -ringOffset * 0.05f;
+                    int spark = Dust.NewDust(mouthPos + ringOffset, 4, 4, DustID.Torch, 0f, 0f, 100, default, 1.4f + progress * 0.4f);
+                    Main.dust[spark].noGravity = true;
+                    Main.dust[spark].velocity = -ringOffset * 0.05f;
                 }
             }
 
@@ -574,12 +627,10 @@ namespace tsorcRevamp.NPCs.Enemies
             int projType = ModContent.ProjectileType<SmallGolemFireball>();
             Vector2 toPlayerDir = (player.Center - spawnPos).SafeNormalize(Vector2.UnitX * NPC.direction);
 
-            void SpawnFireball(Vector2 velocity, int damage)
+            void SpawnFireball(Vector2 velocity, int expertDamage)
             {
-                Projectile p = Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), spawnPos, velocity, projType, damage, 0f, Main.myPlayer);
-                p.hostile = true;
-                p.friendly = false;
-                p.netUpdate = true;
+                int damage = EnemyDamage.Projectile(expertDamage);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, velocity, projType, damage, 0f, Main.myPlayer);
             }
 
             // Roll 1 of 6 distinct firing patterns
@@ -588,14 +639,14 @@ namespace tsorcRevamp.NPCs.Enemies
             switch (pattern)
             {
                 case 0: // Pattern 0: Direct Heavy Fast Fireball
-                    SpawnFireball(toPlayerDir * 11f, 45);
+                    SpawnFireball(toPlayerDir * 11f, 180);
                     break;
 
                 case 1: // Pattern 1: 3-Shot Fan Spread (28 degree fan)
                     for (int i = -1; i <= 1; i++)
                     {
                         Vector2 vel = toPlayerDir.RotatedBy(MathHelper.ToRadians(i * 14f)) * 9.5f;
-                        SpawnFireball(vel, 35);
+                        SpawnFireball(vel, 140);
                     }
                     break;
 
@@ -603,7 +654,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     for (int i = -2; i <= 2; i++)
                     {
                         Vector2 vel = toPlayerDir.RotatedBy(MathHelper.ToRadians(i * 12f)) * 8.5f;
-                        SpawnFireball(vel, 30);
+                        SpawnFireball(vel, 120);
                     }
                     break;
 
@@ -611,13 +662,13 @@ namespace tsorcRevamp.NPCs.Enemies
                     for (int i = -1; i <= 1; i++)
                     {
                         Vector2 vel = new Vector2((player.Center.X - spawnPos.X) * 0.022f + i * 2.5f, -11f);
-                        SpawnFireball(vel, 35);
+                        SpawnFireball(vel, 140);
                     }
                     break;
 
                 case 4: // Pattern 4: 2-Shot Pincher Target (flanks left and right of player)
-                    SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(-15f)) * 10f, 38);
-                    SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(15f)) * 10f, 38);
+                    SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(-15f)) * 10f, 152);
+                    SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(15f)) * 10f, 152);
                     break;
 
                 case 5: // Pattern 5: V-Formation Crossfire (4 fireballs in V-shape)
@@ -625,7 +676,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     float[] angles = { -18f, -6f, 6f, 18f };
                     for (int i = 0; i < 4; i++)
                     {
-                        SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(angles[i])) * speeds[i], 32);
+                        SpawnFireball(toPlayerDir.RotatedBy(MathHelper.ToRadians(angles[i])) * speeds[i], 128);
                     }
                     break;
             }
@@ -661,7 +712,7 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 case AttackID.ConsecratedLight:
                     Vector2 spawnPos = FrontHeadWorldPosition != Vector2.Zero ? FrontHeadWorldPosition : NPC.Center;
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.UnitY, ModContent.ProjectileType<EnemyConsecratedLight>(), 35, 0f, Main.myPlayer, 0f, NPC.whoAmI);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPos, Vector2.UnitY, ModContent.ProjectileType<EnemyConsecratedLight>(), EnemyDamage.Projectile(140), 0f, Main.myPlayer, 0f, NPC.whoAmI);
                     holyBeamActiveTimer = 135;
                     break;
             }
@@ -695,7 +746,7 @@ namespace tsorcRevamp.NPCs.Enemies
             if (!smiteMarkLocked)
             {
                 smiteMarkPosition = player.Center;
-                if (smiteMarkTimer >= SmiteFireTick - SmiteLockTick)
+                if (smiteMarkTimer >= SmiteFireTick - SmiteLockTick && Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     smiteMarkLocked = true;
                     tsorcRevampAIs.SpawnTelegraphFlash(NPC, new Color(255, 220, 90), smiteMarkPosition);
@@ -778,50 +829,189 @@ namespace tsorcRevamp.NPCs.Enemies
             }
             // Shifted 32px lower (204f Y offset instead of 236f) so the bottom edge of lightning animation hits the ground
             Vector2 spawnPosition = position - new Vector2(0f, 204f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, Vector2.Zero, ModContent.ProjectileType<ConsecratedLightning>(), SmiteDamage, 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), spawnPosition, Vector2.Zero, ModContent.ProjectileType<ConsecratedLightning>(), EnemyDamage.Projectile(SmiteDamage), 0f, Main.myPlayer);
         }
 
+        // Turning slam: brace 0-17, rear to 57 degrees by 49, flip at 57, drop 63-86.
+        // Both forefeet share one 80-88 contact window. Recovery 89-131 is harmless.
         public override void AI()
         {
-            NPC.TargetClosest(true);
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            if (authority && !Exiting)
+            {
+                despawnHandler.TargetAndDespawn(NPC.whoAmI);
+                if (despawnHandler.IsDespawning)
+                {
+                    BeginExit(Phase.Retreat);
+                }
+            }
+
+            if (Exiting)
+            {
+                TickExit(authority);
+                return;
+            }
+
+            if (!NPC.HasValidTarget)
+            {
+                return;
+            }
+
             Player player = Main.player[NPC.target];
+            float horizontal = player.Center.X - NPC.Center.X;
+            if (facing == 0)
+            {
+                if (!authority)
+                {
+                    return;
+                }
+                facing = horizontal >= 0f ? 1 : -1;
+                NPC.netUpdate = true;
+            }
+
+            poseClock++;
+            float idleTarget = 0f;
+            if (turnTick < 0 && MathF.Abs(NPC.velocity.X) < 0.1f)
+            {
+                idleTarget = 1f;
+            }
+            idle = MathHelper.Lerp(idle, idleTarget, 0.12f);
+            NPC.rotation = 0f;
+            NPC.direction = facing;
+            NPC.spriteDirection = facing;
+            if (attackCooldown > 0)
+            {
+                attackCooldown--;
+            }
+            if (holyBeamCooldown > 0)
+            {
+                holyBeamCooldown--;
+            }
+            if (holyBeamActiveTimer > 0)
+            {
+                holyBeamActiveTimer--;
+            }
+            if (turnCooldown > 0)
+            {
+                turnCooldown--;
+            }
+
+            bool behind = horizontal * facing < -32f;
+            if (turnTick >= 0)
+            {
+                if (turnTick < HydraRig.TurnLength - 1)
+                {
+                    turnTick++;
+                }
+                else
+                {
+                    facing = -facing;
+                    turnTick = -1;
+                    stride = 0f;
+                    behindTicks = 0;
+                    turnCooldown = 60;
+                    moveState = MoveState.Pursue;
+                    moveStateTimer = 0;
+                    NPC.direction = facing;
+                    NPC.spriteDirection = facing;
+                    behind = horizontal * facing < -32f;
+                    if (authority)
+                    {
+                        NPC.netUpdate = true;
+                    }
+                }
+            }
+
+            // Commit only on the ground, after the current spell and bite clear.
+            // A short dead zone prevents chatter when a player straddles the centre.
+            if (authority && turnTick < 0)
+            {
+                if (behind && NPC.velocity.Y == 0f)
+                {
+                    behindTicks++;
+                }
+                else
+                {
+                    behindTicks = 0;
+                }
+
+                if (behindTicks >= 8 && turnCooldown == 0 && phase == Phase.Chase &&
+                    middleAttackTimer == 0 && holyBeamActiveTimer == 0)
+                {
+                    turnTick = 0;
+                    turnSequence++;
+                    NPC.netUpdate = true;
+                }
+            }
+
+            if (turnTick >= 0)
+            {
+                NPC.velocity.X = 0f;
+                if (turnTick >= HydraRig.Flip)
+                {
+                    NPC.direction = -facing;
+                    NPC.spriteDirection = -facing;
+                }
+
+                for (int i = 0; i < 3; i++)
+                {
+                    mouthOpenProgress[i] *= 0.75f;
+                }
+
+                UpdatePose(player.Center);
+                if (!Main.dedServ)
+                {
+                    if (turnTick == 18)
+                    {
+                        SoundEngine.PlaySound(SoundID.Zombie7 with { Pitch = -0.35f }, NPC.Center);
+                    }
+
+                    if (turnTick >= HydraRig.Impact && turnTick <= HydraRig.LiveEnd && lastImpact != turnSequence)
+                    {
+                        lastImpact = turnSequence;
+                        if (NPC.velocity.Y == 0f)
+                        {
+                            SlamImpact();
+                        }
+                    }
+                }
+
+                UpdateMagicShield(player);
+                return;
+            }
 
             float distToPlayer = Vector2.Distance(player.Center, NPC.Center);
-            bool enraged = (NPC.life < (float)NPC.lifeMax * .2f);
+            bool enraged = NPC.life < NPC.lifeMax * 0.2f;
             float accel = enraged ? npcEnrAcSPD : npcAcSPD;
             float topSpeed = enraged ? npcEnrSPD : npcSPD;
-
-            // Movement state machine logic
             moveStateTimer++;
 
-            if (moveState == MoveState.Pursue)
+            if (behind)
             {
-                // Walk toward player using FighterAI
-                tsorcRevampAIs.FighterAI(NPC, topSpeed: topSpeed, acceleration: accel, canTeleport: true, doorBreakingDamage: 2, minSurfaceWidth: 4, canWalkBackwards: false, canPounce: false);
+                NPC.velocity.X *= 0.8f;
+            }
+            else if (moveState == MoveState.Pursue)
+            {
+                tsorcRevampAIs.FighterAI(NPC, topSpeed: topSpeed, acceleration: accel, canTeleport: true,
+                    doorBreakingDamage: 2, minSurfaceWidth: 4, canWalkBackwards: false, canPounce: false);
 
-                // If within 250px range of player, periodically choose to Pause (3-5s) or BackwardPace (3s)
-                if (distToPlayer < 250f && moveStateTimer > 120 && Main.netMode != NetmodeID.MultiplayerClient)
+                if (distToPlayer < 250f && moveStateTimer > 120 && authority)
                 {
                     moveStateTimer = 0;
-                    if (Main.rand.NextBool(3)) // 33% chance to back up 3x longer, 67% chance to pause/stand ground
-                    {
-                        moveState = MoveState.BackwardPace;
-                    }
-                    else
-                    {
-                        moveState = MoveState.Pause;
-                    }
+                    bool backUp = Main.rand.NextBool(3);
+                    moveState = backUp ? MoveState.BackwardPace : MoveState.Pause;
                     NPC.netUpdate = true;
                 }
             }
             else if (moveState == MoveState.Pause)
             {
-                // Stop moving on ground (pause for 3 to 5 seconds = 180 to 300 ticks)
                 NPC.velocity.X *= 0.82f;
-                if (Math.Abs(NPC.velocity.X) < 0.1f) NPC.velocity.X = 0f;
+                if (Math.Abs(NPC.velocity.X) < 0.1f)
+                {
+                    NPC.velocity.X = 0f;
+                }
 
-                // Resume pursuit if player retreats past 350px, or if 4 seconds elapse
-                if (distToPlayer > 350f || moveStateTimer >= 240)
+                if (authority && (distToPlayer > 350f || moveStateTimer >= 240))
                 {
                     moveState = MoveState.Pursue;
                     moveStateTimer = 0;
@@ -830,14 +1020,8 @@ namespace tsorcRevamp.NPCs.Enemies
             }
             else if (moveState == MoveState.BackwardPace)
             {
-                // Walk backwards for 3 seconds (180 ticks = 3x longer than standard pacing!)
-                int backDir = player.Center.X >= NPC.Center.X ? -1 : 1;
-                NPC.velocity.X = backDir * (topSpeed * 0.45f);
-                NPC.direction = player.Center.X >= NPC.Center.X ? 1 : -1;
-                NPC.spriteDirection = NPC.direction;
-
-                // If blocked by a wall, 180 ticks elapse, or player retreats far away, return to pursue
-                if (NPC.collideX || moveStateTimer >= 180 || distToPlayer > 380f)
+                NPC.velocity.X = -facing * topSpeed * 0.45f;
+                if (authority && (NPC.collideX || moveStateTimer >= 180 || distToPlayer > 380f))
                 {
                     moveState = MoveState.Pursue;
                     moveStateTimer = 0;
@@ -845,34 +1029,56 @@ namespace tsorcRevamp.NPCs.Enemies
                 }
             }
 
-            // Jump landing detection & screen shake
-            bool currentlyInAir = NPC.velocity.Y != 0f;
-            if (wasInAir && !currentlyInAir)
+            NPC.direction = facing;
+            NPC.spriteDirection = facing;
+            bool airborne = NPC.velocity.Y != 0f;
+            if (!Main.dedServ && wasInAir && !airborne)
             {
                 SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.45f, Pitch = -0.4f }, NPC.Bottom);
                 UsefulFunctions.ScreenShake(NPC.Bottom, 3.0f, 10, 8f, 500f);
             }
-            wasInAir = currentlyInAir;
+            wasInAir = airborne;
 
-            if (attackCooldown > 0)
+            // The approved walk plants a foot for 1.36 pixels of travel per tick.
+            // Reverse the stride when backing up. Finish a lifted step when stopping.
+            float travel = NPC.velocity.X * facing;
+            if (!airborne)
             {
-                attackCooldown--;
+                int previousStep = (int)(stride / 36f);
+                if (MathF.Abs(travel) > 0.1f)
+                {
+                    stride += travel / 1.36f;
+                }
+                else
+                {
+                    float rest = MathF.Round(stride / 36f) * 36f;
+                    stride += Math.Clamp(rest - stride, -1f, 1f);
+                }
+
+                stride = (stride + HydraRig.Stride) % HydraRig.Stride;
+                if (!Main.dedServ && previousStep != (int)(stride / 36f) && MathF.Abs(travel) > 0.1f)
+                {
+                    SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 0.4f, Pitch = -0.2f }, NPC.Bottom);
+                    UsefulFunctions.ScreenShake(NPC.Bottom, 1.2f, 6, 4f, 300f);
+                }
             }
 
-            if (holyBeamCooldown > 0)
+            Phase previousPhase = phase;
+            int previousScream = screamState;
+            int previousMiddle = middleAttackTimer;
+            bool previousLock = smiteMarkLocked;
+            if (rig == null)
             {
-                holyBeamCooldown--;
-            }
-
-            if (holyBeamActiveTimer > 0)
-            {
-                holyBeamActiveTimer--;
+                UpdatePose(player.Center);
             }
 
             switch (phase)
             {
                 case Phase.Chase:
-                    TryStartAttack(player);
+                    if (!behind)
+                    {
+                        TryStartAttack(player);
+                    }
                     break;
                 case Phase.AimLock:
                     TickAimLock();
@@ -888,37 +1094,269 @@ namespace tsorcRevamp.NPCs.Enemies
                     break;
             }
 
-            // Independent middle head bite attack tick
             TickIndependentBite(player);
-
-            // Mouth open progress independently calculated per head:
-            // Head 0 (Back Head / Fireball Barrage):
-            float backMouth = (phase == Phase.FireballCharge) ? 1.0f : 0.0f;
-            mouthOpenProgress[0] = MathHelper.Lerp(mouthOpenProgress[0], backMouth, 0.25f);
-
-            // Head 1 (Middle Head / HydraScream & LungeBite):
-            float middleMouth = (middleAttackTimer > 0) ? 1.0f : 0.0f;
-            mouthOpenProgress[1] = MathHelper.Lerp(mouthOpenProgress[1], middleMouth, 0.25f);
-
-            // Head 2 (Front Head / Holy Beam & Lightning):
-            float frontMouth = (phase == Phase.AimLock || phase == Phase.SmiteMark || phase == Phase.SmiteInterval || holyBeamActiveTimer > 0) ? 1.0f : 0.0f;
-            mouthOpenProgress[2] = MathHelper.Lerp(mouthOpenProgress[2], frontMouth, 0.25f);
-
-            // Always face target player while engaged, keep body upright with zero rotation
-            NPC.rotation = 0f;
-            if (player?.active == true && !player.dead)
+            bool middleChanged = (middleAttackTimer > 0) != (previousMiddle > 0);
+            if (authority && (phase != previousPhase || screamState != previousScream || middleChanged ||
+                smiteMarkLocked != previousLock || middleAttackTimer == LungeBiteTelegraphTicks))
             {
-                NPC.direction = player.Center.X >= NPC.Center.X ? 1 : -1;
-                NPC.spriteDirection = NPC.direction;
+                NPC.netUpdate = true;
             }
 
-            // Update MagicShield ability when player is > 500px away
+            float backMouth = phase == Phase.FireballCharge ? 1f : 0f;
+            float middleMouth = middleAttackTimer > 0 ? 1f : 0f;
+            bool casting = phase == Phase.AimLock || phase == Phase.SmiteMark || phase == Phase.SmiteInterval;
+            float frontMouth = casting || holyBeamActiveTimer > 0 ? 1f : 0f;
+            mouthOpenProgress[0] = MathHelper.Lerp(mouthOpenProgress[0], backMouth, 0.25f);
+            mouthOpenProgress[1] = MathHelper.Lerp(mouthOpenProgress[1], middleMouth, 0.25f);
+            mouthOpenProgress[2] = MathHelper.Lerp(mouthOpenProgress[2], frontMouth, 0.25f);
+
+            NPC.direction = facing;
+            NPC.spriteDirection = facing;
+            UpdatePose(player.Center);
             UpdateMagicShield(player);
+        }
+
+        private void UpdatePose(Vector2 gaze)
+        {
+            rig ??= new HydraRig(definition);
+            Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+            int threshold = currentMiddleAttack == AttackID.HydraScream ? ScreamTelegraphTicks : LungeBiteTelegraphTicks;
+            Vector2 direction = middleLockedDir;
+            if (direction == Vector2.Zero)
+            {
+                direction = Vector2.UnitX * facing;
+            }
+
+            Vector2 thrust = direction * 110f;
+            if (currentMiddleAttack == AttackID.LungeBite)
+            {
+                thrust = biteOffset;
+            }
+            rig.Evaluate(facing, (int)stride, turnTick, poseClock, gaze - root, mouthOpenProgress,
+                middleAttackProgress, thrust, middleAttackTimer > threshold, idle);
+            BackHeadWorldPosition = root + rig.Muzzles[0];
+            MiddleHeadWorldPosition = root + rig.Muzzles[1];
+            FrontHeadWorldPosition = root + rig.Muzzles[2];
+        }
+
+        public override bool ModifyCollisionData(Rectangle victimHitbox, ref int immunityCooldownSlot,
+            ref MultipliableFloat damageMultiplier, ref Rectangle npcHitbox)
+        {
+            if (turnTick < 0)
+            {
+                return false;
+            }
+
+            // Both feet use the same normal contact cooldown. No invisible torso hit
+            // under the raised chest, and no second hit from the settling bounce.
+            npcHitbox = Rectangle.Empty;
+            if (turnTick < HydraRig.LiveStart || turnTick > HydraRig.LiveEnd || rig == null)
+            {
+                return false;
+            }
+
+            Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+            foreach (Vector2 offset in rig.Claws)
+            {
+                Vector2 point = root + offset;
+                Rectangle pad = Utils.CenteredRectangle(point, new Vector2(68f, 30f));
+                if (pad.Intersects(victimHitbox) && Collision.CanHitLine(NPC.Center, 1, 1, victimHitbox.Center.ToVector2(), 1, 1))
+                {
+                    npcHitbox = victimHitbox;
+                    break;
+                }
+            }
+            return false;
+        }
+
+        private void SlamImpact()
+        {
+            Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+            Vector2 centre = root + (rig.Claws[0] + rig.Claws[1]) * 0.5f;
+            SoundEngine.PlaySound(SoundID.DeerclopsStep with { Volume = 1f, Pitch = -0.45f }, centre);
+            UsefulFunctions.ScreenShake(centre, 5f, 12, 8f, 560f);
+
+            // Probe the actual water surface along the stance, including shallow
+            // puddles that do not set NPC.wet. Honey, lava and shimmer are excluded.
+            bool standingInWater = false;
+            int floor = (int)(root.Y / 16f);
+            for (int x = (int)(NPC.Left.X / 16f); x <= (int)(NPC.Right.X / 16f); x++)
+            {
+                for (int y = floor - 1; y <= floor; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    float surface = (y + 1) * 16f - tile.LiquidAmount * (16f / 255f);
+                    if (tile.LiquidType == LiquidID.Water && tile.LiquidAmount > 0 && surface <= root.Y + 1f)
+                    {
+                        standingInWater = true;
+                    }
+                }
+            }
+
+            foreach (Vector2 claw in rig.Claws)
+            {
+                Vector2 landing = root + claw + Vector2.UnitY * 14f;
+                // Sample across the toe span rather than assigning the whole burst
+                // one material at shorelines. Three layers share one impact tick.
+                for (int i = 0; i < 40; i++)
+                {
+                    float horizontal = Main.rand.NextFloat(-32f, 32f);
+                    Vector2 origin = landing + new Vector2(horizontal, -2f);
+                    int x = (int)(origin.X / 16f);
+                    bool splash = standingInWater;
+                    int material = -1;
+                    for (int y = floor - 1; y <= floor + 1; y++)
+                    {
+                        Tile tile = Framing.GetTileSafely(x, y);
+                        float surface = (y + 1) * 16f - tile.LiquidAmount * (16f / 255f);
+                        if (tile.LiquidType == LiquidID.Water && tile.LiquidAmount > 0 && surface <= landing.Y + 1f)
+                        {
+                            splash = true;
+                            origin.Y = Math.Min(origin.Y, surface);
+                        }
+                        if (tile.HasUnactuatedTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                        {
+                            material = tile.TileType;
+                            break;
+                        }
+                    }
+
+                    if (material < 0 && !splash)
+                    {
+                        continue;
+                    }
+
+                    int dustType = DustID.Stone;
+                    if (splash)
+                    {
+                        dustType = DustID.Water;
+                    }
+                    else if (material == TileID.Dirt || material == TileID.Mud || material == TileID.Grass ||
+                        material == TileID.JungleGrass || material == TileID.CorruptGrass ||
+                        material == TileID.CrimsonGrass || material == TileID.HallowedGrass)
+                    {
+                        dustType = DustID.Dirt;
+                    }
+                    else if (material == TileID.Sand)
+                    {
+                        dustType = DustID.Sand;
+                    }
+
+                    float speed = Main.rand.NextFloat(1.5f, 5.2f);
+                    float lift = Main.rand.NextFloat(2.5f, 5.5f);
+                    float size = Main.rand.NextFloat(1.1f, 1.6f);
+                    if (i >= 31)
+                    {
+                        lift *= 0.55f;
+                        speed *= 1.45f;
+                        size = Main.rand.NextFloat(0.7f, 1.05f);
+                    }
+                    else if (i >= 20)
+                    {
+                        lift *= 1.65f;
+                        size = Main.rand.NextFloat(0.8f, 1.2f);
+                    }
+
+                    float outward = MathF.Sign(horizontal);
+                    Vector2 velocity = new Vector2(speed * outward, -lift);
+                    Dust debris = Dust.NewDustPerfect(origin, dustType, velocity, 35, default, size);
+                    debris.noGravity = false;
+                }
+            }
+        }
+
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write(facing);
+            writer.Write(turnTick);
+            writer.Write(turnSequence);
+            writer.Write(turnCooldown);
+            writer.Write(poseClock);
+            writer.Write(stride);
+            writer.Write(idle);
+            writer.Write((byte)moveState);
+            writer.Write(moveStateTimer);
+            writer.Write((byte)phase);
+            writer.Write(phaseTimer);
+            writer.Write((byte)currentAttack);
+            writer.Write(attackCooldown);
+            writer.Write(holyBeamCooldown);
+            writer.Write(holyBeamActiveTimer);
+            writer.Write(lockedDirection);
+            writer.Write(smiteMarksRemaining);
+            writer.Write(smiteMarkTimer);
+            writer.Write(smiteMarkLocked);
+            writer.WriteVector2(smiteMarkPosition);
+            writer.Write(middleAttackTimer);
+            writer.Write(middleAttackCooldown);
+            writer.Write((byte)currentMiddleAttack);
+            writer.Write(middleAttackProgress);
+            writer.WriteVector2(middleLockedDir);
+            writer.WriteVector2(biteOffset);
+            writer.Write(screamState);
+            writer.Write(screamSubTimer);
+            writer.Write(mouthOpenProgress[0]);
+            writer.Write(mouthOpenProgress[1]);
+            writer.Write(mouthOpenProgress[2]);
+            if (phase == Phase.Dying)
+            {
+                writer.WriteVector2(lastAim);
+                foreach (float height in headGround)
+                {
+                    writer.Write(height);
+                }
+            }
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            facing = reader.ReadInt32();
+            turnTick = reader.ReadInt32();
+            turnSequence = reader.ReadInt32();
+            turnCooldown = reader.ReadInt32();
+            poseClock = reader.ReadInt32();
+            stride = reader.ReadSingle();
+            idle = reader.ReadSingle();
+            moveState = (MoveState)reader.ReadByte();
+            moveStateTimer = reader.ReadInt32();
+            phase = (Phase)reader.ReadByte();
+            phaseTimer = reader.ReadInt32();
+            currentAttack = (AttackID)reader.ReadByte();
+            attackCooldown = reader.ReadInt32();
+            holyBeamCooldown = reader.ReadInt32();
+            holyBeamActiveTimer = reader.ReadInt32();
+            lockedDirection = reader.ReadInt32();
+            smiteMarksRemaining = reader.ReadInt32();
+            smiteMarkTimer = reader.ReadInt32();
+            smiteMarkLocked = reader.ReadBoolean();
+            smiteMarkPosition = reader.ReadVector2();
+            middleAttackTimer = reader.ReadInt32();
+            middleAttackCooldown = reader.ReadInt32();
+            currentMiddleAttack = (AttackID)reader.ReadByte();
+            middleAttackProgress = reader.ReadSingle();
+            middleLockedDir = reader.ReadVector2();
+            biteOffset = reader.ReadVector2();
+            screamState = reader.ReadInt32();
+            screamSubTimer = reader.ReadInt32();
+            mouthOpenProgress[0] = reader.ReadSingle();
+            mouthOpenProgress[1] = reader.ReadSingle();
+            mouthOpenProgress[2] = reader.ReadSingle();
+            if (phase == Phase.Dying)
+            {
+                lastAim = reader.ReadVector2();
+                for (int i = 0; i < headGround.Length; i++)
+                {
+                    headGround[i] = reader.ReadSingle();
+                }
+            }
         }
 
         void UpdateMagicShield(Player player)
         {
-            if (player?.active != true || player.dead) return;
+            if (player?.active != true || player.dead)
+            {
+                return;
+            }
 
             float distToPlayer = Vector2.Distance(player.Center, NPC.Center);
             bool shouldShield = distToPlayer > 500f;
@@ -941,15 +1379,18 @@ namespace tsorcRevamp.NPCs.Enemies
                 oldBodyPos[0] = NPC.position;
 
                 // Blue aura particle effects around body and heads
-                if (Main.rand.NextBool(2))
+                if (!Main.dedServ && Main.rand.NextBool(2))
                 {
                     Vector2 auraPos = NPC.position + new Vector2(Main.rand.NextFloat(NPC.width), Main.rand.NextFloat(NPC.height));
-                    int d = Dust.NewDust(auraPos, 0, 0, DustID.MagicMirror, 0f, -1f, 100, default, 1.2f);
-                    Main.dust[d].noGravity = true;
+                    int mote = Dust.NewDust(auraPos, 0, 0, DustID.MagicMirror, 0f, -1f, 100, default, 1.2f);
+                    Main.dust[mote].noGravity = true;
                 }
 
                 // Reflect all player projectiles off Hydra body & heads!
-                ReflectProjectiles(player);
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    ReflectProjectiles(player);
+                }
             }
             else
             {
@@ -970,7 +1411,10 @@ namespace tsorcRevamp.NPCs.Enemies
 
             // Calculate 20% of player max HP for reflected projectile damage!
             int reflectedDamage = (int)(player.statLifeMax2 * 0.20f);
-            if (reflectedDamage < 40) reflectedDamage = 40;
+            if (reflectedDamage < 40)
+            {
+                reflectedDamage = 40;
+            }
 
             for (int i = 0; i < Main.maxProjectiles; i++)
             {
@@ -983,7 +1427,8 @@ namespace tsorcRevamp.NPCs.Enemies
                         // Reflect projectile: turn hostile, set damage to 20% of player max HP, point straight back at player!
                         proj.friendly = false;
                         proj.hostile = true;
-                        proj.damage = reflectedDamage;
+                        proj.damage = EnemyDamage.Projectile(reflectedDamage);
+                        proj.netUpdate = true;
 
                         float currentSpeed = Math.Max(proj.velocity.Length(), 14f);
                         proj.velocity = (player.Center - proj.Center).SafeNormalize(Vector2.Zero) * currentSpeed;
@@ -1001,318 +1446,368 @@ namespace tsorcRevamp.NPCs.Enemies
             npcLoot.Add(ItemDropRule.Common(ModContent.ItemType<DarkSoulItem>(), 1, 20000, 20000));
         }
 
-        public override void OnKill()
+        public override bool CheckActive()
         {
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore1").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore2").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore3").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore2").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore3").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore1").Type, 1.1f);
-            Gore.NewGore(NPC.GetSource_Death(), NPC.position, NPC.velocity, Mod.Find<ModGore>("HydraGore1").Type, 1.1f);
+            return !Exiting;
+        }
 
-            // Massive burst of 500 blood dusts on kill across entire Hydra body and heads
-            for (int i = 0; i < 500; i++)
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot)
+        {
+            return !Exiting;
+        }
+
+        public override bool CheckDead()
+        {
+            if (phase == Phase.Dying && phaseTimer >= DeathHoldEnd + FadeTicks)
             {
-                Vector2 spawnPos = NPC.position + new Vector2(Main.rand.NextFloat(NPC.width), Main.rand.NextFloat(NPC.height));
-                Vector2 vel = Main.rand.NextVector2Circular(18f, 18f);
-                int d = Dust.NewDust(spawnPos, 0, 0, DustID.Blood, vel.X, vel.Y, 0, default, Main.rand.NextFloat(1.5f, 2.8f));
-                Main.dust[d].noGravity = Main.rand.NextBool(2);
+                return true;
+            }
+
+            NPC.life = 1;
+            if (!Exiting && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                BeginExit(Phase.Dying);
+            }
+            return false;
+        }
+
+        private void BeginExit(Phase ending)
+        {
+            phase = ending;
+            phaseTimer = 0;
+            NPC.velocity.X = 0f;
+            NPC.dontTakeDamage = true;
+            NPC.netUpdate = true;
+            if (facing == 0)
+            {
+                facing = -1;
+            }
+
+            if (phase == Phase.Dying)
+            {
+                lastAim = new Vector2(facing * 560f, -48f);
+                if (NPC.HasValidTarget)
+                {
+                    lastAim = Main.player[NPC.target].Center - NPC.Bottom;
+                }
+            }
+
+            // Cancel only this Hydra's spells. A second encounter can use the same projectiles.
+            int beam = ModContent.ProjectileType<EnemyConsecratedLight>();
+            foreach (Projectile projectile in Main.ActiveProjectiles)
+            {
+                bool attached = projectile.type == beam && projectile.ai[1] == NPC.whoAmI;
+                bool owned = projectile.GetGlobalProjectile<tsorcGlobalProjectile>().TryGetSourceNPC(out NPC owner)
+                    && owner.whoAmI == NPC.whoAmI;
+                if (attached || (owned && projectile.hostile))
+                {
+                    projectile.Kill();
+                }
             }
         }
 
-        // ── Drawing Engine ─────────────────────────────────────────────────────────────
+        private void TickExit(bool authority)
+        {
+            tsorcRevampGlobalNPC global = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            global.StaggerTimer = 0;
+            global.AttackTelegraphing = false;
+            global.AttackCommitted = false;
+            NPC.timeLeft = 750;
+            NPC.dontTakeDamage = true;
+            magicShieldActive = false;
+            bool dying = phase == Phase.Dying;
+            int fadeStart = dying ? DeathHoldEnd : RetreatWalkTicks;
+            phaseTimer++;
+
+            if (dying)
+            {
+                NPC.life = 1;
+                NPC.velocity.X = 0f;
+                int side = turnTick >= HydraRig.Flip ? -facing : facing;
+                if (rig?.FallenOrder == null)
+                {
+                    UpdatePose(NPC.Bottom + lastAim);
+                }
+                Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+
+                // Sample beneath the three final jaws after the chest lands. Limit the
+                // search to nearby ledges so a chasm cannot stretch a neck underground.
+                if (authority && phaseTimer == HydraRig.ChestImpact)
+                {
+                    rig.Collapse(side, DeathHoldEnd, headGround);
+                    for (int i = 0; i < headGround.Length; i++)
+                    {
+                        float x = root.X + rig.Muzzles[i].X;
+                        for (int y = -64; y <= 64; y += 2)
+                        {
+                            Vector2 probe = new Vector2(x - 10f, root.Y + y);
+                            if (Collision.SolidCollision(probe, 20, 2, true))
+                            {
+                                headGround[i] = y;
+                                break;
+                            }
+                        }
+                    }
+                    NPC.netUpdate = true;
+                }
+
+                rig.Collapse(side, phaseTimer, headGround);
+                if (!Main.dedServ)
+                {
+                    if (phaseTimer == 1)
+                    {
+                        SoundEngine.PlaySound(SoundID.Zombie7 with { Pitch = -0.55f }, NPC.Center);
+                    }
+
+                    int head = Array.IndexOf(HydraRig.HeadImpacts, phaseTimer);
+                    bool chest = phaseTimer == HydraRig.ChestImpact;
+                    if (chest || head >= 0)
+                    {
+                        Vector2 point = root + new Vector2(side * 152f, 0f);
+                        if (head >= 0)
+                        {
+                            point.X = root.X + rig.Muzzles[head].X;
+                            point.Y += headGround[head];
+                        }
+                        float strength = chest ? 5f : 2.2f;
+                        float pitch = chest ? -0.55f : -0.18f;
+                        SoundEngine.PlaySound(SoundID.DeerclopsStep with { Pitch = pitch }, point);
+                        UsefulFunctions.ScreenShake(point, strength, 12, 8f, 680f);
+                        int count = chest ? 44 : 22;
+                        for (int i = 0; i < count; i++)
+                        {
+                            Vector2 start = point + new Vector2(Main.rand.NextFloat(-9f, 9f) * strength, -5f);
+                            Vector2 speed = new Vector2(Main.rand.NextFloat(-5f, 5f), Main.rand.NextFloat(-4f, -1f));
+                            int kind = i % 3 == 0 ? DustID.Smoke : DustID.Dirt;
+                            Dust.NewDustPerfect(start, kind, speed, 45, default, Main.rand.NextFloat(0.9f, 1.55f));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // Keep the last facing. Stop at a wall or drop instead of walking into
+                // it during the three seconds before the despawn flash.
+                poseClock++;
+                NPC.direction = facing;
+                NPC.spriteDirection = facing;
+                NPC.velocity.X = 0f;
+                // Ease an interrupted rear back onto its feet without playing a slam.
+                if (turnTick >= 0)
+                {
+                    if (turnTick < HydraRig.Flip)
+                    {
+                        turnTick = Math.Max(-1, turnTick - 2);
+                    }
+                    else
+                    {
+                        turnTick += 2;
+                        if (turnTick >= HydraRig.TurnLength)
+                        {
+                            facing = -facing;
+                            turnTick = -1;
+                            stride = 0f;
+                        }
+                    }
+                }
+                else if (phaseTimer <= RetreatWalkTicks && NPC.velocity.Y == 0f)
+                {
+                    Vector2 edge = NPC.Bottom + new Vector2(facing * (NPC.width / 2f + 4f) - 3f, 0f);
+                    Vector2 ahead = NPC.position + new Vector2(facing * 3f, 0f);
+                    if (Collision.SolidCollision(edge, 6, 22, true) && !Collision.SolidCollision(ahead, NPC.width, NPC.height))
+                    {
+                        NPC.velocity.X = facing * 1.36f;
+                        stride = (stride + 1f) % HydraRig.Stride;
+                    }
+                }
+                for (int i = 0; i < mouthOpenProgress.Length; i++)
+                {
+                    mouthOpenProgress[i] *= 0.8f;
+                }
+                rig ??= new HydraRig(definition);
+                Vector2 gaze = new Vector2(facing * 560f, -100f);
+                rig.Evaluate(facing, (int)stride, turnTick, poseClock, gaze, mouthOpenProgress, 0f, Vector2.Zero, false, 1f);
+            }
+
+            if (phaseTimer < fadeStart)
+            {
+                return;
+            }
+            if (authority && phaseTimer == fadeStart)
+            {
+                NPC.netUpdate = true;
+            }
+            if (!Main.dedServ && phaseTimer < fadeStart + FadeTicks)
+            {
+                int kind = dying ? DustID.Ash : DustID.MagicMirror;
+                for (int i = 0; i < 9; i++)
+                {
+                    int layer = Main.rand.Next(rig.Layers.Length);
+                    Vector2 point = NPC.Bottom + rig.Layers[layer].Offset + Main.rand.NextVector2Circular(16f, 12f);
+                    Vector2 drift = new Vector2(Main.rand.NextFloat(-1.2f, 1.2f), Main.rand.NextFloat(-4f, -1.5f));
+                    Dust mote = Dust.NewDustPerfect(point, kind, drift, 40, default, Main.rand.NextFloat(1f, 1.55f));
+                    mote.noGravity = true;
+                }
+            }
+
+            if (!authority || phaseTimer < fadeStart + FadeTicks)
+            {
+                return;
+            }
+            if (dying)
+            {
+                NPC.dontTakeDamage = false;
+                NPC.StrikeInstantKill();
+                return;
+            }
+
+            UsefulFunctions.DespawnFlash(NPC.Center);
+            global.DespawnedByHandler = true;
+            NPC.active = false;
+            if (Main.netMode == NetmodeID.Server)
+            {
+                NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, NPC.whoAmI);
+            }
+        }
+
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
-            neckTexture ??= ModContent.Request<Texture2D>("tsorcRevamp/NPCs/Enemies/Hydra_Neck");
-            headTexture ??= ModContent.Request<Texture2D>("tsorcRevamp/NPCs/Enemies/Hydra_Head");
-
-            // Base neck anchor offsets on body (relative to NPC.Bottom facing left)
-            // Relative coordinates: -X is Front/Chest side (left when facing left), +X is Back/Tail side.
-            // Neck 0 (Purple / Back): offset (-15, -77) — raised 5px
-            // Neck 1 (Red / Middle): offset (-9, -78) — raised 5px
-            // Neck 2 (Orange / Front): offset (-2, -87)
-            Vector2[] neckBaseOffsetsLeft = new Vector2[]
+            // Bestiary dummies never run combat AI. Show a resting, left-facing pose.
+            if (rig == null || NPC.IsABestiaryIconDummy)
             {
-                new Vector2(-15f, -77f),
-                new Vector2(-9f, -78f),
-                new Vector2(-2f, -87f)
-            };
+                rig ??= new HydraRig(definition);
+                rig.Evaluate(-1, 0, -1, Main.GameUpdateCount, new Vector2(-560f, -48f), mouthOpenProgress, 0f, Vector2.Zero, false);
+            }
 
-            // 1. Draw Purple Neck & Head (Back layer)
-            DrawNeckAndHead(spriteBatch, screenPos, drawColor, neckIndex: 0, neckBaseOffsetsLeft[0]);
+            Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+            float scale = 1f;
+            if (NPC.IsABestiaryIconDummy)
+            {
+                scale = 0.27f;
+                root = NPC.Center + new Vector2(-22f, 50f);
+            }
 
-            // 2. Draw Red Neck & Head (Middle layer)
-            DrawNeckAndHead(spriteBatch, screenPos, drawColor, neckIndex: 1, neckBaseOffsetsLeft[1]);
+            Color tint = drawColor;
+            if (Exiting)
+            {
+                int fadeStart = phase == Phase.Dying ? DeathHoldEnd : RetreatWalkTicks;
+                float progress = MathHelper.Clamp((phaseTimer - fadeStart) / (float)FadeTicks, 0f, 1f);
+                tint *= 1f - MathHelper.SmoothStep(0f, 1f, progress);
+            }
+            if (magicShieldActive)
+            {
+                tint = Color.Lerp(drawColor, new Color(100, 200, 255), 0.75f);
+            }
 
-            // 3. Draw Hydra_Headless Body (Center layer, aligned to NPC.Bottom, shifted 4px down into ground)
-            DrawBody(spriteBatch, screenPos, drawColor);
+            for (int i = 0; i < rig.Layers.Length; i++)
+            {
+                int layer = i;
+                if (phase == Phase.Dying && phaseTimer >= HydraRig.ChestImpact && rig.FallenOrder != null)
+                {
+                    layer = rig.FallenOrder[i];
+                }
+                HydraRig.Part part = definition.Parts[layer];
+                HydraRig.Pose pose = rig.Layers[layer];
+                int angle = (int)MathF.Round(MathHelper.ToDegrees(pose.Angle));
+                angle = (angle % 360 + 360) % 360;
+                var key = (part.Image, pose.Frame, angle);
+                if (!rotations.TryGetValue(key, out var raster))
+                {
+                    raster = Rasterize(part, pose.Frame, angle);
+                    rotations.Add(key, raster);
+                }
 
-            // 4. Draw Orange Neck & Head (Front layer)
-            DrawNeckAndHead(spriteBatch, screenPos, drawColor, neckIndex: 2, neckBaseOffsetsLeft[2]);
+                SpriteEffects effects = SpriteEffects.None;
+                Vector2 offset = raster.Offset;
+                if (pose.Mirror < 0)
+                {
+                    offset.X = -offset.X - raster.Texture.Width * 2;
+                    effects = SpriteEffects.FlipHorizontally;
+                }
+
+                for (int tile = pose.ExtraTiles; tile >= 0; tile--)
+                {
+                    Vector2 world = root + (pose.Point(tile * 10f, 0f) + offset) * scale;
+                    world.X = MathF.Round(world.X / 2f) * 2f;
+                    world.Y = MathF.Round(world.Y / 2f) * 2f;
+                    Vector2 position = world - screenPos;
+                    if (magicShieldActive && tile == 0)
+                    {
+                        Color halo = new Color(40, 140, 255, 0) * 0.32f;
+                        for (int j = 0; j < 4; j++)
+                        {
+                            Vector2 edge = (j * MathHelper.PiOver2).ToRotationVector2() * 12f;
+                            spriteBatch.Draw(raster.Texture, position + edge, null, halo, 0f, Vector2.Zero, 2f, effects, 0f);
+                        }
+
+                        for (int j = 16; j >= 4; j -= 4)
+                        {
+                            if (oldBodyPos[j] != Vector2.Zero)
+                            {
+                                Vector2 trail = position + oldBodyPos[j] - NPC.position;
+                                Color ghost = tint * ((20 - j) * 0.017f);
+                                spriteBatch.Draw(raster.Texture, trail, null, ghost, 0f, Vector2.Zero, 2f, effects, 0f);
+                            }
+                        }
+                    }
+                    spriteBatch.Draw(raster.Texture, position, null, tint, 0f, Vector2.Zero, 2f * scale, effects, 0f);
+                }
+            }
 
             return false;
         }
 
-        private void DrawBody(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        // Match the native rig preview. Cache integer rotations in art pixels and
+        // draw at double size, so the edge of a turning plate never gets half pixels.
+        private static (Texture2D Texture, Vector2 Offset) Rasterize(HydraRig.Part part, int frame, int angle)
         {
-            Texture2D bodyTex = ModContent.Request<Texture2D>(Texture).Value;
-            int frameHeight = bodyTex.Height / Main.npcFrameCount[NPC.type];
-            Rectangle sourceRect = new Rectangle(0, NPC.frame.Y, bodyTex.Width, frameHeight);
-            
-            // Align feet to NPC.Bottom (Y = 177 in 180px frame height)
-            Vector2 origin = new Vector2(bodyTex.Width / 2f, 177f);
-
-            SpriteEffects effects = NPC.spriteDirection == 1 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-            // Shifted 4px down into ground as requested
-            Vector2 drawPos = NPC.Bottom - screenPos + new Vector2(0f, NPC.gfxOffY + 4f);
-
-            Color finalDrawColor = magicShieldActive ? Color.Lerp(drawColor, new Color(100, 200, 255), 0.75f) : drawColor;
-
-            // Draw motion blur trail copies and enlarged Massacre-style radial halo during MagicShield!
-            if (magicShieldActive)
+            if (!sources.TryGetValue(part.Image, out var source))
             {
-                // 1. Enlarged 20-pixel radial blue halo on all 12 sides around body (Juggernaut / Massacre style)
-                Color haloColor = new Color(40, 140, 255, 0) * 0.45f;
-                for (int i = 0; i < 12; i++)
-                {
-                    Vector2 haloOffset = new Vector2(20f, 0f).RotatedBy(MathHelper.TwoPi * i / 12f);
-                    spriteBatch.Draw(bodyTex, drawPos + haloOffset, sourceRect, haloColor, NPC.rotation, origin, NPC.scale * 1.05f, effects, 0f);
-                }
+                string path = UsefulFunctions.RefactorableFilepath(typeof(Hydra)) + part.Image;
+                Texture2D texture = ModContent.Request<Texture2D>(path, ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                Color[] pixels = new Color[texture.Width * texture.Height];
+                texture.GetData(pixels);
+                source = (texture.Width, texture.Height, pixels);
+                sources.Add(part.Image, source);
+            }
 
-                // 2. 3x motion blur trail copies across 18 cached history positions
-                for (int k = oldBodyPos.Length - 1; k >= 1; k--)
+            int height = source.Height;
+            if (part.Image == "Parts/JawPoses")
+            {
+                height /= 5;
+            }
+
+            float radians = MathHelper.ToRadians(angle);
+            float sine = MathF.Sin(radians);
+            float cosine = MathF.Cos(radians);
+            Vector2 pivot = new Vector2(part.Pivot[0], part.Pivot[1]);
+            Vector2 centre = new Vector2(source.Width, height) * 0.5f - pivot;
+            Vector2 rotated = centre.RotatedBy(radians);
+            float spanX = MathF.Abs(source.Width * cosine) + MathF.Abs(height * sine);
+            float spanY = MathF.Abs(source.Width * sine) + MathF.Abs(height * cosine);
+            int left = (int)MathF.Floor((rotated.X - spanX * 0.5f) / 2f);
+            int top = (int)MathF.Floor((rotated.Y - spanY * 0.5f) / 2f);
+            int columns = (int)MathF.Ceiling(spanX / 2f) + 1;
+            int rows = (int)MathF.Ceiling(spanY / 2f) + 1;
+            Color[] result = new Color[columns * rows];
+            for (int y = 0; y < rows; y++)
+            {
+                float vertical = (y + top) * 2 + 1;
+                for (int x = 0; x < columns; x++)
                 {
-                    if (oldBodyPos[k] != Vector2.Zero)
+                    float horizontal = (x + left) * 2 + 1;
+                    int sampleX = (int)MathF.Floor(pivot.X + horizontal * cosine + vertical * sine);
+                    int sampleY = (int)MathF.Floor(pivot.Y - horizontal * sine + vertical * cosine);
+                    if (sampleX >= 0 && sampleX < source.Width && sampleY >= 0 && sampleY < height)
                     {
-                        Vector2 trailBottom = oldBodyPos[k] + new Vector2(NPC.width / 2f, NPC.height);
-                        Vector2 trailDrawPos = trailBottom - screenPos + new Vector2(0f, NPC.gfxOffY + 4f);
-                        float alpha = (float)(oldBodyPos.Length - k) / oldBodyPos.Length * 0.45f;
-                        Color trailColor = new Color(40, 140, 255, 0) * alpha;
-                        spriteBatch.Draw(bodyTex, trailDrawPos, sourceRect, trailColor, NPC.rotation, origin, NPC.scale, effects, 0f);
+                        result[y * columns + x] = source.Pixels[(frame * height + sampleY) * source.Width + sampleX];
                     }
                 }
             }
 
-            spriteBatch.Draw(bodyTex, drawPos, sourceRect, finalDrawColor, NPC.rotation, origin, NPC.scale, effects, 0f);
-        }
-
-        private void DrawNeckAndHead(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor, int neckIndex, Vector2 baseOffsetLeft)
-        {
-            if (neckTexture == null || headTexture == null) return;
-
-            Texture2D neckTex = neckTexture.Value;
-            Texture2D headTex = headTexture.Value;
-
-            bool facingRight = NPC.spriteDirection == 1;
-            Vector2 baseOffset = facingRight ? new Vector2(-baseOffsetLeft.X, baseOffsetLeft.Y) : baseOffsetLeft;
-
-            Vector2 neckBasePos = NPC.Bottom + baseOffset + new Vector2(0f, NPC.gfxOffY + 4f);
-            float time = (float)Main.timeForVisualEffects;
-
-            Color finalDrawColor = magicShieldActive ? Color.Lerp(drawColor, new Color(100, 200, 255), 0.75f) : drawColor;
-
-            // Out-of-sync idle sway & breathing parameters per neck
-            float[] swayFreq = { 0.038f, 0.048f, 0.042f };
-            float[] swayPhase = { 0.0f, 2.3f, 4.7f };
-            float swayAngle = MathF.Sin(time * swayFreq[neckIndex] + swayPhase[neckIndex]) * 0.08f;
-
-            // Initial direction extending rightward (+X) if facing left, or leftward (-X) if facing right
-            float baseAngle = facingRight ? MathHelper.Pi : 0f;
-
-            Player targetPlayer = Main.player[NPC.target];
-
-            // Segment counts: Neck 0 = 26, Neck 1 = 42 (Middle neck ALWAYS has 42 segments for 200px+ reach!), Neck 2 = 32
-            int segmentCount = neckIndex == 2 ? 32 : (neckIndex == 1 ? 42 : 26);
-
-            // 4.8px step guarantees contiguous overlapping neck segments with ZERO visual gaps
-            const float segmentLength = 4.8f;
-
-            Vector2[] segmentPoints = new Vector2[segmentCount + 1];
-            segmentPoints[0] = neckBasePos;
-
-            // Standard Base Bend Angle per neck
-            float baseBendDegrees = (neckIndex == 1) ? 190f : 175f;
-
-            // Dynamic C-shape breathing flex (varies curve amplitude between 178deg and 202deg during idle)
-            float breathingFlex = MathF.Sin(time * 0.025f + neckIndex * 1.5f) * 12f;
-            baseBendDegrees += breathingFlex;
-
-            if (neckIndex == 1 && middleAttackProgress != 0f)
-            {
-                // Smooth, continuous curve modulation during middle head attack
-                if (middleAttackProgress < 0f)
-                {
-                    // Windup: rears back smoothly to 150deg
-                    float ease = MathHelper.Clamp(-middleAttackProgress / 0.25f, 0f, 1f);
-                    baseBendDegrees = MathHelper.Lerp(190f, 150f, ease);
-                }
-                else
-                {
-                    // Attack / Peak Hold / Retraction: sweeps forward up to 240deg
-                    baseBendDegrees = MathHelper.Lerp(190f, 240f, middleAttackProgress);
-                }
-            }
-
-            float totalTargetBend = facingRight ? MathHelper.ToRadians(baseBendDegrees) : -MathHelper.ToRadians(baseBendDegrees);
-            float baseBendPerStep = totalTargetBend / segmentCount;
-            float currentAngle = baseAngle + swayAngle;
-
-            Vector2 currPos = neckBasePos;
-
-            for (int i = 0; i < segmentCount; i++)
-            {
-                float stepProgress = (float)i / segmentCount;
-
-                // Serpentine snake-like wave that undulates along the neck length
-                float snakeWave = MathF.Sin(stepProgress * MathHelper.Pi * 2.4f - time * 0.05f + neckIndex * 2.2f) * 0.024f;
-                if (facingRight) snakeWave = -snakeWave;
-
-                // Organic mid-point bend
-                float midFlex = MathF.Sin(stepProgress * MathHelper.Pi);
-                float dynamicMidBend = midFlex * (0.014f + MathF.Sin(time * 0.035f + neckIndex * 1.8f) * 0.008f);
-                if (facingRight) dynamicMidBend = -dynamicMidBend;
-
-                currentAngle += baseBendPerStep + snakeWave + dynamicMidBend;
-                segmentPoints[i + 1] = currPos;
-                currPos += currentAngle.ToRotationVector2() * segmentLength;
-            }
-
-            // Apply forward lunge displacement during middle head attacks (3x reach for LungeBite!)
-            if (neckIndex == 1 && middleAttackProgress > 0f)
-            {
-                float maxReach = (currentMiddleAttack == AttackID.LungeBite) ? 320f : 110f;
-                float lungeDisplacement = MathHelper.Lerp(0f, maxReach, MathHelper.Clamp(middleAttackProgress, 0f, 1f));
-                Vector2 lungeVec = (middleLockedDir != Vector2.Zero ? middleLockedDir : (facingRight ? Vector2.UnitX : -Vector2.UnitX));
-                for (int i = 1; i <= segmentCount; i++)
-                {
-                    float stepProgress = (float)i / segmentCount;
-                    segmentPoints[i] += lungeVec * (lungeDisplacement * MathF.Sin(stepProgress * MathHelper.PiOver2));
-                }
-            }
-
-            // Draw neck segments along segment points with dynamic length stretching to eliminate ALL gaps!
-            for (int i = 0; i < segmentCount; i++)
-            {
-                Vector2 drawPos = segmentPoints[i] - screenPos;
-                Vector2 nextPos = segmentPoints[i + 1];
-                Vector2 diff = nextPos - segmentPoints[i];
-                float neckRotation = diff.ToRotation();
-                float segDist = diff.Length();
-
-                // Dynamically stretch segment sprite length (+2.5px overlap) so there are NEVER any gaps between segments during extension/breathing!
-                Vector2 segScale = new Vector2((segDist + 2.5f) / neckTex.Width * NPC.scale, NPC.scale);
-                Vector2 neckOrigin = new Vector2(0f, neckTex.Height / 2f);
-
-                // Draw motion blur trails and enlarged radial halo for neck segment if MagicShield is active
-                if (magicShieldActive)
-                {
-                    // 1. Enlarged 16-pixel radial halo for neck segment
-                    Color haloColor = new Color(40, 140, 255, 0) * 0.35f;
-                    for (int h = 0; h < 4; h++)
-                    {
-                        Vector2 haloOffset = new Vector2(16f, 0f).RotatedBy(MathHelper.TwoPi * h / 4f);
-                        spriteBatch.Draw(neckTex, drawPos + haloOffset, null, haloColor, neckRotation, neckOrigin, segScale * 1.06f, SpriteEffects.None, 0f);
-                    }
-
-                    // 2. 3x motion blur trails along old positions history
-                    for (int k = 1; k <= 4; k++)
-                    {
-                        int posIndex = k * 4;
-                        if (posIndex < oldBodyPos.Length && oldBodyPos[posIndex] != Vector2.Zero)
-                        {
-                            Vector2 trailOffset = oldBodyPos[posIndex] - NPC.position;
-                            float alpha = (5f - k) / 5f * 0.35f;
-                            Color trailColor = new Color(40, 140, 255, 0) * alpha;
-                            spriteBatch.Draw(neckTex, drawPos + trailOffset, null, trailColor, neckRotation, neckOrigin, segScale, SpriteEffects.None, 0f);
-                        }
-                    }
-                }
-
-                spriteBatch.Draw(neckTex, drawPos, null, finalDrawColor, neckRotation, neckOrigin, segScale, SpriteEffects.None, 0f);
-            }
-
-            Vector2 lastPos = segmentPoints[segmentCount];
-            float endNeckAngle = (segmentPoints[segmentCount] - segmentPoints[segmentCount - 1]).ToRotation();
-
-            // Record Back Head (Neck 0), Middle Head (Neck 1), and Front Head (Neck 2) positions
-            if (neckIndex == 0)
-            {
-                BackHeadWorldPosition = lastPos;
-            }
-            else if (neckIndex == 1)
-            {
-                MiddleHeadWorldPosition = lastPos;
-            }
-            else if (neckIndex == 2)
-            {
-                FrontHeadWorldPosition = lastPos;
-            }
-
-            // Head frame selection per head: 0 = closed, 1 = half open, 2 = wide open
-            int headFrame;
-            if (mouthOpenProgress[neckIndex] < 0.25f)
-                headFrame = 0;
-            else if (mouthOpenProgress[neckIndex] < 0.75f)
-                headFrame = 1;
-            else
-                headFrame = 2;
-
-            int headFrameHeight = headTex.Height / 3;
-            Rectangle headSourceRect = new Rectangle(0, headFrame * headFrameHeight, headTex.Width, headFrameHeight);
-
-            // Calculate head targeting angle: during attack execution, head locks to neck vector without tracking player movement!
-            float targetHeadAngle;
-            int threshold = (currentMiddleAttack == AttackID.HydraScream) ? ScreamTelegraphTicks : LungeBiteTelegraphTicks;
-            if (neckIndex == 1 && middleAttackTimer > threshold)
-            {
-                targetHeadAngle = endNeckAngle;
-            }
-            else
-            {
-                Vector2 toPlayer = (targetPlayer?.active == true ? targetPlayer.Center : lastPos + endNeckAngle.ToRotationVector2()) - lastPos;
-                float angleToPlayer = toPlayer.ToRotation();
-
-                float angleDiff = MathHelper.WrapAngle(angleToPlayer - endNeckAngle);
-                angleDiff = MathHelper.Clamp(angleDiff, -MathHelper.ToRadians(70f), MathHelper.ToRadians(70f));
-                targetHeadAngle = endNeckAngle + angleDiff;
-            }
-
-            SpriteEffects headEffects = facingRight ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-            // Shift headOrigin.X back to 13f (from 28f) so back skull socket swallows neck end with ZERO floating gap!
-            Vector2 headOrigin = new Vector2(13f, headFrameHeight / 2f);
-            
-            // Head sprite rotation (authored facing left)
-            float headRotation = facingRight ? targetHeadAngle : targetHeadAngle - MathHelper.Pi;
-
-            Vector2 headDrawPos = lastPos - screenPos;
-
-            // Draw motion blur trails and enlarged radial halo for head if MagicShield is active
-            if (magicShieldActive)
-            {
-                // 1. Enlarged 20-pixel radial halo on all 8 sides for head (Juggernaut / Massacre style)
-                Color headHaloColor = new Color(40, 140, 255, 0) * 0.5f;
-                for (int h = 0; h < 8; h++)
-                {
-                    Vector2 haloOffset = new Vector2(20f, 0f).RotatedBy(MathHelper.TwoPi * h / 8f);
-                    spriteBatch.Draw(headTex, headDrawPos + haloOffset, headSourceRect, headHaloColor, headRotation, headOrigin, NPC.scale * 1.08f, headEffects, 0f);
-                }
-
-                // 2. 3x motion blur trails along old positions history
-                for (int k = 1; k <= 4; k++)
-                {
-                    int posIndex = k * 4;
-                    if (posIndex < oldBodyPos.Length && oldBodyPos[posIndex] != Vector2.Zero)
-                    {
-                        Vector2 trailOffset = oldBodyPos[posIndex] - NPC.position;
-                        float alpha = (5f - k) / 5f * 0.45f;
-                        Color trailColor = new Color(40, 140, 255, 0) * alpha;
-                        spriteBatch.Draw(headTex, headDrawPos + trailOffset, headSourceRect, trailColor, headRotation, headOrigin, NPC.scale, headEffects, 0f);
-                    }
-                }
-            }
-
-            spriteBatch.Draw(headTex, headDrawPos, headSourceRect, finalDrawColor, headRotation, headOrigin, NPC.scale, headEffects, 0f);
+            Texture2D raster = new Texture2D(Main.instance.GraphicsDevice, columns, rows);
+            raster.SetData(result);
+            return (raster, new Vector2(left * 2, top * 2));
         }
     }
 }

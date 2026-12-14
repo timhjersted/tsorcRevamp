@@ -15,7 +15,7 @@ using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.Cinder;
 using tsorcRevamp.Content.Projectiles.Enemy.Okiku;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
-using tsorcRevamp.NPCs.Invaders;
+using tsorcRevamp.NPCs.Bosses;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Invaders
@@ -45,10 +45,11 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override RangedStyle RangedAnimStyle => RangedStyle.Staff;
         protected override RangedStyle SecondaryRangedAnimStyle => RangedStyle.Staff;
 
-        protected override int MeleeDamage => 95;
-        protected override int RangedDamage => 58;
-        protected override int SecondaryRangedDamage => 68;
-        protected override int MagicDamage => 70;
+        // Real Expert damage per hit, before defense. The pierce adds 28 to the basic sword hit.
+        protected override int MeleeDamage => EnemyDamage.Projectile(380);
+        protected override int RangedDamage => EnemyDamage.Projectile(232);
+        protected override int SecondaryRangedDamage => EnemyDamage.Projectile(272);
+        protected override int MagicDamage => EnemyDamage.Projectile(280);
 
         bool SecondPhase => _secondPhaseStarted;
         bool UsesAshenMemory => _memory == CinderMemory.AshenWarrior;
@@ -60,7 +61,7 @@ namespace tsorcRevamp.NPCs.Invaders
         bool UsesMagicMemory => UsesPyromancyMemory || UsesSorceryMemory || UsesAbyssMemory || UsesElandMemory;
         bool FinaleUnlocked => SecondPhase && NPC.life <= NPC.lifeMax * 0.40f;
 
-        protected override float TopSpeed => SecondPhase ? 3.05f : 2.65f;
+        protected override float TopSpeed => SecondPhase ? 3.8f : 3.2f;
         protected override float Acceleration => 0.12f;
         protected override float RunDistance => 360f;
         protected override float MeleeRange => 112f;
@@ -161,8 +162,9 @@ namespace tsorcRevamp.NPCs.Invaders
         protected override float MinMagicRange => UsesElandMemory ? 0f : 260f;
         protected override int MagicTelegraphTicks => 45 + WeaponReadyLeadTicks;
         protected override int MagicAttackTicks => 16;
-        protected override int MagicRecoveryTicks => 82;
-        protected override int MagicCooldownAfterUse => 210;
+        protected override int MagicRecoveryTicks => 60;
+        // A second cast in the same stance should also be ready after its recovery and a short beat.
+        protected override int MagicCooldownAfterUse => 30;
         protected override int MagicPreferenceChance => 55;
         protected override Color MagicTelegraphFlashColor => MemoryColor;
         protected override bool UseAuthoredMagicCastPose => true;
@@ -277,21 +279,22 @@ namespace tsorcRevamp.NPCs.Invaders
         const float KillRingRadius = 2000f;
         const int CowardGraceTicks = 90;
 
-        const int DarkBeadDamage = 36;
-        const int PhantomSeekerDamage = 55;
-        const int BioSpitDamage = 68;
-        const int FireBreathDamage = 50;
-        const int IceStormDamage = 40;
-        const int DisruptDamage = 68;
-        const int LostSoulDamage = 38;
-        const int ShadowShotDamage = 38;
-        const int ElandVenomDamage = 48;
-        const int ElandStickyDamage = 42;
+        // Real Expert damage per hit, before defense.
+        const int DarkBeadDamage = 144;
+        const int PhantomSeekerDamage = 220;
+        const int BioSpitDamage = 272;
+        const int FireBreathDamage = 200;
+        const int IceStormDamage = 160;
+        const int DisruptDamage = 272;
+        const int LostSoulDamage = 152;
+        const int ShadowShotDamage = 152;
+        const int ElandVenomDamage = 192;
+        const int ElandStickyDamage = 168;
         const float ElandNovaTriggerRange = 280f;
         const float ElandNovaRadius = 400f;
         const int SwordMiasmaBuildupPerHit = 35;
-        const int OrangeProjDamage = 45;
-        const int SwordProjectileDamage = 69;
+        const int OrangeProjDamage = 180;
+        const int SwordProjectileDamage = 276;
 
         const float CinderRaisedPose = -1.75f;
         const float CinderLoweredPose = 2.10f;
@@ -663,9 +666,53 @@ namespace tsorcRevamp.NPCs.Invaders
         CinderMemory _memory = CinderMemory.AshenWarrior;
         CinderCustomSequence _customSequence;
         AttackPhase _previousPhase = AttackPhase.Idle;
-        // One completed attack per memory keeps the five identities cycling instead of letting
-        // a lucky ranged roll repeat while another memory stays unseen.
-        int _memoryAttacksRemaining = 1;
+        // The opening Ashen stance consumes its own card. Subsequent refills include all five.
+        private bool _openingBag = true;
+        private AttackBag<CinderMemory> _memories;
+        int _memoryAttacksRemaining;
+        private int _soulsCalled;
+        private int _activeSoul = -1;
+        private int _nextSoulRetry;
+        internal bool SoulCanDive => IsNeutralPhase(Phase) && (SecondPhase || NPC.life > NPC.lifeMax / 2);
+
+        internal bool OwnsSoul(NPC soul)
+        {
+            return NPC.active && _activeSoul == soul.whoAmI && soul.ai[0] == NPC.whoAmI;
+        }
+
+        protected override bool HoldAttackSelection
+        {
+            get
+            {
+                if (_activeSoul < 0)
+                {
+                    return false;
+                }
+
+                NPC soul = Main.npc[_activeSoul];
+                if (!soul.active || !OwnsSoul(soul))
+                {
+                    return false;
+                }
+
+                return CapturedSoul.IsDiving(soul) || soul.ModNPC is CapturedSlogra { InTridentMelee: true };
+            }
+        }
+
+        protected override float? CustomWeaponRotation
+        {
+            get
+            {
+                if (_customSequence != CinderCustomSequence.SoulCall)
+                {
+                    return null;
+                }
+
+                float lift = MathHelper.Clamp((90 - PhaseTimer) / 32f, 0f, 1f);
+                return MathHelper.SmoothStep(0.35f, -1.45f, lift);
+            }
+        }
+
         bool _memoryShiftPending;
         bool _secondPhaseStarted;
 
@@ -697,6 +744,7 @@ namespace tsorcRevamp.NPCs.Invaders
             None,
             MemoryShift,
             SecondPhaseTransition,
+            SoulCall,
         }
 
         enum CinderRangedAttack
@@ -768,7 +816,7 @@ namespace tsorcRevamp.NPCs.Invaders
             NPC.height = 40;
             NPC.width = 30;
             NPC.scale = 1.15f;
-            NPC.damage = 0;
+            EnemyDamage.SetContact(NPC, 0);
             NPC.defense = BaseDefense;
             NPC.lifeMax = 450000;
             NPC.knockBackResist = 0f;
@@ -1158,15 +1206,40 @@ namespace tsorcRevamp.NPCs.Invaders
 
         public override void AI()
         {
-            TryStartSecondPhaseTransition();
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                if (_memories == null)
+                {
+                    _memoryAttacksRemaining = Main.rand.Next(1, 3);
+                    _memories = new AttackBag<CinderMemory>(cards =>
+                    {
+                        if (!_openingBag)
+                        {
+                            cards.Add(CinderMemory.AshenWarrior);
+                        }
+
+                        _openingBag = false;
+                        cards.Add(CinderMemory.Abyss);
+                        cards.Add(CinderMemory.Pyromancy);
+                        cards.Add(CinderMemory.SorceryMiracle);
+                        cards.Add(CinderMemory.Eland);
+                    });
+                    NPC.netUpdate = true;
+                }
+
+                TryStartSecondPhaseTransition();
+            }
             base.AI();
             EnsureCorrectAttackWeapon();
             PrepareMagicTelegraph();
             SpawnStaffSpellPreviews();
             UpdateAttackLabel();
             EmitSpiralStaffDust();
-            despawnHandler.TargetAndDespawn(NPC.whoAmI);
-            NPC.TargetClosest(true);
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                despawnHandler.TargetAndDespawn(NPC.whoAmI);
+                NPC.TargetClosest(true);
+            }
 
             TickMemoryCycle();
             TickDistanceRules();
@@ -1435,16 +1508,19 @@ namespace tsorcRevamp.NPCs.Invaders
 
         void SpawnRemoteFirePattern(Player target, CinderMagicAttack pattern)
         {
-            int mode = pattern == CinderMagicAttack.CinderConstellation
-                ? 0
-                : pattern == CinderMagicAttack.FirelinkCross
-                    ? 1
-                    : 2;
+            int mode = pattern switch
+            {
+                CinderMagicAttack.CinderConstellation => 0,
+                CinderMagicAttack.FirelinkCross => 1,
+                _ => 2
+            };
             int count = CinderRemoteFlame.CountForMode(mode);
             float radius = CinderRemoteFlame.RadiusForMode(mode);
-            float angleOffset = mode == 0
-                ? Main.rand.NextFloat(MathHelper.TwoPi)
-                : 0f;
+            float angleOffset = 0f;
+            if (mode == 0)
+            {
+                angleOffset = Main.rand.NextFloat(MathHelper.TwoPi);
+            }
 
             for (int i = 0; i < count; i++)
             {
@@ -1452,18 +1528,21 @@ namespace tsorcRevamp.NPCs.Invaders
                 // Pass the pattern angle in the spawn velocity (synced across MP) so every client
                 // reads the exact same baseAngle on tick 1 for the dust pattern telegraph.
                 Vector2 encodedAngle = angle.ToRotationVector2() * 0.01f;
-                int id = Projectile.NewProjectile(NPC.GetSource_FromThis(),
+                int index = Projectile.NewProjectile(NPC.GetSource_FromThis(),
                     target.Center + angle.ToRotationVector2() * radius,
                     encodedAngle,
                     ModContent.ProjectileType<CinderRemoteFlame>(),
-                    FireBreathDamage,
+                    EnemyDamage.Projectile(FireBreathDamage),
                     0f,
                     Main.myPlayer,
                     target.whoAmI,
                     mode,
                     i);
-                Main.projectile[id].rotation = angle;
-                Main.projectile[id].netUpdate = true;
+                if (index < Main.maxProjectiles)
+                {
+                    Main.projectile[index].rotation = angle;
+                    Main.projectile[index].netUpdate = true;
+                }
             }
 
             SoundEngine.PlaySound(pattern switch
@@ -1555,7 +1634,10 @@ namespace tsorcRevamp.NPCs.Invaders
 
             _secondPhaseStarted = true;
             _memory = CinderMemory.AshenWarrior;
-            _memoryAttacksRemaining = 1;
+            _memories.Clear();
+            _openingBag = true;
+            _magicCooldown = 0;
+            _memoryAttacksRemaining = Main.rand.Next(1, 3);
             _memoryShiftPending = false;
             _customSequence = CinderCustomSequence.SecondPhaseTransition;
             StartCustomAttack(90);
@@ -1577,10 +1659,44 @@ namespace tsorcRevamp.NPCs.Invaders
                 _memoryShiftPending = _memoryAttacksRemaining <= 0;
             }
 
-            if (_memoryShiftPending && IsNeutralPhase(Phase))
+            if (_activeSoul >= 0)
             {
-                _memory = (CinderMemory)(((int)_memory + 1) % 5);
-                _memoryAttacksRemaining = 1;
+                NPC soul = Main.npc[_activeSoul];
+                if (!soul.active || !OwnsSoul(soul) || !CapturedSoul.IsSpirit(soul))
+                {
+                    _activeSoul = -1;
+                    NPC.netUpdate = true;
+                }
+            }
+
+            if (_nextSoulRetry > 0)
+            {
+                _nextSoulRetry--;
+            }
+
+            // Queue Slogra until Gaibon falls, even if Marik has already passed half health.
+            bool summonDue = _soulsCalled == 0 && NPC.life <= NPC.lifeMax * 0.8f;
+            summonDue |= _soulsCalled == 1 && SecondPhase;
+            if (summonDue && _activeSoul < 0 && _nextSoulRetry == 0 && IsNeutralPhase(Phase) && NPC.HasValidTarget)
+            {
+                _activeSoul = CapturedSoul.Summon(NPC, _soulsCalled == 0);
+                if (_activeSoul >= 0)
+                {
+                    _soulsCalled++;
+                    _customSequence = CinderCustomSequence.SoulCall;
+                    StartCustomAttack(90, ModContent.ItemType<PurpleGemStaff>());
+                    NPC.netUpdate = true;
+                }
+                else
+                {
+                    _nextSoulRetry = 30;
+                }
+            }
+
+            if (_memoryShiftPending && IsNeutralPhase(Phase) && !HoldAttackSelection)
+            {
+                _memories.TryDraw(static memory => true, out _memory);
+                _memoryAttacksRemaining = Main.rand.Next(1, 3);
                 _memoryShiftPending = false;
                 _customSequence = CinderCustomSequence.MemoryShift;
                 StartCustomAttack(32);
@@ -1611,15 +1727,29 @@ namespace tsorcRevamp.NPCs.Invaders
 
         protected override void DoCustomAttack()
         {
-            if (_customSequence == CinderCustomSequence.SecondPhaseTransition)
+            if (_customSequence == CinderCustomSequence.SoulCall)
+            {
+                DebugAttackLabel = _soulsCalled == 1 ? "Call Gaibon" : "Call Slogra";
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Item8 with { Pitch = -0.45f }, NPC.Center);
+                }
+            }
+            else if (_customSequence == CinderCustomSequence.SecondPhaseTransition)
             {
                 DebugAttackLabel = "Second Phase: Soul Rekindled";
-                SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.9f, Pitch = -0.15f }, NPC.Center);
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Item74 with { Volume = 0.9f, Pitch = -0.15f }, NPC.Center);
+                }
             }
             else
             {
                 DebugAttackLabel = $"Memory Shift: {MemoryName}";
-                SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = 0.1f }, NPC.Center);
+                if (!Main.dedServ)
+                {
+                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.7f, Pitch = 0.1f }, NPC.Center);
+                }
             }
 
             if (Main.dedServ)
@@ -1630,7 +1760,7 @@ namespace tsorcRevamp.NPCs.Invaders
             for (int i = 0; i < 24; i++)
             {
                 Vector2 velocity = Main.rand.NextVector2CircularEdge(5.5f, 5.5f);
-                Dust dust = Dust.NewDustPerfect(NPC.Center, MemoryDustType, velocity, 80, MemoryColor, 1.35f);
+                Dust dust = Dust.NewDustPerfect(NPC.Center, MemoryDustType, velocity, 45, MemoryColor, 1.35f);
                 dust.noGravity = true;
             }
         }
@@ -1639,7 +1769,16 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             if (!Main.dedServ)
             {
-                int duration = _customSequence == CinderCustomSequence.SecondPhaseTransition ? 90 : 32;
+                int duration = _customSequence == CinderCustomSequence.MemoryShift ? 32 : 90;
+                if (_customSequence == CinderCustomSequence.SoulCall && _activeSoul >= 0)
+                {
+                    NPC soul = Main.npc[_activeSoul];
+                    if (soul.active && OwnsSoul(soul))
+                    {
+                        CapturedSoul.DrawBond(NPC, soul, ticksRemaining);
+                    }
+                }
+
                 float progress = 1f - ticksRemaining / (float)duration;
                 float radius = MathHelper.Lerp(90f, 18f, progress);
 
@@ -1650,7 +1789,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         NPC.Center + offset,
                         MemoryDustType,
                         -offset.SafeNormalize(Vector2.Zero) * MathHelper.Lerp(1.2f, 4.5f, progress),
-                        80,
+                        45,
                         MemoryColor,
                         1.15f);
                     dust.noGravity = true;
@@ -1832,7 +1971,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 target.Center,
                 new Vector2(NPC.direction * 0.01f, 0f),
                 ModContent.ProjectileType<PuppetMeleeHitbox>(),
-                MeleeDamage + 7,
+                EnemyDamage.Projectile(408),
                 6f,
                 Main.myPlayer,
                 target.width + 12f,
@@ -1888,7 +2027,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                     baseVelocity.RotatedBy(MathHelper.ToRadians(i * 9f)),
-                    ModContent.ProjectileType<ArtoriasDarkBead>(), DarkBeadDamage, 0f, Main.myPlayer);
+                    ModContent.ProjectileType<ArtoriasDarkBead>(), EnemyDamage.Projectile(DarkBeadDamage), 0f, Main.myPlayer);
             }
             SoundEngine.PlaySound(SoundID.Item80 with { Volume = 0.4f, Pitch = 0.1f }, NPC.Center);
         }
@@ -1899,7 +2038,7 @@ namespace tsorcRevamp.NPCs.Invaders
             Vector2 velocity = UsefulFunctions.Aim(origin, target.Center, 7.5f);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
                 ModContent.ProjectileType<PhantomFireStaffSeeker>(),
-                PhantomSeekerDamage, 0f, Main.myPlayer, target.whoAmI, Main.rand.NextFloat(MathHelper.TwoPi));
+                EnemyDamage.Projectile(PhantomSeekerDamage), 0f, Main.myPlayer, target.whoAmI, Main.rand.NextFloat(MathHelper.TwoPi));
             SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
         }
 
@@ -1907,10 +2046,16 @@ namespace tsorcRevamp.NPCs.Invaders
         {
             float beyondSign = Math.Sign(target.Center.X - NPC.Center.X);
             if (beyondSign == 0f)
+            {
                 beyondSign = NPC.direction;
-            float landingOffset = _greenRainShotIndex++ % 2 == 0
-                ? 0f
-                : beyondSign * Main.rand.NextFloat(50f, 100f);
+            }
+
+            float landingOffset = 0f;
+            if (_greenRainShotIndex % 2 != 0)
+            {
+                landingOffset = beyondSign * Main.rand.NextFloat(50f, 100f);
+            }
+            _greenRainShotIndex++;
             Vector2 landingPoint = target.Center + new Vector2(landingOffset, 0f);
             float height = Main.rand.NextFloat(9f, 16f) * 16f;
             float verticalSpeed = -MathF.Sqrt(2f * 0.30f * height);
@@ -1918,7 +2063,7 @@ namespace tsorcRevamp.NPCs.Invaders
             float horizontalSpeed = MathHelper.Clamp((landingPoint.X - StaffTipPosition.X) / airTime, -18f, 18f);
             Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTipPosition,
                 new Vector2(horizontalSpeed, verticalSpeed), ModContent.ProjectileType<CinderGreenRain>(),
-                damage, 5f, Main.myPlayer, target.whoAmI, landingOffset);
+                EnemyDamage.Projectile(damage), 5f, Main.myPlayer, target.whoAmI, landingOffset);
             SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.2f, Pitch = 0.5f }, NPC.Center);
         }
 
@@ -2072,7 +2217,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     Vector2 origin = StaffTipPosition;
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                         UsefulFunctions.BallisticTrajectory(origin, target.Center, 6f, 1.06f, true, true),
-                        ModContent.ProjectileType<PhasedMatterBlast>(), DisruptDamage, 5f, Main.myPlayer);
+                        ModContent.ProjectileType<PhasedMatterBlast>(), EnemyDamage.Projectile(DisruptDamage), 5f, Main.myPlayer);
                     SoundEngine.PlaySound(SoundID.Item79 with { Volume = 0.2f, Pitch = 0.4f }, NPC.Center);
                     break;
                 }
@@ -2090,7 +2235,7 @@ namespace tsorcRevamp.NPCs.Invaders
                         {
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin,
                                 aim.RotatedBy(MathHelper.ToRadians(fanIndex * 20f)),
-                                ProjectileID.DesertDjinnCurse, LostSoulDamage, 7f, Main.myPlayer);
+                                ProjectileID.DesertDjinnCurse, EnemyDamage.Projectile(LostSoulDamage), 7f, Main.myPlayer);
                         }
                     }
                     SoundEngine.PlaySound(SoundID.Item24 with { Volume = 0.6f, Pitch = 0.5f }, NPC.Center);
@@ -2119,7 +2264,7 @@ namespace tsorcRevamp.NPCs.Invaders
                             Vector2 aimPoint = _elandAimAnchor + new Vector2(side * bracket, 0f);
                             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, aimPoint, 13.5f, 0.25f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                                ModContent.ProjectileType<PoisonSpitBall>(), ElandVenomDamage, 0f,
+                                ModContent.ProjectileType<PoisonSpitBall>(), EnemyDamage.Projectile(ElandVenomDamage), 0f,
                                 Main.myPlayer, 0.25f, ElandVenomSplash.ComboBDamageTicks);
                         }
                     }
@@ -2131,7 +2276,7 @@ namespace tsorcRevamp.NPCs.Invaders
                             Vector2 aimPoint = liveAnchor + new Vector2(ElandVenomSpreadX[i], 0f);
                             Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, aimPoint, 13.5f, 0.25f);
                             Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                                ModContent.ProjectileType<PoisonSpitBall>(), ElandVenomDamage, 0f,
+                                ModContent.ProjectileType<PoisonSpitBall>(), EnemyDamage.Projectile(ElandVenomDamage), 0f,
                                 Main.myPlayer, 0.25f, ElandVenomSplash.ComboBDamageTicks);
                         }
                     }
@@ -2145,7 +2290,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     Vector2 offset = ElandStickyOffsets[Math.Clamp(shotIndex, 0, ElandStickyOffsets.Length - 1)];
                     Vector2 velocity = UsefulFunctions.BallisticTrajectory(origin, _elandAimAnchor + offset, 13f, 0.30f);
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                        ModContent.ProjectileType<StickySpitBall>(), ElandStickyDamage, 0f,
+                        ModContent.ProjectileType<StickySpitBall>(), EnemyDamage.Projectile(ElandStickyDamage), 0f,
                         Main.myPlayer, 0.30f);
                     SoundEngine.PlaySound(SoundID.Item20 with { Volume = 0.35f, Pitch = -0.1f }, origin);
                     break;
@@ -2162,7 +2307,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     float angle = MathHelper.Lerp(MathHelper.ToRadians(-145f), MathHelper.ToRadians(-35f), _magicShotProgress);
                     Vector2 velocity = angle.ToRotationVector2() * 12.5f;
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), iceOrigin, velocity,
-                        ModContent.ProjectileType<EnemySpellIce3Ball>(), IceStormDamage, 0f, Main.myPlayer);
+                        ModContent.ProjectileType<EnemySpellIce3Ball>(), EnemyDamage.Projectile(IceStormDamage), 0f, Main.myPlayer);
                     SoundEngine.PlaySound(SoundID.Item30 with { Volume = 0.3f }, NPC.Center);
                     break;
                 }
@@ -2193,7 +2338,7 @@ namespace tsorcRevamp.NPCs.Invaders
                     spawnPosition,
                     Vector2.Zero,
                     ModContent.ProjectileType<CinderShadowRift>(),
-                    ShadowShotDamage,
+                    EnemyDamage.Projectile(ShadowShotDamage),
                     2f,
                     Main.myPlayer,
                     target.whoAmI,
@@ -2242,7 +2387,7 @@ namespace tsorcRevamp.NPCs.Invaders
             Player target = Main.player[NPC.target];
             Vector2 hand = PuppetHandPosition;
             Vector2 breathVel = UsefulFunctions.Aim(hand, target.Center, 9f) + Main.rand.NextVector2Circular(1.5f, 1.5f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), hand, breathVel, ModContent.ProjectileType<FireBreath>(), FireBreathDamage, 0f, Main.myPlayer);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), hand, breathVel, ModContent.ProjectileType<FireBreath>(), EnemyDamage.Projectile(FireBreathDamage), 0f, Main.myPlayer);
             SoundEngine.PlaySound(SoundID.Item34 with { Volume = 0.12f, Pitch = 0.2f }, NPC.Center);
         }
 
@@ -2255,7 +2400,7 @@ namespace tsorcRevamp.NPCs.Invaders
 
             Player target = Main.player[NPC.target];
             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 18f);
-            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<SwordOfCinder>(), SwordProjectileDamage, 0.5f, Main.myPlayer, NPC.whoAmI);
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<SwordOfCinder>(), EnemyDamage.Projectile(SwordProjectileDamage), 0.5f, Main.myPlayer, NPC.whoAmI);
         }
 
         protected override void DoSpiralFanFire(int shotIndex)
@@ -2274,7 +2419,7 @@ namespace tsorcRevamp.NPCs.Invaders
             {
                 Vector2 velocity = baseVelocity.RotatedBy(MathHelper.ToRadians(-((spread / (bulletCount - 1)) * i)));
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), origin, velocity,
-                    ModContent.ProjectileType<CinderWispTelegraph>(), OrangeProjDamage, 1f, Main.myPlayer);
+                    ModContent.ProjectileType<CinderWispTelegraph>(), EnemyDamage.Projectile(OrangeProjDamage), 1f, Main.myPlayer);
             }
         }
 
@@ -2298,6 +2443,8 @@ namespace tsorcRevamp.NPCs.Invaders
             writer.Write(_magicShotProgress);
             writer.Write((sbyte)_pursuitDashDirection);
             writer.Write(_pursuitDashDistance);
+            writer.Write((byte)_soulsCalled);
+            writer.Write((short)_activeSoul);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -2317,6 +2464,8 @@ namespace tsorcRevamp.NPCs.Invaders
             _magicShotProgress = reader.ReadSingle();
             _pursuitDashDirection = reader.ReadSByte();
             _pursuitDashDistance = reader.ReadSingle();
+            _soulsCalled = reader.ReadByte();
+            _activeSoul = reader.ReadInt16();
         }
 
         public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)

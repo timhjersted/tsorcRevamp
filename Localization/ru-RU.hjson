@@ -456,7 +456,7 @@ Mods: {
 			}
 
 			Curse.Taunt: Рэд, ты самонадеянный глупец. Было забавно играть с тобой, но тебе следовало послушать Араза.
-			Arrival.Red: Что ж, Аттрайдис, покончим с этим.
+			Arrival.Attraidies: Ты слышишь их, Рэд? Они говорят.
 
 			Sorrow: {
 				Line01: Ты далеко продвинулся, Рэд. Я очень доволен.
@@ -4558,25 +4558,26 @@ Mods: {
 				Tooltip:
 					'''
 					Призывает Аттрайдиса, Короля истязателя разума 
-					Это оно. Последняя битва. 
-					[c/ffbf00:Чтобы найти светлые и тёмные осколки, необходимые для его создания в режиме приключений... Ищите Темную башню Аттрайдиса.]
-					[c/00ffd4:Если вы играете на ремикс карте, вам также следует найти древнее дерево в джунглях]
+					Сплавлен из гребней семи павших богов.
+					Рядом с ним стихают голоса, которые прежде казались твоими собственными.
 					'''
 				AdventureTooltip:
 					'''
 					Защищает ваш разум от проклятия Аттрайдиса
 					Держите его при себе или наденьте в слот аксессуара либо украшения, затем войдите на его арену, чтобы сразиться с ним
-					Это оно. Последняя битва.
-					[c/ffbf00:Чтобы найти светлые и тёмные осколки, необходимые для его создания в режиме приключений... Ищите Темную башню Аттрайдиса.]
+					Сплавлен из гребней семи павших богов.
+					Рядом с ним стихают голоса, которые прежде казались твоими собственными.
+					[c/ffbf00:Чтобы найти светлые и тёмные осколки, необходимые для его создания... Ищите Темную башню Аттрайдиса.]
 					'''
+				RemixTooltip: "[c/00ffd4:Также ищите древнее дерево в джунглях...]"
 			}
 
 			MindflayerIllusionRelic: {
 				DisplayName: Реликвия Иллюзии истязателя разума
 				Tooltip:
 					'''
-					Используй эту реликвию, чтобы вызвать Аттрайдиса на финальную битву. 
-					Аттрайдис смеётся. '[c/ff08ff:Ладно, Рэд, я рад покончить с этим. Посмотри мне в лицо. Больше никаких игр.]'
+					Призывает истинного Аттрайдиса
+					Никто из живущих не помнит лица, с которым родился Аттрайдис. Реликвия помнит.
 					'''
 			}
 
@@ -9802,6 +9803,21 @@ Mods: {
 				// Tooltip: ""
 			}
 
+			SlograHeadpiece: {
+				// DisplayName: Slogra's Skull
+				// Tooltip: ""
+			}
+
+			SlograRibcage: {
+				// DisplayName: Slogra's Ribcage
+				// Tooltip: ""
+			}
+
+			SlograLegs: {
+				// DisplayName: Slogra's Talons
+				// Tooltip: ""
+			}
+
 			FireLurkerHeadpiece: {
 				// DisplayName: Fire Lurker Headpiece
 				// Tooltip: ""
@@ -10247,7 +10263,7 @@ Mods: {
 
 			VesselOfSoulsBag: {
 				// DisplayName: Vessel Of Souls Bag
-				// Tooltip: ""
+				// Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			TenthDamageTomb: {
@@ -12011,6 +12027,7 @@ Mods: {
 			DragonMeteor.DisplayName: Драконий метеор
 			DragonsBreath.DisplayName: Дыхание дракона
 			EarthTrident.DisplayName: Земной трезубец
+			// CapturedTrident.DisplayName: Spectral Trident
 			EnemyArrowOfBard.DisplayName: Стрела Барда
 			EnemyBioSpitBall.DisplayName: Кислотный плевок
 			EnemyBlackFire.DisplayName: Черный огонь
@@ -12193,6 +12210,7 @@ Mods: {
 			// AcidPool.DisplayName: Acid Pool
 			// GigasShockwave.DisplayName: Gigas Shockwave
 			// GigasNovaRing.DisplayName: Wrath of Gold
+			// GigasLanceHitbox.DisplayName: Holy Lance
 			// GigasHeavenlySpear.DisplayName: Heavenly Spear
 			// GigasSunPillar.DisplayName: Sun Pillar
 			// GigasConsecratedGround.DisplayName: Consecrated Ground
@@ -12982,6 +13000,7 @@ Mods: {
 			// AncientFireAxeFireColumn.DisplayName: Owl's Greataxe Fire Column
 			// AncientFireAxeFireBurst.DisplayName: Owl's Greataxe Fire Burst
 			// IllusionRuneBlade.DisplayName: Illusion Rune Blade
+			// RuneBladeLunge.DisplayName: Rune Blade
 			// IllusionOracle.DisplayName: Illusion Oracle
 			// IllusionCrystal.DisplayName: Illusion Crystal
 			// CrystalKnightAnchor.DisplayName: Crystal Knight Anchor
@@ -13293,6 +13312,10 @@ Mods: {
 				Condition: исчезает, если Слогра мёртв
 			}
 
+			// CapturedGaibon.DisplayName: Captured Soul of Gaibon
+			// CapturedSlogra.DisplayName: Captured Soul of Slogra
+			// CapturedEmber.DisplayName: Spectral Fireball
+
 			Slogra: {
 				DisplayName: Слогра, потерянная душа Глубин
 				DespawnHandler: Слогра возвращается в глубины...
@@ -13322,7 +13345,8 @@ Mods: {
 			Attraidies: {
 				DisplayName: Аттрайдис
 				DespawnHandler: С твоей смертью на мир пала тёмная тень...
-				Quote: Я впечатлен, что ты зашел так далеко, Рэд. Но мне надоело играть в игры. Пришло время положить этому конец...
+				Quote: Они все здесь, Рэд. Смотри.
+				LastWords: Свершилось... Путь открыт...
 				Thought: Ты чувствуешь, как разгорается темная сила Аттрайдиса...
 				Flight: И сила Земли поднимает тебя снизу, давая силы покончить с ним!
 				Weightless: Ты внезапно ощущаешь невесомость...
@@ -13348,13 +13372,14 @@ Mods: {
 			OldAttraidies.DisplayName: (Старая версия) Аттрайдис
 			OldAttraidiesFragment.DisplayName: (Старая версия) Фрагмент Аттрайдиса
 			AttraidiesFragment.DisplayName: Фрагмент Аттрайдиса
+			AttraidiesDuelCopy.DisplayName: Аттрайдис
 			AttraidiesMimic.DisplayName: Аттрайдис
 			DamnedSoul.DisplayName: Проклятая душа
 
 			DarkShogunMask: {
 				DisplayName: Король-истязатель разума
 				DespawnHandler: Вы погибли от рук Аттрайдиса...
-				Quote: Ты дурак, Рэд. Ты думаешь, что сможешь победить меня?...
+				Quote: А-а, они знают твоё имя.
 			}
 
 			DarkDragonMask: {
@@ -13375,7 +13400,7 @@ Mods: {
 			Okiku: {
 				DisplayName: Иллюзия истязателя разума
 				DespawnHandler: Вы погибли от рук Аттрайдиса...
-				Quote: Ты молодец, Рэд. Но это еще не конец.
+				Quote: Бей по воде, если хочешь. Луну это не тревожит.
 				NoGravitation: Какая ужасная ночь для того, чтобы снять с вас силу гравитации...
 			}
 
@@ -13575,17 +13600,17 @@ Mods: {
 				Enrage: Скорбь получает урон слишком быстро, её естественная защита активируется...
 			}
 
-			MechaDragonBody.DisplayName: Ученик Мага виверн
-			MechaDragonBody2.DisplayName: Ученик Мага виверн
-			MechaDragonBody3.DisplayName: Ученик Мага виверн
+			WyvernMageDiscipleBody.DisplayName: Ученик Мага виверн
+			WyvernMageDiscipleBody2.DisplayName: Ученик Мага виверн
+			WyvernMageDiscipleBody3.DisplayName: Ученик Мага виверн
 
-			MechaDragonHead: {
+			WyvernMageDiscipleHead: {
 				DisplayName: Ученик Мага виверн
 				Condition: Исчезает, если Маг виверн побеждён
 			}
 
-			MechaDragonLegs.DisplayName: Ученик Мага-виверн
-			MechaDragonTail.DisplayName: Ученик Мага-виверн
+			WyvernMageDiscipleLegs.DisplayName: Ученик Мага-виверн
+			WyvernMageDiscipleTail.DisplayName: Ученик Мага-виверн
 
 			WyvernMage: {
 				DisplayName: Маг виверн

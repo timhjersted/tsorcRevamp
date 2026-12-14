@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.Buffs.Debuffs;
@@ -64,27 +65,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             }
         }
 
-        //This is too hard to see especially at night, so i'm making it ignore all lighting and always draw at full brightness
-        static Texture2D texture = (Texture2D)ModContent.Request<Texture2D>("tsorcRevamp/Content/Projectiles/Enemy/Okiku/ObscureDrop");
         public override bool PreDraw(ref Color lightColor)
         {
-            if (texture == null || texture.IsDisposed)
-            {
-                texture = (Texture2D)ModContent.Request<Texture2D>("tsorcRevamp/Content/Projectiles/Enemy/Okiku/ObscureDrop");
-            }
-            SpriteEffects spriteEffects = SpriteEffects.None;
-            if (Projectile.spriteDirection == -1)
-            {
-                spriteEffects = SpriteEffects.FlipHorizontally;
-            }
-            //Get the premultiplied, properly transparent texture
-            int frameHeight = ((Texture2D)Terraria.GameContent.TextureAssets.Projectile[Projectile.type]).Height / Main.projFrames[Projectile.type];
-            int startY = frameHeight * Projectile.frame;
-            Rectangle sourceRectangle = new Rectangle(0, startY, texture.Width, frameHeight);
-            Vector2 origin = sourceRectangle.Size() / 2f;
-            Main.EntitySpriteDraw(texture,
-                Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY),
-                sourceRectangle, Color.White, Projectile.rotation, origin, Projectile.scale, spriteEffects, 0);
+            // The rounded bottom of the 20x24 frame leads, so the split flame trails through the turn.
+            Texture2D texture = TextureAssets.Projectile[Type].Value;
+            Vector2 origin = texture.Size() / 2f;
+            Vector2 position = Projectile.Center - Main.screenPosition;
+            position.Y += Projectile.gfxOffY;
+            float rotation = Projectile.velocity.ToRotation() - MathHelper.PiOver2;
+            Main.EntitySpriteDraw(texture, position, null, Color.White, rotation, origin, Projectile.scale, SpriteEffects.None, 0);
 
             return false;
         }

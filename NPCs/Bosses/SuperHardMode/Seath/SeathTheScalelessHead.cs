@@ -45,11 +45,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         // Frost meter gain (FrostBuildup, meter caps at 100) per hit from ANY Seath damage source: contact from every segment
         // and the Primordial Crystals, plus every projectile he fires except the breath (tsorcGlobalProjectile.OnHitPlayer, by SourceNPCType).
         public const int FrostBuildupPerHit = 25;
-        public const int BreathDamage = 48;
-        public const int SmallShardDamage = 47;
-        public const int IceStormDamage = 50;
-        public const int LargeShardDamage = 71;
-        public const int RamDiveDamage = 75; // matches NPC.damage 150 contact hit across Normal/Expert/Master scaling
+        private const int ExpertContactDamage = 300;
+        public static readonly int BreathDamage = EnemyDamage.Projectile(192);
+        public static readonly int SmallShardDamage = EnemyDamage.Projectile(188);
+        public static readonly int IceStormDamage = EnemyDamage.Projectile(200);
+        public static readonly int LargeShardDamage = EnemyDamage.Projectile(284);
+        public static readonly int RamDiveDamage = EnemyDamage.Projectile(ExpertContactDamage);
 
         public static int seathPieceSeperation = -5;
 
@@ -229,6 +230,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
         private bool breathHalfTell;
         private bool requiemDone;
         private bool ramSecondDiveDone;
+        private bool ramAuraDrawn;
         private Vector2 lockedAim = Vector2.UnitX;
         private Vector2 attackAnchor;
         private sbyte moveSign = 1;
@@ -406,7 +408,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
             NPC.aiStyle = NPCAIStyleID.Worm;
             NPC.knockBackResist = 0;
             NPC.timeLeft = 22500;
-            NPC.damage = 150;
+            EnemyDamage.SetContact(NPC, ExpertContactDamage);
             NPC.defense = 0;
             NPC.HitSound = SoundID.NPCHit6;
             NPC.DeathSound = SoundID.Item119;
@@ -3656,8 +3658,43 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
 
         // Draws any Seath segment using true tile lighting (with a cool pale-crystal ambient floor) instead of vanilla's
         // drawColor, which Hunter Potion / Watchful shields clamp to solid crimson red (255, 50, 50) in dark cave tiles.
-        public static bool DrawSeathSegment(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, float drawOffsetY, bool drawUnblockableAura = false)
+        public override void DrawBehind(int index)
         {
+            // Terraria rebuilds the NPC draw lists each render, even when simulation ticks are paused.
+            ramAuraDrawn = false;
+        }
+
+        public static bool DrawSeathSegment(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, float drawOffsetY)
+        {
+            NPC head = npc;
+            if (npc.realLife >= 0 && npc.realLife < Main.maxNPCs)
+            {
+                head = Main.npc[npc.realLife];
+            }
+
+            // The first visible piece paints all outlines behind the artwork, even if the head is offscreen.
+            // Normal sprite draws then cover the blue at every overlap without changing wing or shell layering.
+            if (head.active && head.ModNPC is SeathTheScalelessHead seath && !seath.ramAuraDrawn && seath.IsUnblockableRamDive)
+            {
+                seath.ramAuraDrawn = true;
+                DrawSegmentLayer(head, spriteBatch, screenPos, seath.DrawOffsetY, auraOnly: true);
+
+                Span<int> segmentIndices = stackalloc int[12];
+                int segmentCount = seath.CollectBodySegments(segmentIndices);
+                for (int i = 0; i < segmentCount; i++)
+                {
+                    NPC segment = Main.npc[segmentIndices[i]];
+                    DrawSegmentLayer(segment, spriteBatch, screenPos, segment.ModNPC.DrawOffsetY, auraOnly: true);
+                }
+            }
+
+            DrawSegmentLayer(npc, spriteBatch, screenPos, drawOffsetY, auraOnly: false);
+            return false;
+        }
+
+        private static void DrawSegmentLayer(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, float drawOffsetY, bool auraOnly)
+        {
+            Main.instance.LoadNPC(npc.type);
             Texture2D segmentTexture = Terraria.GameContent.TextureAssets.Npc[npc.type].Value;
             Rectangle sourceRectangle = npc.frame;
             if (sourceRectangle.Width <= 0 || sourceRectangle.Height <= 0)
@@ -3670,27 +3707,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                 npc.Center.X - screenPos.X,
                 npc.position.Y - screenPos.Y + npc.height - sourceRectangle.Height * npc.scale + 4f + origin.Y * npc.scale + drawOffsetY + npc.gfxOffY);
 
-            Color tileLight = Lighting.GetColor(npc.Center.ToTileCoordinates());
-            Color finalColor = new Color(
-                Math.Max(tileLight.R, (byte)115),
-                Math.Max(tileLight.G, (byte)130),
-                Math.Max(tileLight.B, (byte)150),
-                255) * npc.Opacity;
-
             SpriteEffects effects = npc.spriteDirection < 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
 
-            // Show the shared red unblockable aura on the head AND every body/wing/tail segment during Ram Dive.
-            bool showUnblockableAura = drawUnblockableAura;
-            if (!showUnblockableAura && npc.realLife >= 0 && npc.realLife < Main.maxNPCs)
-            {
-                NPC headNPC = Main.npc[npc.realLife];
-                if (headNPC.active && headNPC.ModNPC is SeathTheScalelessHead seathHead && seathHead.IsUnblockableRamDive)
-                {
-                    showUnblockableAura = true;
-                }
-            }
-
-            if (showUnblockableAura)
+            if (auraOnly)
             {
                 AttackTelegraphDraw.DrawUnblockableWeaponAura(
                     spriteBatch,
@@ -3703,15 +3722,22 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath
                     effects,
                     glowColor: new Vector3(0.08f, 0.52f, 1.0f),
                     coreColor: new Vector3(0.76f, 0.95f, 1.0f));
+                return;
             }
 
+            Color tileLight = Lighting.GetColor(npc.Center.ToTileCoordinates());
+            Color finalColor = new Color(
+                Math.Max(tileLight.R, (byte)115),
+                Math.Max(tileLight.G, (byte)130),
+                Math.Max(tileLight.B, (byte)150),
+                255) * npc.Opacity;
+
             spriteBatch.Draw(segmentTexture, drawPos, sourceRectangle, finalColor, npc.rotation, origin, npc.scale, effects, 0f);
-            return false;
         }
 
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
-            return DrawSeathSegment(NPC, spriteBatch, screenPos, DrawOffsetY, IsUnblockableRamDive);
+            return DrawSeathSegment(NPC, spriteBatch, screenPos, DrawOffsetY);
         }
 
         public override void PostDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)

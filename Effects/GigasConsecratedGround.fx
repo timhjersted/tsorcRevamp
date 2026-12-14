@@ -38,16 +38,15 @@ float4 GigasConsecratedGroundPixel(float4 sampleColor : COLOR0, float2 coords : 
     float tongues = saturate((coords.y - tongueTop) * 6.8) * floorFade * flameBody;
     float emberBed = saturate((coords.y - 0.60) * 7.6) * floorFade * flameBody;
 
-    float coals = tongues * (0.62 + macro * 0.38);
-    float hotCracks = emberBed * saturate((detail - 0.20) * 1.25) * (0.45 + macro * 0.55);
-
-    float age = Remaining;
-    float alpha = saturate(coals * 0.92 + hotCracks * 0.54) * age * Opacity;
-    float3 color = lerp(OuterColor, MiddleColor, saturate(coals * 0.56 + macro * 0.44));
-    // hotCracks is bounded below 1.4; .70 therefore stays below one without a clamp.
-    color = lerp(color, CoreColor, hotCracks * 0.82);
-    // AlphaBlend is premultiplied: solid gold material keeps its identity over daylight.
-    return float4(sampleColor.rgb * color * alpha, sampleColor.a * alpha);
+    // Carry narrow white-hot streaks up through the gold, with darker amber between tongues.
+    float fire = max(tongues, emberBed);
+    float heat = macro * 0.55 + detail * 0.65 + emberBed * 0.18;
+    float highlights = saturate((heat - 0.49) * 6.8);
+    float3 color = lerp(OuterColor, MiddleColor, saturate(heat * 2.15 - 0.25));
+    color = lerp(color, CoreColor, highlights);
+    float alpha = fire * Remaining * Opacity;
+    float3 emission = CoreColor * highlights * 0.22;
+    return float4(sampleColor.rgb * (color + emission) * alpha, sampleColor.a * alpha);
 }
 
 technique GigasConsecratedGround

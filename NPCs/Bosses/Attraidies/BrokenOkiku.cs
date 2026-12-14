@@ -8,6 +8,7 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.BossBags;
 using tsorcRevamp.Content.Items.BossItems;
 using tsorcRevamp.Content.Projectiles.Enemy.Okiku;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.Attraidies
 {
@@ -21,8 +22,8 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const int OpeningPhase = -1;
         private const int TeleportTellTicks = 30;
 
-        // The form fades toward this alpha, as the old sprite did.
-        private const int GhostAlpha = 200;
+        // The form fades toward this alpha: about 84% visible, a slight ghosting that keeps the robe and poses readable.
+        private const int GhostAlpha = 40;
 
         // Teleport targets were authored for the old 58x121 body's corner, so they are converted to that body's center.
         private static readonly Vector2 OldHalfSize = new Vector2(29f, 60.5f);
@@ -51,6 +52,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         protected override bool PlaysArrivalBurst => true;
         protected override Color TeleportFlashColor => TeleportColor;
 
+        // The flier is the phantom of the pair, so it wears Phase Dye on the mask and robe; the walking copy is undyed.
+        protected override int ArmorDyeItemType => ItemID.PhaseDye;
+
         public override void SetStaticDefaults()
         {
             base.SetStaticDefaults();
@@ -65,7 +69,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void SetDefaults()
         {
-            ApplyBodyDefaults();
+            ApplyBodyDefaults(FightWidth, FightHeight);
             NPC.npcSlots = 10;
             NPC.defense = 36;
             NPC.HitSound = SoundID.NPCHit1;
@@ -89,6 +93,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 {
                     NextPhase = 1;
                     RollOverheadTeleport();
+
+                    // Normally the third form's copy follows this one over; this only covers a copy that was lost.
+                    SpawnDuelCopyIfMissing();
                     RequestNetworkSnapshot();
                 }
             }
@@ -113,9 +120,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
             if (genericTimer >= phaseTime - TeleportTellTicks)
             {
-                GatherDust(NPC.Center, TeleportColor, 30f);
-                GatherDust(nextTeleport, TeleportColor, 30f);
-                GatherDust(nextTeleport, TeleportColor, 16f);
+                GatherTeleportDust(NPC.Center, TeleportColor);
+                GatherTeleportDust(nextTeleport, TeleportColor);
+                GatherTeleportDust(nextTeleport, TeleportColor);
             }
 
             if (authority && genericTimer >= phaseTime)
@@ -223,7 +230,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         if (authority)
                         {
                             Vector2 velocity = new Vector2(sideDirection * 6 + Main.rand.Next(-1, 1), Main.rand.Next(-10, 10) / 5);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<CrazedOrb>(), 62, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<CrazedOrb>(), EnemyDamage.Projectile(248), 0f, Main.myPlayer);
                         }
                     }
                     break;
@@ -249,7 +256,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                                 {
                                     float angle = randomRotation + ((360 / 13) * (1 + i)) * 3;
                                     Vector2 velocity = new Vector2((float)Math.Sin(angle), (float)Math.Cos(angle));
-                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<EnergyPulse>(), 66, 0f, Main.myPlayer);
+                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<EnergyPulse>(), EnemyDamage.Projectile(264), 0f, Main.myPlayer);
                                 }
                             }
                             else
@@ -258,7 +265,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                                 {
                                     float angle = randomRotation + ((360 / 10) * (1 + i));
                                     Vector2 velocity = new Vector2((float)Math.Sin(angle) * 6, (float)Math.Cos(angle) * 6);
-                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<EnergyPulse>(), 58, 0f, Main.myPlayer);
+                                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, ModContent.ProjectileType<EnergyPulse>(), EnemyDamage.Projectile(232), 0f, Main.myPlayer);
                                 }
                             }
                         }
@@ -273,7 +280,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                         if (authority)
                         {
                             Vector2 velocity = UsefulFunctions.Aim(NPC.Center, target.Center, 0.5f);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<PhasedMatterBlast>(), 65, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), StaffTip, velocity, ModContent.ProjectileType<PhasedMatterBlast>(), EnemyDamage.Projectile(260), 0f, Main.myPlayer);
                         }
                     }
                     break;
@@ -290,7 +297,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                             float rotation = (target.Center - NPC.Center).ToRotation();
                             float speed = 0.5f + Main.rand.Next(-3, 3) / 10;
                             Vector2 position = NPC.Center + new Vector2(Main.rand.Next(-100, 100), Main.rand.Next(-100, 100));
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), position, rotation.ToRotationVector2() * speed, ModContent.ProjectileType<PoisonSmog>(), 34, 0f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromThis(), position, rotation.ToRotationVector2() * speed, ModContent.ProjectileType<PoisonSmog>(), EnemyDamage.Projectile(136), 0f, Main.myPlayer);
                         }
                     }
                     break;
@@ -301,7 +308,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
         }
 
-        // The form leaves a streak of motes along its jump instead of a burst at each end.
+        // The form leaves a dense streak of motes along its jump as well as the burst at each end.
         protected override void PlayTeleportFlash(Vector2 from, Vector2 to)
         {
             if (Main.dedServ)
@@ -309,28 +316,27 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 return;
             }
 
+            base.PlayTeleportFlash(from, to);
+
             Vector2 difference = to - from;
-            float length = difference.Length();
             Vector2 direction = difference.SafeNormalize(Vector2.UnitX);
 
-            for (int i = 0; i < length; i++)
+            // Two motes per pixel, capped at a quarter of the game's 6000-dust budget.
+            int count = (int)Math.Min(difference.Length() * 2f, 1500f);
+            for (int i = 0; i < count; i++)
             {
-                if (!Main.rand.NextBool())
-                {
-                    continue;
-                }
-
-                Vector2 dustPoint = from + direction * i;
-                dustPoint.X += Main.rand.NextFloat(-NPC.width / 2, NPC.width / 2);
-                dustPoint.Y += Main.rand.NextFloat(-NPC.height / 2, NPC.height / 2);
+                Vector2 dustPoint = from + difference * ((i + Main.rand.NextFloat()) / count);
+                dustPoint.X += Main.rand.NextFloat(-RigWidth / 2f, RigWidth / 2f);
+                dustPoint.Y += Main.rand.NextFloat(-RigHeight / 2f, RigHeight / 2f);
 
                 int dustType = DustID.FireworkFountain_Pink;
                 if (Main.rand.NextBool())
                 {
-                    dustType = 71;
+                    dustType = DustID.PinkTorch;
                 }
 
-                Dust.NewDustPerfect(dustPoint, dustType, direction * 5, 200, default, 0.8f).noGravity = true;
+                Dust streak = Dust.NewDustPerfect(dustPoint, dustType, direction * Main.rand.NextFloat(3f, 7f), 60, default, Main.rand.NextFloat(0.8f, 1.3f));
+                streak.noGravity = true;
             }
         }
 

@@ -2575,7 +2575,7 @@ namespace tsorcRevamp
                     Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.Triad.SpazmatismV2>() || Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.Triad.Cataluminance>()
                     || Main.npc[currentBoss].type == NPCID.Plantera || Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.Death.Death>()
                     || Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMage>()
-                    || Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>()))
+                    || Main.npc[currentBoss].type == ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>()))
                 {
                     text = LangUtils.GetTextValue("DeathText.BossDeath2");
                     deathTextOverridden = true;

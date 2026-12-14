@@ -125,12 +125,13 @@ namespace tsorcRevamp
             Register(ModContent.NPCType<IceGigas>(), 0, 0, 0, BossClassification.OptionalField, BossEncounterEra.SuperHardmode);
             Register(ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>(), 0, 0, 0, BossClassification.OptionalField, BossEncounterEra.SuperHardmode);
             Register(ModContent.NPCType<Gigas>(), 0, 0, 0, BossClassification.OptionalField, BossEncounterEra.SuperHardmode);
+            Register(ModContent.NPCType<Hydra>(), 0, 0, 0, BossClassification.OptionalField, BossEncounterEra.SuperHardmode);
             Register(ModContent.NPCType<BlackKnight>(), 0, 0, 0, BossClassification.EliteEnemy, BossEncounterEra.Hardmode);
             Register(ModContent.NPCType<NPCs.Bosses.Attraidies.BrokenOkiku>(), 0, 29, 30, BossClassification.RequiredMajor, BossEncounterEra.Hardmode);
             Register(ModContent.NPCType<Marik>(), 47, 47, 48, BossClassification.OptionalMajor, BossEncounterEra.SuperHardmode, true);
 
             AddCompletionTypes(ModContent.NPCType<NPCs.Bosses.Slogra>(), ModContent.NPCType<NPCs.Bosses.Gaibon>());
-            AddCompletionTypes(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMage>(), ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>());
+            AddCompletionTypes(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMage>(), ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>());
             AddCompletionTypes(ModContent.NPCType<NPCs.Bosses.SuperHardMode.GhostWyvernMage.WyvernMageShadow>(), ModContent.NPCType<NPCs.Bosses.SuperHardMode.GhostWyvernMage.GhostDragonHead>());
             AddCompletionTypes(ModContent.NPCType<NPCs.Bosses.Triad.Cataluminance>(), ModContent.NPCType<NPCs.Bosses.Triad.RetinazerV2>(), ModContent.NPCType<NPCs.Bosses.Triad.SpazmatismV2>());
             AddCompletionTypes(NPCID.EaterofWorldsHead, NPCID.EaterofWorldsBody, NPCID.EaterofWorldsTail);
@@ -227,7 +228,7 @@ namespace tsorcRevamp
         }
 
         /// <summary>The encounter an NPC type belongs to, as its primary boss or as one of its completion types
-        /// (the Twins under Cataluminance, the Mecha Dragon under the Wyvern Mage, the Eater of Worlds' segments).</summary>
+        /// (the Twins under Cataluminance, the Wyvern Mage Disciple under the Wyvern Mage, the Eater of Worlds' segments).</summary>
         public static bool TryGetByMember(int npcType, out BossEncounterPresentation entry)
         {
             return ByCompletionNpcType.TryGetValue(npcType, out entry);

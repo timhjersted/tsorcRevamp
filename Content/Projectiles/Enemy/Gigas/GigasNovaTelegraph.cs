@@ -15,13 +15,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
         static Asset<Effect> novaEffect;
         static Asset<Texture2D> macroNoise;
         static Asset<Texture2D> detailNoise;
-        float MaxRadius => Projectile.ai[0] > 0f ? Projectile.ai[0] : 300f;
+        const float MaxRadius = GigasNovaRing.MaxRadius;
         int GigasIndex => (int)Projectile.ai[1];
 
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
         public override void SetDefaults()
         {
-            Projectile.width = Projectile.height = 2;
+            Projectile.width = 2;
+            Projectile.height = 2;
             Projectile.tileCollide = false;
             Projectile.penetrate = -1;
             Projectile.timeLeft = TelegraphTicks;
@@ -30,19 +31,21 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
         public override bool ShouldUpdatePosition() => false;
         public override void AI()
         {
-            if (GigasIndex < 0 || GigasIndex >= Main.maxNPCs || !Main.npc[GigasIndex].active)
+            if (GigasIndex < 0 || GigasIndex >= Main.maxNPCs || !Main.npc[GigasIndex].active
+                || Main.npc[GigasIndex].ModNPC is not NPCs.Bosses.Gigas.Gigas owner
+                || owner.WrathCharge <= 0f || owner.WrathCharge >= 1f)
             {
                 Projectile.Kill();
                 return;
             }
             Projectile.Center = Main.npc[GigasIndex].Center;
-            Projectile.localAI[0]++;
+            Projectile.localAI[0] = owner.WrathCharge;
         }
         static void LoadAssets()
         {
             novaEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/GigasNovaRing", AssetRequestMode.ImmediateLoad);
             macroNoise ??= ModContent.Request<Texture2D>(TextureRoot + "SmoothNoise", AssetRequestMode.ImmediateLoad);
-            detailNoise ??= ModContent.Request<Texture2D>(TextureRoot + "Turbulence_06-512x512", AssetRequestMode.ImmediateLoad);
+            detailNoise ??= ModContent.Request<Texture2D>(TextureRoot + "Turbulence_07-512x512", AssetRequestMode.ImmediateLoad);
         }
         public override bool PreDraw(ref Color lightColor)
         {
@@ -52,26 +55,32 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
                 DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
             GraphicsDevice device = Main.instance.GraphicsDevice;
-            Texture previousTexture = device.Textures[1]; SamplerState previousSampler = device.SamplerStates[1];
+            Texture previousTexture = device.Textures[1];
+            SamplerState previousSampler = device.SamplerStates[1];
             try
             {
-                device.Textures[1] = detailNoise.Value; device.SamplerStates[1] = SamplerState.LinearWrap;
+                device.Textures[1] = detailNoise.Value;
+                device.SamplerStates[1] = SamplerState.LinearWrap;
+                float progress = Projectile.localAI[0];
+                float fadeIn = MathHelper.Clamp(progress * 8f, 0f, 1f);
                 Effect effect = novaEffect.Value;
                 effect.CurrentTechnique = effect.Techniques["GigasNovaTelegraph"];
-                effect.Parameters["OuterColor"].SetValue(new Color(92, 57, 8).ToVector3());
-                effect.Parameters["MiddleColor"].SetValue(new Color(238, 161, 24).ToVector3());
-                effect.Parameters["CoreColor"].SetValue(new Color(255, 245, 190).ToVector3());
-                effect.Parameters["Opacity"].SetValue(0.58f);
-                effect.Parameters["Time"].SetValue(Main.GlobalTimeWrappedHourly);
+                effect.Parameters["MiddleColor"].SetValue(new Color(255, 222, 48).ToVector3());
+                effect.Parameters["CoreColor"].SetValue(new Color(255, 255, 245).ToVector3());
+                effect.Parameters["Opacity"].SetValue(0.15f * fadeIn);
                 effect.Parameters["DrawSize"].SetValue(new Vector2(diameter));
                 effect.Parameters["RingRadius"].SetValue(MaxRadius);
-                effect.Parameters["Progress"].SetValue(MathHelper.Clamp(Projectile.localAI[0] / TelegraphTicks, 0f, 1f));
+                effect.Parameters["Progress"].SetValue(progress);
                 effect.Parameters["PixelBlockSize"].SetValue(2f);
                 effect.CurrentTechnique.Passes[0].Apply();
                 Main.EntitySpriteDraw(macroNoise.Value, Projectile.Center - Main.screenPosition, null, Color.White,
                     0f, macroNoise.Value.Size() * 0.5f, diameter / (float)macroNoise.Value.Width, SpriteEffects.None, 0);
             }
-            finally { device.Textures[1] = previousTexture; device.SamplerStates[1] = previousSampler; }
+            finally
+            {
+                device.Textures[1] = previousTexture;
+                device.SamplerStates[1] = previousSampler;
+            }
             UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
             return false;
         }

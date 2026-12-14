@@ -334,7 +334,8 @@ namespace tsorcRevamp.Content.Items
             {
                 try
                 {
-                    string formatted = item.ModItem.Tooltip.Value;
+                    // Tooltip.Value is the raw text. SupportGlyphs turns <left>/<right> into the click names, as vanilla does.
+                    string formatted = Lang.SupportGlyphs(item.ModItem.Tooltip.Value);
                     if (!string.IsNullOrEmpty(formatted))
                     {
                         string[] formattedLines = formatted.Replace("\r", "").Split('\n');

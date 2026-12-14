@@ -286,6 +286,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Marilith
         // Leave the original LightningLine + BlurEffect route available for quick A/B comparisons.
         // Restored to true for the original blue lightning visual effect.
         private const bool UseLegacyLightningVisuals = true;
+
+        // Spawn with ai[2] = Pixelated to draw the bolt through the pixel filter. ai[2] is synced, so every client agrees.
+        public const float Pixelated = 1f;
+        public static Effect pixelatedLightningEffect;
+
         public override bool PreDraw(ref Color lightColor)
         {
             //Don't draw anything if it hasn't generated the branches
@@ -315,28 +320,37 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Marilith
                 lightningEffect = ModContent.Request<Effect>(effectPath, ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             }
 
+            Effect boltEffect = lightningEffect;
+
+            if (Projectile.ai[2] == Pixelated)
+            {
+                pixelatedLightningEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/LightningLinePixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                boltEffect = pixelatedLightningEffect;
+            }
+
             if (UseLegacyLightningVisuals)
             {
-                lightningEffect.Parameters["shaderColor"].SetValue(Color.Blue.ToVector3());
+                boltEffect.Parameters["shaderColor"].SetValue(Color.Blue.ToVector3());
             }
             if (IsAtMaxCharge)
             {
-                lightningEffect.Parameters["active"].SetValue(1);
-                lightningEffect.Parameters["fadeOut"].SetValue(FiringTimeLeft / 28f);
+                boltEffect.Parameters["active"].SetValue(1);
+                boltEffect.Parameters["fadeOut"].SetValue(FiringTimeLeft / 28f);
             }
             else
             {
-                lightningEffect.Parameters["active"].SetValue(.2f);
-                lightningEffect.Parameters["fadeOut"].SetValue(1);
+                boltEffect.Parameters["active"].SetValue(.2f);
+                boltEffect.Parameters["fadeOut"].SetValue(1);
             }
-            lightningEffect.Parameters["noiseTex"].SetValue(tsorcRevamp.NoiseVoronoi);
-            lightningEffect.Parameters["mulColor"].SetValue(color.R / 255f);
+            boltEffect.Parameters["noiseTex"].SetValue(tsorcRevamp.NoiseVoronoi);
+            boltEffect.Parameters["mulColor"].SetValue(color.R / 255f);
             if (!UseLegacyLightningVisuals)
             {
-                lightningEffect.Parameters["texelSize"].SetValue(new Vector2(1f / lightningTarget.Width, 1f / lightningTarget.Height));
+                boltEffect.Parameters["texelSize"].SetValue(new Vector2(1f / lightningTarget.Width, 1f / lightningTarget.Height));
             }
 
-            lightningEffect.CurrentTechnique.Passes[0].Apply();
+            boltEffect.Parameters["PixelGrid"]?.SetValue(UsefulFunctions.PixelGrid(lightningTarget.Size(), 2f));
+            boltEffect.CurrentTechnique.Passes[0].Apply();
 
             //Draw the rendertarget with the shader
             float rotato = (branches[0][branches[0].Count - 1] - branches[0][0]).ToRotation();

@@ -10,7 +10,7 @@ using tsorcRevamp.Content.Projectiles.Enemy;
 
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
-    class MechaDragonBody : ModNPC
+    class WyvernMageDiscipleBody : ModNPC
     {
         public int Timer = -120;
         public static int[] bodyTypes;
@@ -43,11 +43,11 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.noTileCollide = true;
             NPC.behindTiles = true;
             NPC.value = 25000;
-            bodyTypes = new int[] { ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody2>(), ModContent.NPCType<MechaDragonBody3>() };
+            bodyTypes = new int[] { ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody2>(), ModContent.NPCType<WyvernMageDiscipleBody3>() };
 
         }
         public override bool? DrawHealthBar(byte hbPosition, ref float scale, ref Vector2 position)
@@ -65,7 +65,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
 
             //Generic Worm Part Code:
-            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<MechaDragonHead>(), bodyTypes, ModContent.NPCType<MechaDragonTail>(), 23, -1f, 12f, 0.13f, true, false);
+            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<WyvernMageDiscipleHead>(), bodyTypes, ModContent.NPCType<WyvernMageDiscipleTail>(), 23, -1f, 12f, 0.13f, true, false);
 
             Player player = Main.player[NPC.target];
             if (NPC.Distance(player.Center) < 160)

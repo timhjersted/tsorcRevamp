@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -49,6 +50,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             CastLight = true;
             LaserDebuffs.Add(ModContent.BuffType<Buffs.Debuffs.DarkInferno>());
             DebuffTimers.Add(100);
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            LaserShader ??= ModContent.Request<Effect>("tsorcRevamp/Effects/GenericLaserPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            return base.PreDraw(ref lightColor);
         }
 
         float rotationSpeed = 0.01f;

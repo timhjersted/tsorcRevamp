@@ -8,62 +8,59 @@ using Terraria.ModLoader;
 
 namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 {
-    ///<summary>
-    ///Gigas Wrath of Gold nova: an expanding filled solar field. Its 300px radius makes the true
-    ///damage diameter 600px; each player may only be hit once. ai[0] = max radius (px), ai[1] =
-    ///optional duration; ai[2] marks a visual-only nested layer. Solar Slabs supplies a 24-tick
-    ///outer damage nova plus a simultaneous 75%-scale visual core; Wrath keeps its normal expansion.
-    ///</summary>
+    // Wrath of Gold hits once per player as the disc expands. The shared solar burst
+    // follows that front, then finishes its last wisps without extending collision.
     class GigasNovaRing : ModProjectile
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
-        const float ExpandSpeed = 9f;
+        internal const int MaxRadius = 360;
+        const int Duration = 35;
         const float RingHalfThickness = 22f;
         const string TextureRoot = "tsorcRevamp/Textures/Noise/";
         static Asset<Effect> novaEffect;
         static Asset<Texture2D> macroNoise;
         static Asset<Texture2D> detailNoise;
-        static Asset<Texture2D> flameNoise;
         readonly bool[] hitPlayers = new bool[Main.maxPlayers];
 
-        float MaxRadius => Projectile.ai[0] > 0f ? Projectile.ai[0] : 300f;
-        int Duration => Projectile.ai[1] > 0f ? (int)Projectile.ai[1] : (int)(MaxRadius / ExpandSpeed) + 2;
-        float Radius => MaxRadius * MathHelper.Clamp(Projectile.localAI[0] / Duration, 0f, 1f);
-        // Long scripted novas fade over their last 30 ticks. A 24-tick Solar Slabs burst instead
-        // holds at full brightness, then sheds quickly over its last ~8 ticks.
-        float FadeTicks => Projectile.ai[1] > 0f ? Math.Min(30f, Math.Max(6f, Duration * 0.35f)) : 5f;
-        bool VisualOnly => Projectile.ai[2] > 0.5f;
+        float Age => Projectile.ai[1];
+        float Radius => MaxRadius * MathHelper.Clamp(Age / Duration, 0f, 1f);
 
         public override void SetDefaults()
         {
             Projectile.hostile = true;
-            Projectile.width = 600; // broadphase matches the 600px maximum damage diameter
-            Projectile.height = 600;
+            Projectile.width = MaxRadius * 2;
+            Projectile.height = MaxRadius * 2;
             Projectile.tileCollide = false;
             Projectile.penetrate = -1;
             Projectile.aiStyle = 0;
-            Projectile.timeLeft = 40;
+            Projectile.timeLeft = GigasLightHand.BurstVisualTicks;
         }
 
         public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
         {
-            Projectile.timeLeft = Duration;
-            Projectile.hostile = !VisualOnly;
+            Projectile.timeLeft = Math.Max(Duration, GigasLightHand.BurstVisualTicks) - (int)Age;
         }
+
+        public override bool? CanDamage() => Age <= Duration;
 
         public override void AI()
         {
             Projectile.velocity = Vector2.Zero;
-            Projectile.localAI[0]++;
+            Projectile.ai[1]++;
+
+            if (Main.dedServ || Age > Duration)
+            {
+                return;
+            }
 
             //Dust ring at the current radius — denser near the start so the burst reads as a flash
-            int points = Duration > 60 ? 20 : 36;
+            const int points = 36;
             for (int i = 0; i < points; i++)
             {
                 float angle = Main.rand.NextFloat(MathHelper.TwoPi);
                 Vector2 pos = Projectile.Center + angle.ToRotationVector2() * (Radius + Main.rand.NextFloat(-8f, 8f));
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 80, default, Main.rand.NextFloat(1.3f, 1.9f));
+                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, 0f, 55, default, Main.rand.NextFloat(1.05f, 1.6f));
                 Main.dust[dust].noGravity = true;
                 Main.dust[dust].velocity = angle.ToRotationVector2() * 2.5f;
             }
@@ -81,11 +78,22 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
         {
             novaEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/GigasNovaRing", AssetRequestMode.ImmediateLoad);
             macroNoise ??= ModContent.Request<Texture2D>(TextureRoot + "SmoothNoise", AssetRequestMode.ImmediateLoad);
-            detailNoise ??= ModContent.Request<Texture2D>(TextureRoot + "Turbulence_06-512x512", AssetRequestMode.ImmediateLoad);
-            flameNoise ??= ModContent.Request<Texture2D>(TextureRoot + "T_FirePanningCyl45", AssetRequestMode.ImmediateLoad);
+            detailNoise ??= ModContent.Request<Texture2D>(TextureRoot + "Turbulence_07-512x512", AssetRequestMode.ImmediateLoad);
         }
 
         public override bool PreDraw(ref Color lightColor)
+        {
+            if (Age <= Duration)
+            {
+                DrawNova();
+            }
+
+            GigasLightHand.DrawSolarBurst(Projectile.Center, Age, Radius, Duration, MaxRadius);
+            UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
+            return false;
+        }
+
+        void DrawNova()
         {
             LoadAssets();
             float drawRadius = Radius + RingHalfThickness + 16f;
@@ -98,21 +106,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             GraphicsDevice graphicsDevice = Main.instance.GraphicsDevice;
             Texture previousTexture = graphicsDevice.Textures[1];
             SamplerState previousSampler = graphicsDevice.SamplerStates[1];
-            Texture previousFlameTexture = graphicsDevice.Textures[2];
-            SamplerState previousFlameSampler = graphicsDevice.SamplerStates[2];
             try
             {
                 graphicsDevice.Textures[1] = detailNoise.Value;
                 graphicsDevice.SamplerStates[1] = SamplerState.LinearWrap;
-                graphicsDevice.Textures[2] = flameNoise.Value;
-                graphicsDevice.SamplerStates[2] = SamplerState.LinearWrap;
                 Effect effect = novaEffect.Value;
                 effect.CurrentTechnique = effect.Techniques["GigasNovaSun"];
-                effect.Parameters["OuterColor"].SetValue((VisualOnly ? new Color(136, 79, 6) : new Color(105, 61, 5)).ToVector3());
-                effect.Parameters["MiddleColor"].SetValue((VisualOnly ? new Color(255, 205, 55) : new Color(255, 176, 25)).ToVector3());
-                effect.Parameters["CoreColor"].SetValue(new Color(255, 245, 190).ToVector3());
-                effect.Parameters["Opacity"].SetValue(MathHelper.Clamp(Projectile.timeLeft / FadeTicks, 0f, 1f));
-                effect.Parameters["Time"].SetValue(Main.GlobalTimeWrappedHourly);
+                effect.Parameters["OuterColor"].SetValue(new Color(255, 191, 25).ToVector3());
+                effect.Parameters["MiddleColor"].SetValue(new Color(255, 229, 70).ToVector3());
+                effect.Parameters["CoreColor"].SetValue(new Color(255, 255, 245).ToVector3());
+                effect.Parameters["Opacity"].SetValue(MathHelper.Clamp((Duration + 1f - Age) / 5f, 0f, 1f));
+                effect.Parameters["Progress"].SetValue(Age / Duration);
                 effect.Parameters["DrawSize"].SetValue(new Vector2(diameter));
                 effect.Parameters["RingRadius"].SetValue(Radius);
                 effect.Parameters["PixelBlockSize"].SetValue(2f);
@@ -121,7 +125,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
                     primary.Size() * 0.5f, diameter / (float)primary.Width, SpriteEffects.None, 0);
 
                 effect.CurrentTechnique = effect.Techniques["GigasNovaCorona"];
-                float coronaDiameter = diameter + 152f;
+                // 128px padding per side covers the longest 117px tongue at full radius.
+                float coronaDiameter = diameter + 180f;
                 effect.Parameters["DrawSize"].SetValue(new Vector2(coronaDiameter));
                 effect.Parameters["PixelBlockSize"].SetValue(2f);
                 effect.CurrentTechnique.Passes[0].Apply();
@@ -132,16 +137,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             {
                 graphicsDevice.Textures[1] = previousTexture;
                 graphicsDevice.SamplerStates[1] = previousSampler;
-                graphicsDevice.Textures[2] = previousFlameTexture;
-                graphicsDevice.SamplerStates[2] = previousFlameSampler;
             }
-            UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
-            return false;
         }
 
         public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
         {
-            if (VisualOnly)
+            if (Age > Duration)
             {
                 return false;
             }
@@ -153,7 +154,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             return distClosest <= Radius;
         }
 
-        public override bool CanHitPlayer(Player target) => !VisualOnly && !hitPlayers[target.whoAmI];
+        public override bool CanHitPlayer(Player target) => Age <= Duration && !hitPlayers[target.whoAmI];
 
         public override void OnHitPlayer(Player target, Player.HurtInfo info)
         {

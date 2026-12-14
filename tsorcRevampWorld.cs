@@ -470,6 +470,19 @@ namespace tsorcRevamp
                 }
             }
 
+            // The Wyvern Mage Disciple was saved under its old class name (MechaDragonHead); carry that kill over to
+            // the renamed head so existing worlds keep it counted. Max of both counts covers saves holding both keys.
+            NPCDefinition oldDiscipleKey = new NPCDefinition("tsorcRevamp", "MechaDragonHead");
+
+            if (NewSlain.TryGetValue(oldDiscipleKey, out int oldDiscipleCount))
+            {
+                NewSlain.Remove(oldDiscipleKey);
+
+                NPCDefinition discipleKey = new NPCDefinition(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>());
+                NewSlain.TryGetValue(discipleKey, out int discipleCount);
+                NewSlain[discipleKey] = Math.Max(discipleCount, oldDiscipleCount);
+            }
+
             // Preserve the renamed sentry's hunt progression in existing worlds, including saves containing both names.
             NPCDefinition oldSentryKey = new NPCDefinition("tsorcRevamp", "OolacileKnight");
             if (NewSlain.TryGetValue(oldSentryKey, out int oldSentryCount))
@@ -2852,7 +2865,7 @@ namespace tsorcRevamp
             PairedBosses = new List<int>();
             //Wyvern Mage and his wyvern
             PairedBosses.Add(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMage>());
-            PairedBosses.Add(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>());
+            PairedBosses.Add(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>());
 
             //Slogra and Gaibon
             PairedBosses.Add(ModContent.NPCType<NPCs.Bosses.Slogra>());

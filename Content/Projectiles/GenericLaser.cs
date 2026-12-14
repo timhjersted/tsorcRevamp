@@ -338,6 +338,10 @@ namespace tsorcRevamp.Content.Projectiles
             Rectangle sourceRectangle = new Rectangle(0, 0, (int)Distance, (int)(modifiedSize));
             Vector2 origin = new Vector2(0, sourceRectangle.Height / 2f);
 
+            //Only pixelated laser shaders have this parameter
+            Vector2 sourceFraction = sourceRectangle.Size() / tsorcRevamp.NoiseTurbulent.Size();
+            LaserShader.Parameters["PixelGrid"]?.SetValue(UsefulFunctions.PixelGrid(sourceRectangle.Size() * Projectile.scale, 2f, sourceFraction));
+
             //Apply the shader
             LaserShader.CurrentTechnique.Passes[0].Apply();
 

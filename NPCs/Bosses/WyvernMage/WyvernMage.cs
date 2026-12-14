@@ -211,7 +211,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             TeleportTimer++;
 
             //Check if the dragon is alive. If so, spawn less transparent dusts and fire more orbs
-            bool dragonAlive = NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>());
+            bool dragonAlive = NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>());
 
             if (dragonAlive)
             {
@@ -519,7 +519,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             nextAttackType = Main.rand.Next(2);
 
             //Faster teleports when the dragon is dead
-            if(!NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>()))
+            if(!NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>()))
             {
                 teleportCooldown = 300;
 
@@ -582,7 +582,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
         }
         public override void ModifyHitByItem(Player player, Item item, ref NPC.HitModifiers modifiers)
         {
-            if (NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>()))
+            if (NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>()))
             {
                 modifiers.FinalDamage *= 0.4f; 
             }
@@ -590,7 +590,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
         public override void ModifyHitByProjectile(Projectile projectile, ref NPC.HitModifiers modifiers)
         {
-            if (NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>()))
+            if (NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>()))
             {
                 modifiers.FinalDamage *= 0.4f; 
             }
@@ -599,7 +599,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
         {
             int frameHeight = !Main.dedServ ? TextureAssets.Npc[NPC.type].Value.Height / Main.npcFrameCount[NPC.type] : 1;
 
-            if (!NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.MechaDragonHead>()))
+            if (!NPC.AnyNPCs(ModContent.NPCType<NPCs.Bosses.WyvernMage.WyvernMageDiscipleHead>()))
             {
                 NPC.frame.Y = 2 * frameHeight; 
                 NPC.frameCounter = 0; 
@@ -815,7 +815,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
     {
         public bool CanDrop(DropAttemptInfo info)
         {
-            return !NPC.AnyNPCs(ModContent.NPCType<MechaDragonHead>());
+            return !NPC.AnyNPCs(ModContent.NPCType<WyvernMageDiscipleHead>());
         }
 
         public bool CanShowItemDropInUI()

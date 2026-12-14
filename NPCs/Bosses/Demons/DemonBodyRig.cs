@@ -109,6 +109,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         readonly float[] opacities;
         readonly float[] motionOpacities;
         readonly int[] drawOrder;
+        readonly int[] axeGripOrder;
+        readonly int rearHand;
         readonly Dictionary<string, int> indices = new Dictionary<string, int>();
         readonly Dictionary<int, int> frontSurfaces = new Dictionary<int, int>();
         readonly int torso;
@@ -170,6 +172,24 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             torso = indices["Torso"];
             head = indices["Head"];
             weapon = indices["Weapon"];
+
+            if (data.Skin == nameof(DemonTier.Oolacile))
+            {
+                // Keep the axe over the torso and legs, just behind the near forearm and both near-hand layers.
+                int nearForearm = indices["NearForearm"];
+                List<int> layers = new List<int>(drawOrder);
+                layers.Remove(weapon);
+                int axeLayer = layers.IndexOf(nearForearm);
+                layers.Insert(axeLayer, weapon);
+                drawOrder = layers.ToArray();
+
+                // Only the closed rear grip covers the shaft. The free hand and casting arm stay behind the body.
+                rearHand = indices["FarHand"];
+                layers.Remove(rearHand);
+                int gripLayer = layers.IndexOf(nearForearm);
+                layers.Insert(gripLayer, rearHand);
+                axeGripOrder = layers.ToArray();
+            }
 
             if (indices.TryGetValue("FlailHead", out int maceIndex))
             {
@@ -1020,7 +1040,13 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 return;
             }
 
-            foreach (int index in drawOrder)
+            int[] layers = drawOrder;
+            if (axeGripOrder != null && frames[rearHand] == 1 && opacities[weapon] > 0f)
+            {
+                layers = axeGripOrder;
+            }
+
+            foreach (int index in layers)
             {
                 Part part = data.Parts[index];
                 int frame = frames[index];

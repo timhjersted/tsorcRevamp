@@ -349,7 +349,7 @@ namespace tsorcRevamp.Systems
             RegisterMod("TheRage", 18000, 40000);
             RegisterMod("WyvernMage", 20000, 40000);
             RegisterMod("TheSorrow", 24000, 60000);
-            RegisterMod("MechaDragonHead", 61000, 40000);
+            RegisterMod("WyvernMageDiscipleHead", 61000, 40000);
             RegisterMod("HeroofLumelia", 8000, 50000);
             RegisterMod("Death", 32000, 60000);
             RegisterMod("SerrisHead", 6000, 6000); // unchanged: its damage is gated by a unique mechanic

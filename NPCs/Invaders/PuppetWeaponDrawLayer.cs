@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
@@ -13,6 +14,9 @@ namespace tsorcRevamp.NPCs.Invaders
     [Autoload(Side = ModSide.Client)]
     public sealed class PuppetFinalCompositeTransformLayer : PlayerDrawLayer
     {
+        // The neck in the 40x56 player frame. X is the frame's middle, so a flipped sprite uses the same point.
+        private static readonly Vector2 HeadScalePivot = new Vector2(20f, 34f);
+
         public override Position GetDefaultPosition()
             => new AfterParent(PlayerDrawLayers.FrontAccFront);
 
@@ -28,12 +32,52 @@ namespace tsorcRevamp.NPCs.Invaders
             }
 
             float opacity = MathHelper.Clamp(puppet.BodyOpacity, 0f, 1f);
-            if (opacity < 1f)
+            float headScale = puppet.HeadArmorDrawScale;
+            bool resizesHead = headScale != 1f;
+            bool hidesAllSkin = opacity < 1f && puppet.HidesSkinWhileTranslucent;
+
+            if (opacity < 1f || resizesHead)
             {
+                Texture2D headTexture = null;
+                int headSlot = drawInfo.drawPlayer.head;
+                if (resizesHead && headSlot > 0)
+                {
+                    headTexture = TextureAssets.ArmorHead[headSlot].Value;
+                }
+
                 for (int i = 0; i < drawInfo.DrawDataCache.Count; i++)
                 {
                     DrawData draw = drawInfo.DrawDataCache[i];
                     draw.color *= opacity;
+
+                    // Shrinks or grows the mask about the neck. Runs before DrawPlayer's own scale, so units are frame pixels.
+                    if (headTexture != null && draw.texture == headTexture)
+                    {
+                        draw.position += (HeadScalePivot - draw.origin) * (1f - headScale);
+                        draw.scale *= headScale;
+                    }
+
+                    // Blank the skin instead of removing it: the puppet keeps the held weapon's index into this list.
+                    if (hidesAllSkin || resizesHead)
+                    {
+                        for (int skinPart = 0; skinPart < TextureAssets.Players.GetLength(1); skinPart++)
+                        {
+                            // Vanilla's face sheets: 0 head, 1 eye whites, 2 eyes, 15 eyelids.
+                            bool isFace = skinPart <= 2 || skinPart == 15;
+                            if (!hidesAllSkin && !isFace)
+                            {
+                                continue;
+                            }
+
+                            Asset<Texture2D> skinTexture = TextureAssets.Players[drawInfo.skinVar, skinPart];
+                            if (skinTexture != null && skinTexture.Value == draw.texture)
+                            {
+                                draw.color = Color.Transparent;
+                                break;
+                            }
+                        }
+                    }
+
                     drawInfo.DrawDataCache[i] = draw;
                 }
             }

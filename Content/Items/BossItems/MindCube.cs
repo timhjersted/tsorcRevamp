@@ -51,6 +51,13 @@ namespace tsorcRevamp.Content.Items.BossItems
             {
                 tooltips.Insert(firstTooltipIndex + i, new TooltipLine(Mod, "AdventureTooltip" + i, adventureLines[i]));
             }
+
+            // The Remix map hides part of the shards in the Old One's Tree as well.
+            if (tsorcRevampWorld.RemixMap)
+            {
+                int remixIndex = firstTooltipIndex + adventureLines.Length;
+                tooltips.Insert(remixIndex, new TooltipLine(Mod, "RemixTooltip", this.GetLocalization("RemixTooltip").Value));
+            }
         }
 
         public override bool? UseItem(Player player)

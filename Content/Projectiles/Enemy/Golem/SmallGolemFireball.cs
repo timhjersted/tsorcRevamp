@@ -9,6 +9,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Golem
         public override void SetDefaults()
         {
             Projectile.CloneDefaults(ProjectileID.Fireball);
+            Projectile.hostile = true;
+            Projectile.friendly = false;
         }
         public override void OnKill(int timeLeft)
         {

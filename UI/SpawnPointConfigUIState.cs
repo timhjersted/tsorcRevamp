@@ -57,6 +57,10 @@ namespace tsorcRevamp.UI
         private UIList npcSearchList;
         private UIScrollbar searchScrollbar;
 
+        // Row pitch of the enemy search lists, in UI pixels: 0.85-scale text (13.6px) plus the 5px gap UIList used to add.
+        // Shared with the Quick Add panel's list.
+        public const float SearchRowHeight = 19f;
+
         // Tracks whether the multi-NPC sections (configured spawns + add-enemy search) are currently attached.
         private bool lowerSectionsAttached = true;
 
@@ -564,6 +568,10 @@ namespace tsorcRevamp.UI
             npcSearchList.Top.Set(450, 0);
             npcSearchList.Width.Set(355, 0); // Wider search list
             npcSearchList.Height.Set(185, 0); // Fills remaining height
+            // Rows are gapless full-height hit targets (see PopulateSearchList). They arrive pre-sorted alphabetically,
+            // so skip UIList's default sort: UIElement.CompareTo returns 0, which scrambles the order.
+            npcSearchList.ListPadding = 0f;
+            npcSearchList.ManualSortMethod = (items) => { };
             panel.Append(npcSearchList);
 
             searchScrollbar = new UIScrollbar();
@@ -1199,9 +1207,15 @@ namespace tsorcRevamp.UI
             // Sort matching NPCs alphabetically by TypeName
             matchingNpcs.Sort((npc1, npc2) => string.Compare(npc1.TypeName, npc2.TypeName, StringComparison.OrdinalIgnoreCase));
 
+            List<UIElement> rows = new List<UIElement>();
             foreach (var npc in matchingNpcs)
             {
+                // Full-width, full-height row. A bare UIText only hit-tests its name's width and the top 13.6px
+                // of a 18.6px row pitch, so clicks on the lower half of a name, or beside it, selected nothing.
                 UIText npcItem = new UIText(npc.TypeName, 0.85f);
+                npcItem.Width.Set(0f, 1f);
+                npcItem.Height.Set(SearchRowHeight, 0f);
+                npcItem.TextOriginX = 0f;
                 npcItem.TextColor = Color.White;
                 npcItem.OnMouseOver += (UIMouseEvent evt, UIElement listeningElement) => {
                     npcItem.TextColor = Color.Gold;
@@ -1210,14 +1224,20 @@ namespace tsorcRevamp.UI
                     npcItem.TextColor = Color.White;
                 };
                 int type = npc.type;
-                npcItem.OnLeftClick += (UIMouseEvent evt, UIElement listeningElement) => {
+
+                // Select on press. OnLeftClick also needs the release inside the row, so a click that drifted
+                // while heading for the world was dropped. Placement ignores this press: the cursor is on the panel.
+                npcItem.OnLeftMouseDown += (UIMouseEvent evt, UIElement listeningElement) => {
                     var enemyUI = ModContent.GetInstance<tsorcRevamp>().EnemySelectionUI;
                     enemyUI.SelectedNpcType = type;
                     enemyUI.QuickAddMode = false; // Placing into the currently-open event, not a new quick-add event
                     Main.NewText("Selected " + npc.TypeName + " for spawning. Left click in world to place. Right click to cancel.");
                 };
-                npcSearchList.Add(npcItem);
+                rows.Add(npcItem);
             }
+
+            // One sort + layout pass. Add() re-sorts and re-measures every row per call: a long hitch for ~1000 NPCs.
+            npcSearchList.AddRange(rows);
         }
 
         public void Show()

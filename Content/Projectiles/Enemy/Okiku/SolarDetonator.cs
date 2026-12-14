@@ -70,7 +70,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             //Apply the shader, caching it as well
             if (CoreEffect == null)
             {
-                CoreEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/CatFinalStandAttack", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                CoreEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/CatFinalStandAttackPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             }
 
             starRotation += 0.02f;
@@ -88,6 +88,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             CoreEffect.Parameters["ringProgress"].SetValue(0.5f);
             CoreEffect.Parameters["fadePercent"].SetValue(attackFadePercent);
             CoreEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            CoreEffect.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(starRectangle.Size(), 6f, starRectangle.Size() / tsorcRevamp.NoiseWavy.Size()));
 
             //Apply the shader
             CoreEffect.CurrentTechnique.Passes[0].Apply();
@@ -104,6 +105,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             CoreEffect.Parameters["ringProgress"].SetValue(0.5f);
             CoreEffect.Parameters["fadePercent"].SetValue(attackFadePercent);
             CoreEffect.Parameters["time"].SetValue(-Main.GlobalTimeWrappedHourly * 3f);
+            CoreEffect.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(starRectangle.Size(), 6f, starRectangle.Size() / tsorcRevamp.NoiseWavy.Size()));
 
             //Apply the shader
             CoreEffect.CurrentTechnique.Passes[0].Apply();
@@ -159,6 +161,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             //Pass the size parameter in through the "saturation" variable, because there isn't a "size" one
             data.UseSaturation(0.05f * (size / maxSize));
             data.UseOpacity(1 - detonationPercent);
+            data.Shader.Parameters["PixelGrid"].SetValue(UsefulFunctions.PixelGrid(tsorcRevamp.NoiseTurbulent.Size() * 2.5f, 6f));
 
             //Apply the shader
             data.Apply(null);

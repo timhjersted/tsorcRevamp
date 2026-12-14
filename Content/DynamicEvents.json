@@ -1044,7 +1044,7 @@
         "CustomSouls": null
       },
       {
-        "NpcName": "tsorcRevamp/MechaDragonHead",
+        "NpcName": "tsorcRevamp/WyvernMageDiscipleHead",
         "SpawnX": 7192.0,
         "SpawnY": 364.0,
         "CustomHealth": null,
@@ -1262,6 +1262,9 @@
     "MapCondition": "AbyssPortalCustomCondition",
     "CustomAction": null,
     "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [
+      "AbyssPortal"
+    ],
     "Npcs": [
       {
         "NpcName": "tsorcRevamp/AbyssPortal",
@@ -1562,6 +1565,9 @@
     "MapCondition": "OnlyAdventureMapConditionSHM",
     "CustomAction": null,
     "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [
+      "DarkCloudPyramidFight"
+    ],
     "Npcs": [
       {
         "NpcName": "tsorcRevamp/DarkCloud",
@@ -2481,6 +2487,9 @@
     "MapCondition": "OnlyAdventureMapConditionSHM",
     "CustomAction": null,
     "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [
+      "AshCavernLeftside"
+    ],
     "Npcs": [
       {
         "NpcName": "tsorcRevamp/AncientDemon",
@@ -2508,6 +2517,9 @@
     "MapCondition": "OnlyAdventureMapConditionSHM",
     "CustomAction": null,
     "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [
+      "AshCavernRightside"
+    ],
     "Npcs": [
       {
         "NpcName": "tsorcRevamp/DarkrootSentry",
@@ -9176,6 +9188,35 @@
         "NpcName": "tsorcRevamp/EvilEye",
         "SpawnX": 3538.0,
         "SpawnY": 2146.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "eafb509b-665f-488c-9d89-58734a3e4e61",
+    "CenterX": 418.0,
+    "CenterY": 2083.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/Marik",
+        "SpawnX": 349.0,
+        "SpawnY": 2102.0,
         "CustomHealth": null,
         "CustomDamage": null,
         "CustomDefense": null,

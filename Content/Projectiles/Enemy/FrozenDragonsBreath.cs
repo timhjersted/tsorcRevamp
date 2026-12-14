@@ -110,7 +110,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             }
             Projectile.rotation += 0.3f * (float)Projectile.direction;
 
-            // The stream builds Frost while the local player is inside it (Mecha Dragon, Seath, Barrow Wights). Many particles
+            // The stream builds Frost while the local player is inside it (Wyvern Mage Disciple, Seath, Barrow Wights). Many particles
             // overlap at once, so lastFrostTick caps it at one application per game tick. OnHitPlayer can't do this: it only
             // fires when damage lands, and each particle dies on its first hit.
             if (Main.netMode != NetmodeID.Server)

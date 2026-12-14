@@ -67,45 +67,6 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.AncientDemon.DespawnHandler"), Color.Red, DustID.RedTorch);
         }
 
-        // A quarter of the boss value, like the wild Hellkite Drake: a boss pays souls once per world, a wild one on every kill.
-        const float WildSoulValue = 125000f;
-
-        /// <summary>
-        /// Spawned naturally in the Primordial Age: the same fight, but an ordinary enemy. It despawns when left behind, does not count
-        /// as a living boss (which would stop every other spawn), and its death is not a boss kill. Server-decided, synced.
-        /// </summary>
-        public bool Wild;
-
-        public override void OnSpawn(IEntitySource source)
-        {
-            if (source is EntitySource_SpawnNPC && tsorcRevampWorld.PrimordialAge)
-            {
-                Wild = true;
-                ApplyWildState();
-                NPC.netUpdate = true;
-            }
-        }
-
-        void ApplyWildState()
-        {
-            NPC.boss = false;
-            NPC.value = WildSoulValue;
-        }
-
-        protected override void SendSignatureState(BinaryWriter writer)
-        {
-            writer.Write(Wild);
-        }
-
-        protected override void ReceiveSignatureState(BinaryReader reader)
-        {
-            Wild = reader.ReadBoolean();
-            if (Wild)
-            {
-                ApplyWildState();
-            }
-        }
-
         protected override void InitializeStats()
         {
             breathDamage = 220;

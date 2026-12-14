@@ -36,12 +36,17 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             trailCollision = true;
             collisionFrequency = 5;
             noFadeOut = true;
-            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/CataluminanceTrail", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+            customEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/TaperedTrailPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
         }
+
+        private const float RibbonBlockSize = 6f;
+        private const float TipLength = 260f;
+
+        // The fraction of the ribbon each tip takes up. Measured when drawn; only clients draw, and only clients hit players.
+        private float tipFraction = 0.12f;
 
         float waitTimer = 0;
         float fixedSpeed = 1;
-        public bool FinalStandMode = false;
         Vector2 trailVelocity;
         List<Vector2> trailVelocities;
         public override void AI()
@@ -254,7 +259,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
 
         public override float CollisionWidthFunction(float progress)
         {
-            return 25;
+            // Narrows with the drawn tip, so the faded ends don't hit.
+            float tip = MathHelper.Clamp(Math.Min(progress, 1f - progress) / tipFraction, 0f, 1f);
+            return 25f * tip * (2f - tip);
         }
 
         public override void DrawBehind(int index, List<int> behindNPCsAndTiles, List<int> behindNPCs, List<int> behindProjectiles, List<int> overPlayers, List<int> overWiresUI)
@@ -276,15 +283,29 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Okiku
             //Shifts its color slightly over time
             Vector3 hslColor = Main.rgbToHsl(Color.YellowGreen);
             hslColor.X += 0.03f * (float)Math.Cos(timeFactor / 25f);
-            Color rgbColor = Main.hslToRgb(hslColor);
+            Vector3 paleColor = Main.hslToRgb(hslColor).ToVector3();
+
+            // Cubing deepens the pale yellow-green into a saturated acid green, then 2x restores its brightness.
+            Vector3 ribbonColor = paleColor * paleColor * paleColor * 2f;
+
+            Vector4 pixelGrid = TrailPixelGrid(RibbonBlockSize);
+            float drawnLength = RibbonBlockSize / pixelGrid.Z;
+
+            // The final phase's ring overlaps its own ends by about 14%. Tips shorter than that hide inside the overlap.
+            float longestTip = 0.3f;
+            if (Projectile.ai[0] == 2)
+            {
+                longestTip = 0.12f;
+            }
+
+            tipFraction = Math.Min(TipLength / drawnLength, longestTip);
 
             effect.Parameters["noiseTexture"].SetValue(tsorcRevamp.NoiseWavy);
-            effect.Parameters["fadeOut"].SetValue(0.85f);
-            effect.Parameters["finalStand"].SetValue(FinalStandMode.ToInt());
             effect.Parameters["time"].SetValue(Main.GlobalTimeWrappedHourly);
-            effect.Parameters["shaderColor"].SetValue(rgbColor.ToVector4());
-            effect.Parameters["shaderColor2"].SetValue(new Color(0.2f, 0.7f, 1f).ToVector4());
-            effect.Parameters["length"].SetValue(trailCurrentLength);
+            effect.Parameters["ribbonColor"].SetValue(ribbonColor);
+            effect.Parameters["tipScale"].SetValue(1f / tipFraction);
+            effect.Parameters["noiseLength"].SetValue(drawnLength * 0.0003f);
+            effect.Parameters["PixelGrid"].SetValue(pixelGrid);
             effect.Parameters["WorldViewProjection"].SetValue(GetWorldViewProjectionMatrix());
         }
 

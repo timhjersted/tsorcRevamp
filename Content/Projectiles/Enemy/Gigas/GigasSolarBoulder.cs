@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
@@ -50,32 +51,34 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             }
             Projectile.rotation += 0.06f * (Projectile.velocity.X >= 0f ? 1f : -1f);
 
-            //Roiling golden aura — the boulder is a miniature sun
-            for (int i = 0; i < 4; i++)
+            if (Main.dedServ)
             {
-                int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldFlame, Projectile.velocity.X * 0.2f, Projectile.velocity.Y * 0.2f, 60, default, Main.rand.NextFloat(1.8f, 2.4f));
-                Main.dust[dust].noGravity = true;
-                Main.dust[dust].velocity *= 0.3f;
+                return;
             }
-            if (Main.rand.NextBool(2))
+
+            // Spread the trail across the actual step so the faster long throws stay connected.
+            int count = Math.Max(5, (int)MathF.Ceiling(Projectile.velocity.Length() / 6f));
+            for (int i = 0; i < count; i++)
             {
-                int sparkle = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldCoin, 0f, -1f, 0, default, 1.1f);
-                Main.dust[sparkle].noGravity = true;
+                Vector2 position = Projectile.Center - Projectile.velocity * (i / (float)count);
+                position += Main.rand.NextVector2Circular(16f, 16f);
+                Dust flame = Dust.NewDustPerfect(position, DustID.GoldFlame, Projectile.velocity * 0.06f,
+                    50, default, Main.rand.NextFloat(1.1f, 1.6f));
+                flame.noGravity = true;
             }
+            Dust glint = Dust.NewDustPerfect(Projectile.Center, DustID.AncientLight, Main.rand.NextVector2Circular(2f, 2f),
+                10, Color.LightYellow, 0.88f);
+            glint.noGravity = true;
             Lighting.AddLight(Projectile.Center, 1f, 0.85f, 0.35f);
         }
 
         public override void OnKill(int timeLeft)
         {
-            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = 0.2f }, Projectile.Center);
-            UsefulFunctions.ScreenShake(Projectile.Center, 7f, 14);
-
-            //Detonation flash
-            for (int i = 0; i < 30; i++)
+            if (!Main.dedServ)
             {
-                Vector2 vel = Main.rand.NextVector2Circular(6f, 6f);
-                int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.GoldFlame, vel.X, vel.Y, 60, default, Main.rand.NextFloat(1.5f, 2.2f));
-                Main.dust[dust].noGravity = true;
+                Terraria.Audio.SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = 0.2f }, Projectile.Center);
+                UsefulFunctions.ScreenShake(Projectile.Center, 7f, 14);
+                GigasLightHand.SpawnImpactBurst(Projectile.Center);
             }
 
             if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -101,9 +104,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 
         public override bool PreDraw(ref Color lightColor)
         {
-            LoadAssets();
-
             float progress = 1f - Projectile.timeLeft / 600f;
+            DrawBoulder(Projectile.Center - Main.screenPosition, Projectile.rotation, progress, 1f);
+            return false;
+        }
+
+        internal static void DrawBoulder(Vector2 screenCenter, float rotation, float progress, float scale)
+        {
+            LoadAssets();
             Texture2D primary = macroNoise.Value;
 
             Main.spriteBatch.End();
@@ -126,14 +134,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
                 effect.Parameters["Opacity"].SetValue(0.92f);
                 effect.Parameters["Time"].SetValue(Main.GlobalTimeWrappedHourly);
                 effect.Parameters["Progress"].SetValue(MathHelper.Clamp(progress, 0f, 1f));
-                effect.Parameters["DrawSize"].SetValue(new Vector2(88f));
+                effect.Parameters["DrawSize"].SetValue(new Vector2(88f * scale));
                 effect.Parameters["PixelBlockSize"].SetValue(2f);
                 effect.CurrentTechnique.Passes[0].Apply();
 
                 // The 88px VFX shell leaves room for the irregular corona. Its dense furnace body
                 // stays concentrated around the existing 36px hostile projectile; no mechanics change.
-                Main.EntitySpriteDraw(primary, Projectile.Center - Main.screenPosition, null, Color.White,
-                    Projectile.rotation, primary.Size() * 0.5f, new Vector2(88f / primary.Width),
+                Main.EntitySpriteDraw(primary, screenCenter, null, Color.White,
+                    rotation, primary.Size() * 0.5f, new Vector2(88f * scale / primary.Width),
                     SpriteEffects.None, 0);
             }
             finally
@@ -146,10 +154,9 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             // Solid meteor mass over the procedural furnace shell: preserve its native colour while
             // exposing the moving shader through it at exactly 80% opacity.
             Texture2D meteor = meteorTexture.Value;
-            Main.EntitySpriteDraw(meteor, Projectile.Center - Main.screenPosition, null,
-                new Color(255, 255, 255, 204), Projectile.rotation, meteor.Size() * 0.5f,
-                1f, SpriteEffects.None, 0);
-            return false;
+            Main.EntitySpriteDraw(meteor, screenCenter, null,
+                new Color(255, 255, 255, 204), rotation, meteor.Size() * 0.5f,
+                scale, SpriteEffects.None, 0);
         }
     }
 }

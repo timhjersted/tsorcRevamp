@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -10,64 +9,42 @@ using Terraria.ModLoader;
 namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 {
     ///<summary>
-    ///Gigas consecrated ground: a lingering patch of golden fire left by slam landings and solar
-    ///boulder impacts. Same invisible-projectile/dust approach as AcidPool, in holy gold.
-    ///ai[0] = custom lifetime in ticks (0 = default); ai[1] = size variant; ai[2] = visual column
-    ///scale. Each instance is one terrain tile wide, so a fire field follows individual hill tiles.
+    ///One terrain tile of solar light.
+    ///ai[0] overrides the lifetime in ticks. ai[1] supplies the server's column height in pixels.
     ///</summary>
     class GigasConsecratedGround : ModProjectile
     {
         public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
 
         public const int PatchWidth = 16; // one terrain tile per module
-        public const int SlamHeight = 32; // twice the former 16px damaging fire height
-        public const int BoulderHeight = 64; // four tiles tall: a boulder impact needs a real vertical fire zone
-        public const int SlamSpanTiles = 12; // 192px, three times the former 64px patch
-        public const int BoulderSpanTiles = 16; // 256px, four times the former 64px patch
+        public const int MinHeight = 2 * PatchWidth;
+        public const int BoulderHeight = 4 * PatchWidth;
+        public const int SlamSpanTiles = 24;
+        public const int LedgeSpanTiles = 12;
+        public const int BoulderSpanTiles = 16;
         public const int SlamVariant = 1;
         public const int BoulderVariant = 2;
+        public const int LedgeVariant = 3;
         public const int PatchLifetime = 5 * 60;
-        const string TextureRoot = "tsorcRevamp/Textures/Noise/";
+        const int SolarFrames = 48;
+        const int SolarFadeTicks = 24;
 
-        static Asset<Effect> groundEffect;
-        static Asset<Texture2D> macroNoise;
-        static Asset<Texture2D> detailNoise;
+        static Asset<Texture2D> solarAtlas;
 
         int Lifetime => Projectile.ai[0] > 0f ? (int)Projectile.ai[0] : PatchLifetime;
-        int Variant => (int)Projectile.ai[1];
-        int PatchHeight => HeightForVariant(Variant);
-        bool IsBoulderFire => Variant == BoulderVariant;
-        float ColumnScale => Projectile.ai[2] > 0f ? Projectile.ai[2] : 1f;
-        float VisualWidth => (IsBoulderFire ? 52f : 60f) * ColumnScale;
-        float VisualHeight => (IsBoulderFire ? 180f : 152f) * ColumnScale;
+        int PatchHeight => Projectile.ai[1] > 0f ? (int)Projectile.ai[1] : MinHeight;
 
-        public static int HeightForVariant(int variant) => variant == BoulderVariant ? BoulderHeight : SlamHeight;
-
-        /// <summary>Stable organic interior variation, with deliberate 2/3 and 1/3 end caps.</summary>
-        public static float ColumnScaleForField(int offset, int spanTiles, int variant)
+        public override void SetStaticDefaults()
         {
-            int leftEdgeDistance = offset + spanTiles / 2;
-            int rightEdgeDistance = spanTiles / 2 - 1 - offset;
-            int edgeDistance = Math.Min(leftEdgeDistance, rightEdgeDistance);
-            if (edgeDistance <= 0) return 1f / 3f;
-            if (edgeDistance == 1) return 2f / 3f;
-
-            int hash = Math.Abs(offset * 37 + spanTiles * 19 + variant * 53) % 7;
-            return 0.88f + hash * 0.04f;
-        }
-
-        static void LoadAssets()
-        {
-            groundEffect ??= ModContent.Request<Effect>("tsorcRevamp/Effects/GigasConsecratedGround", AssetRequestMode.ImmediateLoad);
-            macroNoise ??= ModContent.Request<Texture2D>(TextureRoot + "SmoothNoise", AssetRequestMode.ImmediateLoad);
-            detailNoise ??= ModContent.Request<Texture2D>(TextureRoot + "Turbulence_06-512x512", AssetRequestMode.ImmediateLoad);
+            ProjectileID.Sets.DontAttachHideToAlpha[Type] = true;
         }
 
         public override void SetDefaults()
         {
+            Projectile.hide = true;
             Projectile.hostile = true;
             Projectile.width = PatchWidth;
-            Projectile.height = SlamHeight;
+            Projectile.height = MinHeight;
             Projectile.tileCollide = false;
             Projectile.aiStyle = 0;
             Projectile.penetrate = -1;
@@ -77,43 +54,38 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 
         public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
         {
-            // NewProjectile assigns AI before OnSpawn. Preserve the authored ground-aligned center
-            // while applying the mode's collision height.
-            Vector2 center = Projectile.Center;
-            Projectile.width = PatchWidth;
-            Projectile.height = PatchHeight;
-            Projectile.Center = center;
+            // Only the creator receives a center. Peers receive a top-left position
+            // that already accounts for the chosen height, so keep it fixed in AI.
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                Vector2 center = Projectile.Center;
+                Projectile.height = PatchHeight;
+                Projectile.Center = center;
+            }
             Projectile.timeLeft = Lifetime;
         }
 
         public override void AI()
         {
             Projectile.velocity = Vector2.Zero;
+            Projectile.height = PatchHeight;
+            if (Main.dedServ)
+            {
+                return;
+            }
 
-            // Taller columns gain density through count, not oversized square dust. Interior plumes
-            // average 1.5 (Slam) / 2 (Boulder) at 0.70-1.25 scale; tapered ends stay sparse.
-            int plumeCount = ColumnScale >= 0.85f && Main.rand.NextBool(2) ? 2 : 1;
-            if (IsBoulderFire && ColumnScale >= 0.85f && Main.rand.NextBool(2))
+            int age = Lifetime - Projectile.timeLeft;
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)SolarFadeTicks, 0f, 1f);
+            Vector3 light = new Vector3(0.96f, 0.73f, 0.24f);
+            Lighting.AddLight(Projectile.Bottom - Vector2.UnitY * 4f, light * fade);
+
+            if (age == 0)
             {
-                plumeCount++;
+                GigasSolarMote.Emit(Projectile.Bottom, Projectile.height, 5);
             }
-            for (int i = 0; i < plumeCount; i++)
+            else if (Projectile.timeLeft > GigasSolarMote.Lifetime && Main.rand.NextFloat() < 0.16f * fade)
             {
-                Vector2 pos = new Vector2(Projectile.Center.X + Main.rand.NextFloat(-VisualWidth * 0.32f, VisualWidth * 0.32f), Projectile.Bottom.Y - Main.rand.NextFloat(VisualHeight * 0.85f));
-                int dust = Dust.NewDust(pos, 4, 4, DustID.GoldFlame, 0f, -1f, 70, default,
-                    Main.rand.NextFloat(0.70f, IsBoulderFire ? 1.25f : 1.10f));
-                Main.dust[dust].noGravity = true;
-                Main.dust[dust].velocity = new Vector2(Main.rand.NextFloat(-0.35f, 0.35f), Main.rand.NextFloat(-3.1f, -1.2f));
-            }
-            //Occasional bright sparkle drifting up — fades as the patch ages
-            float remaining = Projectile.timeLeft / (float)Lifetime;
-            if (Main.rand.NextFloat() < 0.5f * remaining)
-            {
-                Vector2 pos = new Vector2(Projectile.Center.X + Main.rand.NextFloat(-VisualWidth * 0.28f, VisualWidth * 0.28f), Projectile.Bottom.Y - Main.rand.NextFloat(VisualHeight));
-                int sparkle = Dust.NewDust(pos, 4, 4, DustID.GoldCoin, 0f, -1.5f, 0, default, 0.75f);
-                Main.dust[sparkle].noGravity = true;
-                Main.dust[sparkle].velocity *= 0.2f;
-                Main.dust[sparkle].velocity.Y = -1.4f;
+                GigasSolarMote.Emit(Projectile.Bottom, Projectile.height, 1);
             }
         }
 
@@ -122,8 +94,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
             target.AddBuff(BuffID.OnFire, 3 * 60);
         }
 
-        // The lower flame tongues can disappear into the ground instead of layering over tiles;
-        // the existing dust remains on Terraria's normal particle layer above this shader.
+        // Both fields sit behind the terrain and actors. Glints use the normal dust layer.
         public override void DrawBehind(int index, List<int> behindNPCsAndTiles, List<int> behindNPCs,
             List<int> behindProjectiles, List<int> overPlayers, List<int> overWiresUI)
         {
@@ -132,51 +103,138 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Gigas
 
         public override bool PreDraw(ref Color lightColor)
         {
-            LoadAssets();
-            Texture2D primary = macroNoise.Value;
-            float remaining = MathHelper.Clamp(Projectile.timeLeft / (float)Lifetime, 0f, 1f);
+            solarAtlas ??= ModContent.Request<Texture2D>(UsefulFunctions.RefactorableFilepath(typeof(GigasConsecratedGround)) + "_Solar",
+                AssetRequestMode.ImmediateLoad);
+            int age = Lifetime - Projectile.timeLeft;
+            float fade = MathHelper.Clamp(Projectile.timeLeft / (float)SolarFadeTicks, 0f, 1f);
 
-            Main.spriteBatch.End();
-            Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
-                DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
+            // Pick one of three ray shapes and a loop phase from the terrain column.
+            // Overlapping throws on the same tile follow the same path.
+            int tile = (int)(Projectile.Center.X / PatchWidth);
+            int hash = (tile * 151) ^ (tile * 73 >> 2);
+            int seed = hash % SolarFrames;
+            int style = (hash / SolarFrames) % 3;
+            int count = Projectile.height / PatchWidth;
+            Vector2 floor = Projectile.BottomLeft - Main.screenPosition;
+            floor = floor.Floor();
+            Texture2D atlas = solarAtlas.Value;
+            Color beamTint = new Color(255, 255, 255, 214) * fade;
+            Color glowTint = new Color(255, 255, 255, 42) * fade;
 
-            GraphicsDevice graphicsDevice = Main.instance.GraphicsDevice;
-            Texture previousTexture = graphicsDevice.Textures[1];
-            SamplerState previousSampler = graphicsDevice.SamplerStates[1];
-            try
+            for (int i = 0; i < count; i++)
             {
-                graphicsDevice.Textures[1] = detailNoise.Value;
-                graphicsDevice.SamplerStates[1] = SamplerState.LinearWrap;
+                // Each strip has a foot, repeatable shaft, two-piece crown and
+                // a short crown for a two-tile pillar without a shaft.
+                int part = 1;
+                if (i == 0)
+                {
+                    part = 0;
+                }
+                else if (i == count - 1)
+                {
+                    part = count == 2 ? 4 : 3;
+                }
+                else if (i == count - 2)
+                {
+                    part = 2;
+                }
 
-                Effect effect = groundEffect.Value;
-                effect.CurrentTechnique = effect.Techniques["GigasConsecratedGround"];
-                effect.Parameters["OuterColor"].SetValue(new Color(92, 50, 3).ToVector3());
-                effect.Parameters["MiddleColor"].SetValue(new Color(255, 183, 20).ToVector3());
-                effect.Parameters["CoreColor"].SetValue(new Color(255, 249, 190).ToVector3());
-                effect.Parameters["Opacity"].SetValue(0.94f);
-                effect.Parameters["Time"].SetValue(Main.GlobalTimeWrappedHourly);
-                effect.Parameters["Remaining"].SetValue(remaining);
-                effect.Parameters["Phase"].SetValue(Projectile.identity * 0.173f);
-                effect.Parameters["DrawSize"].SetValue(new Vector2(VisualWidth, VisualHeight));
-                effect.Parameters["PixelBlockSize"].SetValue(2f);
-                effect.CurrentTechnique.Passes[0].Apply();
+                // Light travels two pixels per frame. Delay each tile by eight
+                // frames so a highlight crosses the join without restarting.
+                int delay = i * 8 % SolarFrames;
+                int frame = (age / 2 + seed + SolarFrames - delay) % SolarFrames;
+                int column = style * 5 + part;
+                Rectangle source = new Rectangle(column * PatchWidth, frame * PatchWidth, PatchWidth, PatchWidth);
+                Vector2 position = floor - Vector2.UnitY * ((i + 1) * PatchWidth);
 
-                float groundEmbed = IsBoulderFire ? 38f : 12f;
-                // The sharp damage column is one tile wide and PatchHeight tall. The filtered shell
-                // overlaps its neighbours only decoratively. Its low fade extends into the tile,
-                // so the visible flame reaches the surface without ending in a flat horizontal cut.
-                Main.EntitySpriteDraw(primary, new Vector2(Projectile.Center.X, Projectile.Bottom.Y + groundEmbed - VisualHeight / 2f) - Main.screenPosition, null, Color.White,
-                    0f, primary.Size() * 0.5f, new Vector2(VisualWidth / primary.Width, VisualHeight / primary.Height),
-                    SpriteEffects.None, 0);
+                // The right half holds the dim amber halo. Its lower alpha lets
+                // the background show through without washing out the core.
+                Rectangle halo = source;
+                halo.X += atlas.Width / 2;
+                Main.EntitySpriteDraw(atlas, position, halo, glowTint,
+                    0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+                Main.EntitySpriteDraw(atlas, position, source, beamTint,
+                    0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+
+                // Full height is dangerous immediately. Send a brighter front up
+                // the already visible column in the first two ticks per tile.
+                int pulse = age - 2 * i;
+                if (pulse >= 0 && pulse < 7)
+                {
+                    float strength = (1f - pulse / 7f) * fade;
+                    Color flash = new Color(255, 251, 185, 0) * strength;
+                    Main.EntitySpriteDraw(atlas, position, source, flash,
+                        0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+                }
             }
-            finally
-            {
-                graphicsDevice.Textures[1] = previousTexture;
-                graphicsDevice.SamplerStates[1] = previousSampler;
-            }
-
-            UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
             return false;
+        }
+    }
+
+    // Landing, shockwave and lingering sparks share the vanilla gold dust art.
+    // Own their movement so no vanilla acceleration carries them above the rays.
+    public class GigasSolarMote : ModDust
+    {
+        public override string Texture => "Terraria/Images/Dust";
+        public const int Lifetime = 15;
+
+        internal static void Emit(Vector2 floor, int height, int count)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            int type = ModContent.DustType<GigasSolarMote>();
+            for (int i = 0; i < count; i++)
+            {
+                // Stay in the bright lower two thirds, even under a short animated tip.
+                // Vanilla draws an 8px dust cell about position + (4,4).
+                float rise = 4f;
+                if (count == 1)
+                {
+                    rise = Main.rand.NextFloat(4f, height * 0.3f);
+                }
+                float peak = Main.rand.NextFloat(height * 0.40f, height * 0.65f);
+                Vector2 center = floor + new Vector2(Main.rand.NextFloat(-5f, 5f), -rise);
+                Vector2 velocity = new Vector2(Main.rand.NextFloat(-0.09f, 0.09f), (rise - peak) / Lifetime);
+                int sprite = DustID.AncientLight;
+                float scale = Main.rand.NextFloat(0.65f, 0.92f);
+                if (i % 3 == 1)
+                {
+                    sprite = DustID.GoldFlame;
+                    scale = Main.rand.NextFloat(0.9f, 1.24f);
+                }
+                else if (i % 3 == 2)
+                {
+                    sprite = DustID.GoldCoin;
+                }
+
+                Dust mote = Dust.NewDustPerfect(center - new Vector2(4f), type, velocity, 0, default, scale);
+                int x = sprite % 100 * 10;
+                int y = sprite / 100 * 30 + Main.rand.Next(3) * 10;
+                mote.frame = new Rectangle(x, y, 8, 8);
+                mote.noGravity = true;
+                mote.noLight = true;
+            }
+        }
+
+        public override bool Update(Dust dust)
+        {
+            dust.position += dust.velocity;
+            dust.rotation += 0.08f;
+            dust.alpha += 255 / Lifetime;
+            if (dust.alpha >= 255)
+            {
+                dust.active = false;
+            }
+            return false;
+        }
+
+        public override Color? GetAlpha(Dust dust, Color lightColor)
+        {
+            float opacity = 1f - dust.alpha / 255f;
+            return new Color(255, 231, 115, 45) * opacity;
         }
     }
 }

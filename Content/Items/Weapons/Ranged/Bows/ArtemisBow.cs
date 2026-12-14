@@ -1,7 +1,9 @@
 using System;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
@@ -59,6 +61,17 @@ namespace tsorcRevamp.Content.Items.Weapons.Ranged.Bows
             Item.UseSound = SoundID.Item7;
             Item.shootSpeed = 21f;
             Item.useAmmo = AmmoID.Arrow;
+        }
+
+        public override bool PreDrawInInventory(SpriteBatch spriteBatch, Vector2 position, Rectangle frame, Color drawColor, Color itemColor, Vector2 origin, float scale)
+        {
+            // Fit the bow along the slot diagonal. Shift the pivot toward the string to center the rotated tips.
+            Texture2D texture = TextureAssets.Item[Type].Value;
+            origin.X -= 7f;
+            float iconScale = scale * 1.3f;
+
+            spriteBatch.Draw(texture, position, frame, drawColor, -MathHelper.PiOver4, origin, iconScale, SpriteEffects.None, 0f);
+            return false;
         }
 
         public override bool AltFunctionUse(Player player)

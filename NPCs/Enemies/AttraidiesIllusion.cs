@@ -23,7 +23,7 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Enemies
 {
-    class AttraidiesIllusion : PuppetNPC
+    class AttraidiesIllusion : PuppetNPC, IRuneBladeCaster
     {
         // Attack spec: staff-only caster. Oracle Volley 40t tell / 5x12t shots / 32t recovery;
         // Oracle Fan 36t / 3 simultaneous shots over 40 degrees / 40t recovery;
@@ -32,7 +32,7 @@ namespace tsorcRevamp.NPCs.Enemies
         // Demon Spirit Volley (ported from the deleted Attraidies Manifestation) 50t overhead tell / 3 homing DemonSpirits
         // 14t apart from the tip, 4 below 50% life / 48t recovery; Venom Orb (also ported) flies up to its hover point
         // first, then 50t tell / one lobbed IllusionVenomOrb landing 64px past the player, two below 50% / 48t recovery.
-        // Raw projectile damage: Oracle 7, crystal and rune 12, spirit 15, venom 12; all x HardmodeDamageMultiplier in Hardmode.
+        // Expert hits before defense: Oracle 28, crystal and rune 48, spirit 60, venom 48; all x HardmodeDamageMultiplier in Hardmode.
         // The dedicated projectiles reuse existing art; their full lifecycles are independent of shared spells.
         private enum Spell : byte { OracleVolley, OracleFan, SuspendedCrystal, Mirrorstep, EchoShot, RuneBlade, DemonSpiritVolley, VenomOrb }
         private readonly struct SpellSpec
@@ -55,12 +55,12 @@ namespace tsorcRevamp.NPCs.Enemies
         };
 
         // ── Ported Manifestation spells ──
-        // Damage before the Hardmode multiplier. Hardmode doubles every spell, matching the old Manifestation's step-up.
-        private const int OracleDamage = 7;
-        private const int CrystalDamage = 12;
-        private const int RuneDamage = 12;
-        private const int SpiritDamage = 15;
-        private const int VenomDamage = 12;
+        // Expert hit before defense and before the Hardmode multiplier. Hardmode doubles every spell, matching the old Manifestation's step-up.
+        private const int OracleDamage = 28;
+        private const int CrystalDamage = 48;
+        private const int RuneDamage = 48;
+        private const int SpiritDamage = 60;
+        private const int VenomDamage = 48;
         private const float HardmodeDamageMultiplier = 2f;
 
         // Demon Spirit Volley: spirits leave the tip 14t apart. DemonSpirit homes at 4.5px/t, so the 200px minimum range
@@ -83,6 +83,17 @@ namespace tsorcRevamp.NPCs.Enemies
         // Telegraph aim tracking turns at most this far per tick (radians, ~5.7 deg = ~340 deg/s). Stops the staff snapping
         // when the player crosses over or under the Illusion; still fast enough to track any dodge in the 24t before lock.
         private const float AimTurnPerTick = 0.1f;
+
+        // Facing dead zones while he aims from almost straight above or below the target. Inside them he keeps his
+        // current facing; without them the aim crossing vertical flipped him left and right every few ticks.
+        // 0.34 is the aim's sideways share at 20 degrees off vertical; 24px is the Rune Blade's sideways margin.
+        private const float AimFacingDeadZone = 0.34f;
+        private const float RuneFacingDeadZone = 24f;
+
+        // Laugh: at least 25s apart, then a 1-in-600 chance per tick (about 10s more on average). Sound only.
+        private const int LaughMinGapTicks = 1500;
+        private const int LaughChancePerTick = 600;
+        private int _laughCooldown = LaughMinGapTicks;
 
         private readonly List<Spell> _spellBag = new List<Spell>();
         private Spell _spell, _lastSpell = Spell.EchoShot;
@@ -311,11 +322,13 @@ namespace tsorcRevamp.NPCs.Enemies
                 {
                     // Rune Blade Conjuration drives its staff pose from RuneBladeConjuration.Tell rather than _aim,
                     // so face the player directly instead of lagging behind the slow lead-point turn.
-                    if (target.Center.X > NPC.Center.X)
+                    float sideways = target.Center.X - NPC.Center.X;
+
+                    if (sideways > RuneFacingDeadZone)
                     {
                         _facing = 1;
                     }
-                    else if (target.Center.X < NPC.Center.X)
+                    else if (sideways < -RuneFacingDeadZone)
                     {
                         _facing = -1;
                     }
@@ -333,12 +346,12 @@ namespace tsorcRevamp.NPCs.Enemies
                         _aim = turnedAngle.ToRotationVector2();
                     }
 
-                    // Straight up/down reads the same for either facing, so an exactly vertical aim keeps the current one.
-                    if (_aim.X > 0f)
+                    // A near-vertical aim reads the same for either facing, so inside the dead zone he keeps the current one.
+                    if (_aim.X > AimFacingDeadZone)
                     {
                         _facing = 1;
                     }
-                    else if (_aim.X < 0f)
+                    else if (_aim.X < -AimFacingDeadZone)
                     {
                         _facing = -1;
                     }
@@ -600,7 +613,7 @@ namespace tsorcRevamp.NPCs.Enemies
             if (Main.netMode == NetmodeID.MultiplayerClient) return;
             if (!NPC.HasValidTarget) return;
             _aimLocked = true;
-            if (IsRune) { NPC.netUpdate = true; return; } // staff gesture first; the blade follows at tick 40
+            if (IsRune) { NPC.netUpdate = true; return; } // the blade forms at BladeSpawnTick and cuts at tick 40
             if (_spell == Spell.SuspendedCrystal)
             {
                 if (PortalSafe(_portal))
@@ -638,12 +651,21 @@ namespace tsorcRevamp.NPCs.Enemies
                     NPC.direction = NPC.spriteDirection = _facing;
                     NPC.netUpdate = true;
                 }
+                // Form the blade early: it hangs frozen over the caster until the cut starts at SweepTicks.
+                if (tick == RuneBladeConjuration.BladeSpawnTick && step < _runeCount && NPC.HasValidTarget)
+                {
+                    bool underhand = RuneBladeConjuration.Underhand(_runeFirstUnderhand, step);
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + RuneBladeConjuration.GripOffset(RuneBladeConjuration.BladeSweep(underhand, 0f), _facing),
+                        Vector2.Zero, ModContent.ProjectileType<IllusionRuneBlade>(), ScaledDamage(RuneDamage), 0f, Main.myPlayer,
+                        NPC.whoAmI, _facing * (underhand ? 2 : 1), -RuneBladeConjuration.HangTicks);
+                }
+
                 if (tick == RuneBladeConjuration.SweepTicks && step < _runeCount)
                 {
                     bool underhand = RuneBladeConjuration.Underhand(_runeFirstUnderhand, step);
 
-                    // Always conjure the opening blade (step 0) after the full tell + staff sweep; only cancel
-                    // follow-up cuts (step > 0) when the player has genuinely disengaged out of reach.
+                    // The opening cut (step 0) always goes through; only cancel follow-up cuts (step > 0) when the player
+                    // has genuinely disengaged out of reach. Leaving the attack phase dissolves the hanging blade.
                     if (step > 0 && !RuneCanReach(underhand))
                     {
                         _runeLowHover = false;
@@ -661,9 +683,6 @@ namespace tsorcRevamp.NPCs.Enemies
 
                     _runeStride = (Main.player[NPC.target].Center.X - NPC.Center.X) * _facing > 72f ? RuneCastSpeed * _facing : 0f;
                     NPC.netUpdate = true;
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center + RuneBladeConjuration.Offset(underhand, _facing),
-                        Vector2.Zero, ModContent.ProjectileType<IllusionRuneBlade>(), ScaledDamage(RuneDamage), 0f, Main.myPlayer,
-                        NPC.whoAmI, _facing * (underhand ? 2 : 1));
                 }
                 return;
             }
@@ -705,14 +724,14 @@ namespace tsorcRevamp.NPCs.Enemies
         }
 
         // Hardmode doubles every spell, matching the step-up the old Manifestation had.
-        private static int ScaledDamage(int baseDamage)
+        private static int ScaledDamage(int expertHit)
         {
             if (Main.hardMode)
             {
-                return (int)(baseDamage * HardmodeDamageMultiplier);
+                expertHit = (int)(expertHit * HardmodeDamageMultiplier);
             }
 
-            return baseDamage;
+            return EnemyDamage.Projectile(expertHit);
         }
 
         private void FireOracle(Vector2 velocity)
@@ -806,7 +825,7 @@ namespace tsorcRevamp.NPCs.Enemies
             }
         }
         protected override void ModifyAdditionalPhaseWeaponRotation(ref float weaponRotation) => weaponRotation = StaffRotation;
-        internal bool RuneBladeChannelActive => IsRune && Phase == AttackPhase.MagicAttack
+        public bool RuneBladeChannelActive => IsRune && Phase == AttackPhase.MagicAttack
             && NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer <= 0;
 
         private bool RuneCanReach(bool underhand)
@@ -815,12 +834,13 @@ namespace tsorcRevamp.NPCs.Enemies
             Player target = Main.player[NPC.target];
             if (!target.active || target.dead || (target.Center.X - NPC.Center.X) * _facing < 0f
                 || !Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1)) return false;
-            Vector2 pivot = NPC.Center + RuneBladeConjuration.Offset(underhand, _facing);
-            float start = RuneBladeConjuration.Sweep(underhand, 0f), end = RuneBladeConjuration.Sweep(underhand, 15f);
+            float start = RuneBladeConjuration.BladeSweep(underhand, 0f), end = RuneBladeConjuration.BladeSweep(underhand, 15f);
             int samples = (int)Math.Ceiling(Math.Abs(end - start) / MathHelper.ToRadians(4f));
             for (int i = 0; i <= samples; i++)
             {
-                Vector2 direction = RuneBladeConjuration.WorldAngle(MathHelper.Lerp(start, end, i / (float)samples), _facing).ToRotationVector2();
+                float bladeAngle = MathHelper.Lerp(start, end, i / (float)samples);
+                Vector2 pivot = NPC.Center + RuneBladeConjuration.GripOffset(bladeAngle, _facing);
+                Vector2 direction = RuneBladeConjuration.WorldAngle(bladeAngle, _facing).ToRotationVector2();
                 float point = 0f;
                 if (Collision.CheckAABBvLineCollision(target.Hitbox.TopLeft(), target.Hitbox.Size(),
                     pivot + direction * 14f, pivot + direction * (RuneBladeConjuration.Reach + 36f), 10f, ref point))
@@ -1042,10 +1062,10 @@ namespace tsorcRevamp.NPCs.Enemies
                 int elapsed = MagicAttackTicks - PhaseTimer;
                 int tick = elapsed % RuneBladeConjuration.StepTicks;
                 int step = elapsed / RuneBladeConjuration.StepTicks;
-                // Repeat tells form the next spawn site; the staff gesture then traces that same arc.
+                // Repeat tells form the next spawn site; once the blade is there it sheds its own dust.
                 bool underhand = RuneBladeConjuration.Underhand(_runeFirstUnderhand, tick >= 96 ? step + 1 : step);
-                if (tick < RuneBladeConjuration.SweepTicks || tick >= 96)
-                    GatherDust(NPC.Center + RuneBladeConjuration.Offset(underhand, _facing), RuneColor, 18f);
+                if (tick < RuneBladeConjuration.BladeSpawnTick || tick >= 96)
+                    GatherDust(NPC.Center + RuneBladeConjuration.GripOffset(RuneBladeConjuration.BladeSweep(underhand, 0f), _facing), RuneColor, 18f);
             }
             if (Flight != null && Flight.IsAirborne && Main.GameUpdateCount % 3 == 0)
             {
@@ -1061,13 +1081,21 @@ namespace tsorcRevamp.NPCs.Enemies
             }
             if (!IsEcho && IsNeutral && NPC.life <= NPC.lifeMax * 0.33f && Main.GameUpdateCount % 5 == 0)
                 GatherDust(NPC.Center, CrystalColor, 18f);
-            if (Main.rand.NextBool(360)) SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/Custom/EvilLaugh2") with { Volume = 1.1f }, NPC.Center);
+            if (_laughCooldown > 0)
+            {
+                _laughCooldown--;
+            }
+            else if (Main.rand.NextBool(LaughChancePerTick))
+            {
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/Custom/EvilLaugh2") with { Volume = 1.1f }, NPC.Center);
+                _laughCooldown = LaughMinGapTicks;
+            }
         }
         protected override void DoMagicTelegraphVFX(float progress)
         {
             if (Main.dedServ) return;
             GatherDust(StaffTipWorld, MagicTelegraphFlashColor, MathHelper.Lerp(20f, 5f, progress));
-            if (IsRune) GatherDust(NPC.Center + RuneBladeConjuration.Offset(_runeFirstUnderhand, _facing), RuneColor, 20f);
+            if (IsRune) GatherDust(NPC.Center + RuneBladeConjuration.GripOffset(RuneBladeConjuration.BladeSweep(_runeFirstUnderhand, 0f), _facing), RuneColor, 20f);
             if (_spell == Spell.SuspendedCrystal) GatherDust(_portal, CrystalColor, MathHelper.Lerp(28f, 10f, progress));
         }
         private static void GatherDust(Vector2 point, Color color, float radius)

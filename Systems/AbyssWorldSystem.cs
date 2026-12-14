@@ -24,6 +24,7 @@ namespace tsorcRevamp.Systems
     {
         public const int EntryDurationTicks = 8 * 60;
         public const int DawnStepDurationTicks = 6 * 60;
+        public const int BlackoutRevealDurationTicks = 3 * 60;
         public const int NightCycleTicks = 9 * 60 * 60;
         public const int RequiredBossCount = 6;
 
@@ -31,6 +32,8 @@ namespace tsorcRevamp.Systems
         private static readonly double[] NightTimes = { 16200, 19800, 23400, 27000, 29700, 31800, 32340 };
         private static int[] requiredBossTypes = Array.Empty<int>();
         private static int entryTicksRemaining;
+        // Cosmetic and unsynced: each client counts down its own fade from black after the entry ends.
+        private static int blackoutRevealTicksRemaining;
         private static float visualStage = -1f;
         private static int nightCycleTicks;
         private static int moonEventTicks;
@@ -45,6 +48,27 @@ namespace tsorcRevamp.Systems
             ? MathHelper.SmoothStep(0f, 1f, 1f - entryTicksRemaining / (float)EntryDurationTicks) : 0f;
         public static float Darkness => Main.gameMenu ? 0f
             : EntryProgress * (1f - 0.15f * Math.Max(0f, visualStage));
+
+        // How much of the surface sky and background is hidden behind solid black. Only the entry uses it: it peaks as
+        // the clock jumps to midnight, hiding the jump, then clears to show the night sky. 0 for the rest of the Abyss.
+        public static float BlackoutOpacity
+        {
+            get
+            {
+                if (Main.gameMenu || !Active)
+                {
+                    return 0f;
+                }
+
+                if (entryTicksRemaining > 0)
+                {
+                    return EntryProgress;
+                }
+
+                float revealRemaining = blackoutRevealTicksRemaining / (float)BlackoutRevealDurationTicks;
+                return MathHelper.SmoothStep(0f, 1f, revealRemaining);
+            }
+        }
 
         public static bool IsRequiredBoss(int npcType) => Array.IndexOf(requiredBossTypes, npcType) >= 0;
         public static int RequiredBossesDowned
@@ -91,6 +115,7 @@ namespace tsorcRevamp.Systems
         private static void ResetState()
         {
             entryTicksRemaining = 0;
+            blackoutRevealTicksRemaining = 0;
             visualStage = -1f;
             nightCycleTicks = 0;
             moonEventTicks = 0;
@@ -187,6 +212,7 @@ namespace tsorcRevamp.Systems
 
             if (entryTicksRemaining > 0)
             {
+                blackoutRevealTicksRemaining = BlackoutRevealDurationTicks;
                 entryTicksRemaining--;
                 if (entryTicksRemaining == 0 && Main.netMode != NetmodeID.MultiplayerClient)
                 {
@@ -195,6 +221,10 @@ namespace tsorcRevamp.Systems
                     PinClock();
                     SyncWorld();
                 }
+            }
+            else if (blackoutRevealTicksRemaining > 0)
+            {
+                blackoutRevealTicksRemaining--;
             }
 
             PinClock();
@@ -251,9 +281,10 @@ namespace tsorcRevamp.Systems
         public override void ModifySunLightColor(ref Color tileColor, ref Color backgroundColor)
         {
             // Modify sky illumination only: torches, spells and other local lights retain their normal strength.
+            // The sky and background keep their natural night brightness, so the pinned clock alone lightens them.
             float darkness = Darkness;
             tileColor = Color.Lerp(tileColor, new Color(18, 20, 30), darkness);
-            backgroundColor = Color.Lerp(backgroundColor, new Color(3, 4, 10), darkness);
+            backgroundColor = Color.Lerp(backgroundColor, new Color(3, 4, 10), BlackoutOpacity);
         }
 
         private static void SyncWorld()

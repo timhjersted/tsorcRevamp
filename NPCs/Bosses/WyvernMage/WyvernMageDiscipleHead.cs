@@ -16,7 +16,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
     [AutoloadBossHead]
-    class MechaDragonHead : ModNPC, IStaggerable, IWormStaggerHead
+    class WyvernMageDiscipleHead : ModNPC, IStaggerable, IWormStaggerHead
     {
 
         public override void SetStaticDefaults()
@@ -50,14 +50,14 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.value = 25000;
             despawnHandler = new NPCDespawnHandler(DustID.IceTorch);
 
-            bodyTypes = new int[] { ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
+            bodyTypes = new int[] { ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
 
                 
-                //ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
+                //ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
                 
-                ModContent.NPCType<MechaDragonBody2>(), ModContent.NPCType<MechaDragonBody3>() };
+                ModContent.NPCType<WyvernMageDiscipleBody2>(), ModContent.NPCType<WyvernMageDiscipleBody3>() };
 
         }
 
@@ -94,7 +94,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
             //Generic Worm Part Code:
             NPC.behindTiles = true;
-            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<MechaDragonHead>(), bodyTypes, ModContent.NPCType<MechaDragonTail>(), 18, -1f, 11f, 0.13f, true, false, true, false, false); //3 was 12, the speed, 18 was 23
+            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<WyvernMageDiscipleHead>(), bodyTypes, ModContent.NPCType<WyvernMageDiscipleTail>(), 18, -1f, 11f, 0.13f, true, false, true, false, false); //3 was 12, the speed, 18 was 23
 
             //Code unique to this body part:
             Color color = new Color();
@@ -206,7 +206,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
         public override bool PreKill()
         {
-            int closestSegmentID = ClosestSegment(NPC, ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody2>(), ModContent.NPCType<MechaDragonBody3>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonTail>());
+            int closestSegmentID = ClosestSegment(NPC, ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody2>(), ModContent.NPCType<WyvernMageDiscipleBody3>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleTail>());
             NPC.position = Main.npc[closestSegmentID].position; //teleport the head to the location of the closest segment before running npcloot
 
             return true;
@@ -242,7 +242,7 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 
         public string GetConditionDescription()
         {
-            return LangUtils.GetTextValue("NPCs.MechaDragonHead.Condition");
+            return LangUtils.GetTextValue("NPCs.WyvernMageDiscipleHead.Condition");
         }
     }
 }

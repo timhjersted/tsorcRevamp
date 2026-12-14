@@ -456,7 +456,7 @@ Mods: {
 			}
 
 			Curse.Taunt: 瑞德，你这狂妄的蠢货。玩弄你确实很有趣，但你真该听阿拉兹的话。
-			Arrival.Red: 好了，阿卓迪斯，让我们做个了断吧。
+			Arrival.Attraidies: 你听得见他们吗，瑞德？他们在说话。
 
 			Sorrow: {
 				Line01: 你走了很远，瑞德。我很高兴。
@@ -4595,25 +4595,26 @@ Mods: {
 				Tooltip:
 					'''
 					召唤阿卓迪斯—夺心魔王
-					终幕已至 
-					[c/ffbf00:为了找到足够数量能在冒险模式下合成这玩意的光＆暗碎片...你得去阿卓迪斯的黑暗之塔最顶端]
-					[c/00ffd4:为了找到足够数量能在冒险模式下合成这玩意的光＆暗碎片...你得去丛林的旧日之树]
+					由七位陨落神祇的冠冕熔铸而成。
+					将其带在身边，那些曾被误认作自己心声的低语便会归于沉寂。
 					'''
 				AdventureTooltip:
 					'''
 					保护你的心智免受阿卓迪斯的诅咒
 					将其带在身上，或装备在饰品栏或时装栏中，然后进入他的竞技场与他对决
-					终幕已至
-					[c/ffbf00:为了找到足够数量能在冒险模式下合成这玩意的光＆暗碎片...你得去阿卓迪斯的黑暗之塔最顶端]
+					由七位陨落神祇的冠冕熔铸而成。
+					将其带在身边，那些曾被误认作自己心声的低语便会归于沉寂。
+					[c/ffbf00:为了找到足够数量能合成这玩意的光＆暗碎片...你得去阿卓迪斯的黑暗之塔最顶端]
 					'''
+				RemixTooltip: "[c/00ffd4:你还得去丛林的旧日之树寻找...]"
 			}
 
 			MindflayerIllusionRelic: {
 				DisplayName: 夺心魔王幻象之遗物
 				Tooltip:
 					'''
-					用于迎接终结
-					阿卓迪斯笑了：[c/ff08ff:“好吧，瑞德，我现在要结束这一场游戏了。面对我！”]
+					召唤真正的阿卓迪斯
+					世上已无人记得阿卓迪斯与生俱来的面容。这件遗物却记得。
 					'''
 			}
 
@@ -9842,6 +9843,21 @@ Mods: {
 				// Tooltip: ""
 			}
 
+			SlograHeadpiece: {
+				// DisplayName: Slogra's Skull
+				// Tooltip: ""
+			}
+
+			SlograRibcage: {
+				// DisplayName: Slogra's Ribcage
+				// Tooltip: ""
+			}
+
+			SlograLegs: {
+				// DisplayName: Slogra's Talons
+				// Tooltip: ""
+			}
+
 			FireLurkerHeadpiece: {
 				// DisplayName: Fire Lurker Headpiece
 				// Tooltip: ""
@@ -10287,7 +10303,7 @@ Mods: {
 
 			VesselOfSoulsBag: {
 				// DisplayName: Vessel Of Souls Bag
-				// Tooltip: ""
+				// Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			TenthDamageTomb: {
@@ -12051,6 +12067,7 @@ Mods: {
 			DragonMeteor.DisplayName: 龙陨
 			DragonsBreath.DisplayName: 龙息
 			EarthTrident.DisplayName: 大地之戟
+			// CapturedTrident.DisplayName: Spectral Trident
 			EnemyArrowOfBard.DisplayName: 吟游诗人之箭
 			EnemyBioSpitBall.DisplayName: 酸液
 			EnemyBlackFire.DisplayName: 黑焱
@@ -12233,6 +12250,7 @@ Mods: {
 			// AcidPool.DisplayName: Acid Pool
 			// GigasShockwave.DisplayName: Gigas Shockwave
 			// GigasNovaRing.DisplayName: Wrath of Gold
+			// GigasLanceHitbox.DisplayName: Holy Lance
 			// GigasHeavenlySpear.DisplayName: Heavenly Spear
 			// GigasSunPillar.DisplayName: Sun Pillar
 			// GigasConsecratedGround.DisplayName: Consecrated Ground
@@ -13022,6 +13040,7 @@ Mods: {
 			// AncientFireAxeFireColumn.DisplayName: Owl's Greataxe Fire Column
 			// AncientFireAxeFireBurst.DisplayName: Owl's Greataxe Fire Burst
 			// IllusionRuneBlade.DisplayName: Illusion Rune Blade
+			// RuneBladeLunge.DisplayName: Rune Blade
 			// IllusionOracle.DisplayName: Illusion Oracle
 			// IllusionCrystal.DisplayName: Illusion Crystal
 			// CrystalKnightAnchor.DisplayName: Crystal Knight Anchor
@@ -13333,6 +13352,10 @@ Mods: {
 				Condition: 当斯洛格拉死后掉落
 			}
 
+			// CapturedGaibon.DisplayName: Captured Soul of Gaibon
+			// CapturedSlogra.DisplayName: Captured Soul of Slogra
+			// CapturedEmber.DisplayName: Spectral Fireball
+
 			Slogra: {
 				DisplayName: 斯洛格拉-迷失的深渊魂灵
 				DespawnHandler: 斯洛格拉重回深渊...
@@ -13362,7 +13385,8 @@ Mods: {
 			Attraidies: {
 				DisplayName: 阿卓迪斯
 				DespawnHandler: 伴随着你的死亡，阴影笼罩于世...
-				Quote: 我真惊讶你挺到了现在，瑞德。但我玩够了，让我来结束这一切吧...
+				Quote: 他们全都来了，瑞德。你看。
+				LastWords: 事已成……道路已开……
 				Thought: 你感受到了阿卓迪斯的黑暗力量...
 				Flight: 星球大地的伟力将你托举向天空，并赐予你力量来终结他！
 				Weightless: 你突然感到不再受重力的限制...
@@ -13388,13 +13412,14 @@ Mods: {
 			OldAttraidies.DisplayName: (旧版) 阿卓迪斯
 			OldAttraidiesFragment.DisplayName: (旧版) 阿卓迪斯分身
 			AttraidiesFragment.DisplayName: 阿卓迪斯分身
+			AttraidiesDuelCopy.DisplayName: 阿卓迪斯
 			AttraidiesMimic.DisplayName: 阿卓迪斯
 			DamnedSoul.DisplayName: 堕落灵魂
 
 			DarkShogunMask: {
 				DisplayName: 夺心魔王幻象
 				DespawnHandler: 你被阿卓迪斯杀死了...
-				Quote: 你是个傻瓜，瑞德。你认为你能打败我吗？...
+				Quote: 啊……他们知道你的名字。
 			}
 
 			DarkDragonMask: {
@@ -13415,7 +13440,7 @@ Mods: {
 			Okiku: {
 				DisplayName: 夺心魔王幻象
 				DespawnHandler: 你被阿卓迪斯杀死了...
-				Quote: 你干得漂亮，瑞德。但是没完，小子！
+				Quote: 想击打水面，便请便吧。月亮不会为之所扰。
 				NoGravitation: 多么可怕的夜晚，你的重力buff被驱散了...
 			}
 
@@ -13615,17 +13640,17 @@ Mods: {
 				Enrage: 正所谓鸟急奔树狗急跳墙，悲伤因为受到大量伤害而戾气横生...
 			}
 
-			MechaDragonBody.DisplayName: 机械飞龙
-			MechaDragonBody2.DisplayName: 机械飞龙
-			MechaDragonBody3.DisplayName: 机械飞龙
+			WyvernMageDiscipleBody.DisplayName: 机械飞龙
+			WyvernMageDiscipleBody2.DisplayName: 机械飞龙
+			WyvernMageDiscipleBody3.DisplayName: 机械飞龙
 
-			MechaDragonHead: {
+			WyvernMageDiscipleHead: {
 				DisplayName: 机械飞龙
 				Condition: 飞龙法师死后掉落
 			}
 
-			MechaDragonLegs.DisplayName: 机械飞龙
-			MechaDragonTail.DisplayName: 机械飞龙
+			WyvernMageDiscipleLegs.DisplayName: 机械飞龙
+			WyvernMageDiscipleTail.DisplayName: 机械飞龙
 
 			WyvernMage: {
 				DisplayName: 飞龙法师

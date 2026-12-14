@@ -82,6 +82,10 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         private const int FinalStandPhase = 3;
         private const int IntroTicks = 120;
+
+        // The pre-puppet final body.
+        private const int FinalFormHitboxSize = 100;
+
         private const int MoveGapTicks = 90;
         private const int DeathHiddenTick = 150;
         private const int DeathStrikeAfterTick = 400;
@@ -90,6 +94,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         // The old body drew at 1.2x and the aura kept that size; the puppet itself is scaled separately.
         private const float AuraDrawScale = 1.2f;
+        internal const float AuraBlockSize = 6f;
 
         private const int DetonatorLeadTicks = 30;
         private const int VolleyThrowLeadTicks = ThrowTicks;
@@ -107,13 +112,13 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         private const float PullSpeed = 10f;
         private const int SharedLifeHitInterval = 20;
 
-        private const int PoisonTrailDamage = 40;
-        private const int BlackFireDamage = 35;
-        private const int StardustLaserDamage = 45;
-        private const int NebulaShotDamage = 35;
-        private const int SolarDetonationDamage = 45;
-        private const int LightningStrikeDamage = 35;
-        private const int DarkLaserDamage = 45;
+        private static readonly int PoisonTrailDamage = EnemyDamage.Projectile(160);
+        private static readonly int BlackFireDamage = EnemyDamage.Projectile(140);
+        private static readonly int StardustLaserDamage = EnemyDamage.Projectile(180);
+        private static readonly int NebulaShotDamage = EnemyDamage.Projectile(140);
+        private static readonly int SolarDetonationDamage = EnemyDamage.Projectile(180);
+        private static readonly int LightningStrikeDamage = EnemyDamage.Projectile(140);
+        private static readonly int DarkLaserDamage = EnemyDamage.Projectile(180);
 
         private static readonly Color PoisonColor = Color.YellowGreen;
         private static readonly Color NebulaColor = new Color(235, 90, 200);
@@ -151,7 +156,6 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         // Local aura animation.
         private float baseRadius;
         private float collapseSpeed;
-        private float baseFade;
         private float fadeInPercent;
         private float ringCollapse;
         private float auraExpandedSize;
@@ -189,6 +193,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         protected override NPCDespawnHandler DespawnHandler => despawnHandler;
         protected override Color TeleportFlashColor => VoidColor;
+
         internal override float BodyOpacity
         {
             get
@@ -212,7 +217,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void SetDefaults()
         {
-            ApplyBodyDefaults();
+            ApplyBodyDefaults(FinalFormHitboxSize, FinalFormHitboxSize);
             NPC.npcSlots = 10;
             NPC.defense = 25;
             NPC.timeLeft = 22500;
@@ -331,7 +336,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 if (authority)
                 {
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<BossDeath>(), 0, 0, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero, ModContent.ProjectileType<BossDeath>(), 0, 0, Main.myPlayer, 0, 0, BossDeath.Pixelated);
                     DrawNextMove();
                     AttackTimer = 0;
                     RequestNetworkSnapshot();
@@ -565,9 +570,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         private void ShowTeleportTell(Vector2 arrivalPoint, Color color)
         {
-            GatherDust(NPC.Center, color, 34f);
-            GatherDust(arrivalPoint, color, 34f);
-            GatherDust(arrivalPoint, color, 18f);
+            GatherTeleportDust(NPC.Center, color);
+            GatherTeleportDust(arrivalPoint, color);
+            GatherTeleportDust(arrivalPoint, color);
         }
 
         // ── Shared move pieces ──────────────────────────────────────────────
@@ -866,7 +871,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
                 if (timer % 2 == 0 && timer > 120 && IsAuthority)
                 {
-                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, Main.rand.NextVector2CircularEdge(8, 8), ModContent.ProjectileType<ObscureShot>(), DarkLaserDamage, .5f, Main.myPlayer);
+                    Vector2 velocity = Main.rand.NextVector2CircularEdge(8, 8);
+                    int shotType = ModContent.ProjectileType<ObscureShot>();
+                    Projectile.NewProjectileDirect(NPC.GetSource_FromThis(), NPC.Center, velocity, shotType, DarkLaserDamage, .5f, Main.myPlayer, ai1: ObscureShot.Eclipse);
                 }
             }
 
@@ -1028,7 +1035,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             }
             else if (segmentTick < StardustBeamTick)
             {
-                SetPose(AttraidiesPose.Conduct);
+                SetPose(AttraidiesPose.Channel);
             }
             else if (segmentTick < StardustTeleportTellStart || segmentIndex == 2)
             {
@@ -1138,7 +1145,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
             if (timer < 90)
             {
-                SetPose(AttraidiesPose.Conduct);
+                SetPose(AttraidiesPose.Channel);
                 GatherDust(StaffTip, NebulaColor, 18f);
             }
             else if (timer > 90 && timer % 120 >= 90)
@@ -1189,7 +1196,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
             if (timer < SolarVortexOrbTick)
             {
-                SetPose(AttraidiesPose.Conduct);
+                SetPose(AttraidiesPose.Channel);
                 GatherDust(StaffTip, VortexColor, 18f);
                 GatherDust(StaffTip, SolarColor, 18f);
                 return;
@@ -1343,7 +1350,9 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
         /// <summary>Runs where the hit is decided. While fragments exist one projectile may damage the pool once per 20 ticks.</summary>
         internal static bool SharedLifeAllowsHit(Projectile projectile)
         {
-            if (!NPC.AnyNPCs(ModContent.NPCType<AttraidiesFragment>()))
+            // Only while a life-sharing copy is out: a piercing shot may then hit one body of the pair per interval.
+            bool copiesOut = NPC.AnyNPCs(ModContent.NPCType<AttraidiesFragment>()) || NPC.AnyNPCs(ModContent.NPCType<AttraidiesDuelCopy>());
+            if (!copiesOut)
             {
                 return true;
             }
@@ -1364,35 +1373,21 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             sharedHitTimeLeft[slot] = projectile.timeLeft;
         }
 
-        public override bool? CanBeHitByProjectile(Projectile projectile)
-        {
-            if (!SharedLifeAllowsHit(projectile))
-            {
-                return false;
-            }
-
-            return base.CanBeHitByProjectile(projectile);
-        }
-
-        public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
-        {
-            base.OnHitByProjectile(projectile, hit, damageDone);
-            RecordSharedLifeHit(projectile);
-        }
-
         // ── Aura ────────────────────────────────────────────────────────────
         private static void EnsureAuraEffect()
         {
             if (auraEffect == null || auraEffect.IsDisposed)
             {
-                auraEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesAura", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
+                auraEffect = ModContent.Request<Effect>("tsorcRevamp/Effects/AttraidiesAuraPixelated", ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
             }
         }
 
-        private static void DrawAuraLayers(Vector2 worldCenter, Color[] colors, float radius, float drawScale, float ringProgress, float fade, float sizeFactor, float colorClock, float whiteBlend)
+        private static void DrawAuraLayers(Vector2 worldCenter, Color[] colors, float radius, float drawScale, float ringProgress, float sizeFactor, float colorClock, float whiteBlend, float blockSize)
         {
             Rectangle baseRectangle = new Rectangle(0, 0, (int)radius, (int)radius);
             Vector2 baseOrigin = baseRectangle.Size() / 2f;
+            Vector2 sourceFraction = baseRectangle.Size() / tsorcRevamp.NoiseTurbulent.Size();
+            Vector4 pixelGrid = UsefulFunctions.PixelGrid(baseRectangle.Size() * drawScale, blockSize, sourceFraction);
 
             for (int i = 0; i < colors.Length; i++)
             {
@@ -1401,19 +1396,18 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 primaryColor = Color.Lerp(primaryColor, Color.White, whiteBlend);
                 secondColor = Color.Lerp(secondColor, Color.White, whiteBlend);
 
-                auraEffect.Parameters["textureSize"].SetValue(tsorcRevamp.NoiseTurbulent.Width);
-                auraEffect.Parameters["effectSize"].SetValue(baseRectangle.Size());
+                auraEffect.Parameters["PixelGrid"].SetValue(pixelGrid);
                 auraEffect.Parameters["effectColor1"].SetValue(UsefulFunctions.ShiftColor(primaryColor, colorClock).ToVector4());
                 auraEffect.Parameters["effectColor2"].SetValue(UsefulFunctions.ShiftColor(secondColor, colorClock).ToVector4());
                 auraEffect.Parameters["ringProgress"].SetValue(ringProgress);
-                auraEffect.Parameters["fadePercent"].SetValue(fade);
-                auraEffect.Parameters["scaleFactor"].SetValue(sizeFactor);
+                auraEffect.Parameters["noiseScale"].SetValue(new Vector2(sizeFactor, sizeFactor * 3f) / baseRectangle.Size());
                 auraEffect.Parameters["time"].SetValue(Main.GlobalTimeWrappedHourly * 0.05f * 0.5f);
-                auraEffect.Parameters["colorSplitAngle"].SetValue(MathHelper.TwoPi / colors.Length);
+                auraEffect.Parameters["wedgeCount"].SetValue((float)colors.Length);
+                // The shader turns each color's wedge, not the quad, so all of them stay on one upright block grid.
+                auraEffect.Parameters["wedgeOffset"].SetValue(0.5f - i / (float)colors.Length);
                 auraEffect.CurrentTechnique.Passes[0].Apply();
 
-                float layerRotation = MathHelper.TwoPi * i / colors.Length;
-                Main.EntitySpriteDraw(tsorcRevamp.NoiseTurbulent, worldCenter - Main.screenPosition, baseRectangle, Color.White, layerRotation, baseOrigin, drawScale, SpriteEffects.None, 0);
+                Main.EntitySpriteDraw(tsorcRevamp.NoiseTurbulent, worldCenter - Main.screenPosition, baseRectangle, Color.White, 0f, baseOrigin, drawScale, SpriteEffects.None, 0);
             }
         }
 
@@ -1423,7 +1417,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
             EnsureAuraEffect();
             Main.spriteBatch.End();
             Main.spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Additive, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
-            DrawAuraLayers(worldCenter, FinalStandColors, AuraRadius, drawScale, 0.25f, 0.45f, 25f, Main.GameUpdateCount / 25f, 0f);
+            DrawAuraLayers(worldCenter, FinalStandColors, AuraRadius, drawScale, 0.25f, 25f, Main.GameUpdateCount / 25f, 0f, 2f);
             UsefulFunctions.RestartSpritebatch(ref Main.spriteBatch);
         }
 
@@ -1459,7 +1453,7 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                     whiteBlend = MathHelper.Clamp(attackSwitchDelay / (float)MoveGapTicks, 0f, 1f);
                 }
 
-                DrawAuraLayers(NPC.Center, CurrentAuraColors, AuraRadius * introFactor, AuraDrawScale, baseRadius * introFactor, baseFade / introFactor, 25f * introFactor, effectTimer / 25f, whiteBlend);
+                DrawAuraLayers(NPC.Center, CurrentAuraColors, AuraRadius * introFactor, AuraDrawScale, baseRadius * introFactor, 25f * introFactor, effectTimer / 25f, whiteBlend, AuraBlockSize);
                 RestoreNpcBatch();
             }
 
@@ -1486,16 +1480,13 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
                 ringCollapse /= collapseSpeed;
             }
 
-            float intensityMinimum = 0.77f;
             float radiusMinimum = 0.06f;
 
             if (FightPhase == FinalStandPhase)
             {
-                intensityMinimum = 0.45f;
                 radiusMinimum = 0.25f;
             }
 
-            baseFade = Math.Min(baseFade + 0.02f, intensityMinimum);
             baseRadius = Math.Max(baseRadius - 0.01f, radiusMinimum);
         }
 
@@ -1621,6 +1612,12 @@ namespace tsorcRevamp.NPCs.Bosses.Attraidies
 
         public override void OnKill()
         {
+            // His last words, ahead of the portal message. Skipped in the Primordial Age, where no portal opens.
+            if (!tsorcRevampWorld.PrimordialAge)
+            {
+                UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Attraidies.LastWords"), 175, 75, 255);
+            }
+
             if (!tsorcRevampWorld.SuperHardMode)
             {
                 UsefulFunctions.BroadcastText(LangUtils.GetTextValue("NPCs.Attraidies.Portal"), new Color(255, 255, 60));

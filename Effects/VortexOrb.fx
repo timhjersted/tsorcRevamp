@@ -1,3 +1,5 @@
+#include "PixelShaderCommon.fxh"
+
 sampler uImage0 : register(s0);
 sampler uImage1 : register(s1);
 texture noiseTexture;
@@ -28,6 +30,8 @@ matrix WorldViewProjection;
 float fadeOut;
 float time;
 float4 shaderColor;
+// 2px/4px block filter: xy = blocks per unit of the incoming coords, zw = 1 / blocks across the quad.
+float4 PixelGrid;
 
 struct VertexShaderInput
 {
@@ -55,7 +59,7 @@ VertexShaderOutput MainVS(in VertexShaderInput input)
 
 float4 MainPS(VertexShaderOutput input) : COLOR0
 {
-    float2 uv = input.TextureCoordinates;
+    float2 uv = PixelateShaderUV(input.TextureCoordinates, PixelGrid);
     
     //Calculate how close the current pixel is to the center line of the screen
     float intensity = 1.0 - abs(uv.y - 0.5);

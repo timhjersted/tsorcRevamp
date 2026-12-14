@@ -19,6 +19,9 @@ namespace tsorcRevamp.NPCs.Special
         }
 
         private const string AttraidiesName = "Cutscenes.Speakers.Attraidies";
+
+        // A story figure, not a boss form: keeps the 1x body.
+        protected override float FormScale => BodyScale;
         private const string RedName = "Cutscenes.Speakers.Red";
         private const string VoiceName = "Cutscenes.Speakers.Voice";
         private const int LineCount = 16;

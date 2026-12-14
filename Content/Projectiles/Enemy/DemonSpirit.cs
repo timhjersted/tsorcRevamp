@@ -14,6 +14,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         const float ExplosionDustRadius = 128f;
         const float ArcOffset = 160f;
 
+        // Homing steers by turning, never by snapping the velocity onto the target: a snap overshoots the player and
+        // reverses every tick, flipping the sprite back and forth on top of them. Within CoastRadius it stops steering
+        // and flies straight through, then curves back round at up to TurnPerTick (0.1 rad, about a 45px turn radius).
+        const float TurnPerTick = 0.1f;
+        const float CoastRadius = 40f;
+
         public override void SetDefaults()
         {
             Projectile.width = 38;
@@ -147,15 +153,26 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
                 }
 
                 Vector2 newMove = targetPoint - Projectile.Center;
-                float distanceTo = (float)Math.Sqrt(newMove.X * newMove.X + newMove.Y * newMove.Y);
+                float distanceTo = newMove.Length();
                 if (distanceTo < distance)
                 {
                     move = newMove;
                     distance = distanceTo;
                 }
 
-                Projectile.velocity.X = (move.X / distance) * speed;
-                Projectile.velocity.Y = (move.Y / distance) * speed;
+                float heading = Projectile.velocity.ToRotation();
+                if (Projectile.velocity == Vector2.Zero)
+                {
+                    heading = move.ToRotation();
+                }
+
+                if (distance > CoastRadius)
+                {
+                    float wanted = move.ToRotation();
+                    heading = heading.AngleTowards(wanted, TurnPerTick);
+                }
+
+                Projectile.velocity = heading.ToRotationVector2() * speed;
             }
             #endregion
         }

@@ -49,7 +49,9 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         // ── Core stats ───────────────────────────────────────────────────────────
         const int PrimeLifeMax = 1500000;
         const int PrimeSoulValue = 3000000;
-        const int PrimeMeleeDamage = 120;
+        // Real Expert damage per hit, before defense.
+        const int PrimeMeleeExpertHit = 480;
+        const int PrimeAdvanceContactExpertHit = 120;
         const float SetPieceDamageMult = 1.25f;
         const float SecondPhaseHealth = 0.60f;
         const float ThirdPhaseHealth = 0.25f;
@@ -60,6 +62,11 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         static readonly float[] RecoveryMults = { 0.75f, 0.62f, 0.5f };
         static readonly float[] UnderOverStrikeMults = { 1.25f, 1.4f, 1.5f };
         static readonly float[] ThreeHitStrikeMults = { 1.25f, 1.3f, 1.3f };
+        // Cleave, Guillotine and Backhand Step. Their old V2 clips struck 1.25x / 1.5x / 1.5x faster than
+        // Gwyn's full-health clip; Phase II now steps up to 1.4x first.
+        static readonly float[] StandingCutStrikeMults = { 1.25f, 1.4f, 1.5f };
+        static readonly int[] CleaveTells = { 26, 24, 22 };
+        static readonly int[] GuillotineTells = { 44, 40, 40 };
         static readonly int[] ComboChances = { 86, 90, 94 };
         static readonly int[] FlurryRecoveries = { 135, 110, 90 };
         static readonly int[] FlurryTells = { 44, 40, 40 };
@@ -95,7 +102,8 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         // ── Identity and inherited tuning ────────────────────────────────────────
         protected override bool TooEarly => false;
         protected override bool HalfHealthMovesUnlocked => true;
-        protected override int MeleeDamage => PrimeMeleeDamage;
+        protected override int MeleeExpertHit => PrimeMeleeExpertHit;
+        protected override int AdvanceContactExpertHit => PrimeAdvanceContactExpertHit;
         protected override int MeleeComboChance => ComboChances[PhaseIndex];
         protected override float RainOfDeathStartRange => PrimeRainStartRange;
         protected override float[] NovaHealthThresholds => PrimeNovaThresholds;
@@ -171,7 +179,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         // below Gwyn's pool length match Gwyn. New V2 twins are real pool entries because clients resolve
         // clips by pool index. Prime's own entries start right after Gwyn's, wherever that ends, so adding a
         // Gwyn combo can't collide with them.
-        const int TwinRoleCount = 5; // Cleave, Guillotine, Judgment, Riposte, Backhand
+        const int TwinRoleCount = 2; // Judgment Guillotine, Riposte Counter: Gwyn's only V2 clips
         static readonly int SecondPhaseTwinStart = BaseComboPool.Length;
         static readonly int ThirdPhaseTwinStart = SecondPhaseTwinStart + TwinRoleCount;
         static readonly int FalseDawnIndex = ThirdPhaseTwinStart + TwinRoleCount;
@@ -185,6 +193,10 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
 
         const string FalseDawnName = "False Dawn";
         const string SolarChainName = "Solar Chain";
+        const float FalseDawnStepIn = 56f;
+        // Prime's own timing: excluded from the phase rescale, so only Gwyn's half-health pass applies.
+        const int SolarChainTelegraphTicks = 21;
+        const int SolarChainRecoveryTicks = 13;
 
         // Sunspin turns at a fixed rate, so 21 attack ticks is about 337 degrees and stays inside one roll.
         const int PrimeSunspinTicks = 21;
@@ -198,20 +210,14 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         // windup, active, recovery per role. Hit windows are fractions of active, so live time follows it.
         static readonly int[,] SecondPhaseClipTimings =
         {
-            { 24, 16, 10 },
-            { 40, 20, 36 },
             { 55, 22, 36 },
             { 18, 17, 26 },
-            { 20, 12, 10 },
         };
 
         static readonly int[,] ThirdPhaseClipTimings =
         {
-            { 22, 16, 9 },
-            { 40, 20, 36 },
             { 51, 20, 36 },
             { 18, 17, 26 },
-            { 20, 12, 10 },
         };
 
         static readonly PuppetAttackClip[][] PhaseClips = BuildPhaseClips();
@@ -228,7 +234,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
 
             for (int role = 0; role < TwinRoleCount; role++)
             {
-                PuppetAttackClip halfHealthClip = BaseComboPool[CB_CLEAVE_HALF + role].RuntimeV2Clip;
+                PuppetAttackClip halfHealthClip = BaseComboPool[CB_JUDGMENT_HALF + role].RuntimeV2Clip;
                 clips[0][role] = halfHealthClip;
                 clips[1][role] = RetimedClip(halfHealthClip, halfHealthClip.Name,
                     SecondPhaseClipTimings[role, 0], SecondPhaseClipTimings[role, 1], SecondPhaseClipTimings[role, 2]);
@@ -259,11 +265,11 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
 
             MeleeComboStep[] flurrySteps =
             {
-                FlurrySwipe(ComboMotion.UnderhandArc, FlurryTelegraphTicks, 0.8f, 1.1f, FlurrySwipePush),
-                FlurrySwipe(ComboMotion.OverheadArc, 0, 0.8f, 1.1f, FlurrySwipePush),
-                FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipePush),
-                FlurrySwipe(ComboMotion.OverheadArc, 0, 0.8f, 1.1f, FlurrySwipePush),
-                FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipePush),
+                FlurrySwipe(ComboMotion.UnderhandArc, FlurryTelegraphTicks, 0.8f, 1.1f, FlurrySwipeStepIn),
+                FlurrySwipe(ComboMotion.OverheadArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
+                FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
+                FlurrySwipe(ComboMotion.OverheadArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
+                FlurrySwipe(ComboMotion.UnderhandArc, 0, 0.8f, 1.1f, FlurrySwipeStepIn),
                 FlurryLeap(0, 1.3f),
             };
             flurrySteps[FlurryBreatherStepIndex].PostStepPause = FlurryBreatherPauseTicks;
@@ -271,11 +277,11 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
 
             for (int role = 0; role < TwinRoleCount; role++)
             {
-                MeleeCombo secondTwin = CopyCombo(sourcePool[CB_CLEAVE_HALF + role]);
+                MeleeCombo secondTwin = CopyCombo(sourcePool[CB_JUDGMENT_HALF + role]);
                 secondTwin.RuntimeV2Clip = PhaseClips[1][role];
                 pool[SecondPhaseTwinStart + role] = secondTwin;
 
-                MeleeCombo thirdTwin = CopyCombo(sourcePool[CB_CLEAVE_HALF + role]);
+                MeleeCombo thirdTwin = CopyCombo(sourcePool[CB_JUDGMENT_HALF + role]);
                 thirdTwin.RuntimeV2Clip = PhaseClips[2][role];
                 pool[ThirdPhaseTwinStart + role] = thirdTwin;
             }
@@ -284,7 +290,8 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
             // Poses -1.62 -> 2.29 rad: 224 degree envelope, about 180 live. Tell 46t on screen: 20t raise,
             // glint, 26t hold. Authored 10/45 becomes 8/36 through the shared x1.25: peak about 29 deg/t,
             // live 15t. A roll at the glint ends at 22, inside its 22-30 gap, as the blade goes live at 26.
-            // Reach 1.14 keeps this a blade-only cut with no fire crescent. Recovery 20t after a 29t tail.
+            // Reach 1.14 keeps this a blade-only cut with no fire crescent. Steps in up to 56px.
+            // Recovery 20t after a 29t tail.
             pool[FalseDawnIndex] = new MeleeCombo
             {
                 Name = FalseDawnName,
@@ -295,19 +302,23 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
                 RecoveryTicks = 27,
                 Steps = new[]
                 {
-                    WeightedSwordSwing(ComboMotion.OverheadArc, 40, 10, 45, 7f, 0, 1.4f, 1.14f, 0.6f),
+                    WeightedSwordSwing(ComboMotion.OverheadArc, 40, 10, 45, 7f, 0, 1.4f, 1.14f, FalseDawnStepIn),
                 },
             };
 
-            // Solar Chain timing: 24t tell, 8t live of 12 active, 10t recovery. With the 6t teleport gap
-            // the next live window starts about 43t after this one ends, so each link is separately rollable.
-            MeleeCombo solarChain = CopyCombo(sourcePool[CB_BACKHAND_HALF]);
+            // Solar Chain timing sheet: Backhand Step's rising cut (1.95 -> -1.62, ~164° live) after each
+            // teleport. Tell 21 authored = 24t on screen. Gwyn's half-health pass turns 7/30 k7 into 6/24:
+            // peak ~38°/t, live 10t, 20t tail, recovery 13 x 0.75 = 10t. With the 6t teleport gap the next
+            // live window starts about 60t after this one ends, so each link is separately rollable. Steps in
+            // up to 80px; checked at release like every standing cut, so a link the target outran feints.
+            MeleeCombo solarChain = CopyCombo(sourcePool[CB_BACKHAND]);
             solarChain.Name = SolarChainName;
             solarChain.BaseWeight = 2;
             solarChain.Preferred = ComboRangeBand.Any;
             solarChain.CooldownAfterUse = 0;
             solarChain.InitialFlashColor = Color.Gold;
-            solarChain.RuntimeV2Clip = RetimedClip(PhaseClips[0][4], SolarChainName, 24, 12, 10);
+            solarChain.RecoveryTicks = SolarChainRecoveryTicks;
+            solarChain.Steps[0].TelegraphTicks = SolarChainTelegraphTicks;
             pool[SolarChainIndex] = solarChain;
 
             return pool;
@@ -316,13 +327,13 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         protected override int HealthVariant(int comboIndex)
         {
             int halfHealthIndex = base.HealthVariant(comboIndex);
-            bool isTwinRole = halfHealthIndex >= CB_CLEAVE_HALF && halfHealthIndex <= CB_BACKHAND_HALF;
+            bool isTwinRole = halfHealthIndex >= CB_JUDGMENT_HALF && halfHealthIndex <= CB_RIPOSTE_HALF;
             if (!isTwinRole || _primePhase == PrimePhase.First)
             {
                 return halfHealthIndex;
             }
 
-            int role = halfHealthIndex - CB_CLEAVE_HALF;
+            int role = halfHealthIndex - CB_JUDGMENT_HALF;
             int twinStart = SecondPhaseTwinStart;
             if (_primePhase == PrimePhase.Third)
             {
@@ -373,10 +384,12 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
                 combo.Steps[0].TelegraphTicks = ThirdPhaseVerdictTelegraphTicks;
             }
 
-            // Lord's Verdict's strike is timed to the giant sword's slam, so no phase rescale.
+            // Lord's Verdict's strike is timed to the giant sword's slam, so no phase rescale. Solar Chain's
+            // links are paced against the teleport gap, so they keep Gwyn's half-health timing in every phase.
             bool usesAuthoredTiming = combo.RuntimeV2Clip != null
                 || combo.Steps == null
                 || combo.Name == FalseDawnName
+                || combo.Name == SolarChainName
                 || isVerdict;
             if (usesAuthoredTiming)
             {
@@ -385,6 +398,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
 
             // Gwyn's pass already applied x1.25 strike and x0.75 recovery, except on the Flurry.
             bool isFlurry = combo.Name == WrathFlurryName;
+            bool isStandingCut = combo.Name == CleaveName || combo.Name == GuillotineName || combo.Name == BackhandStepName;
             float totalStrikeMult = HalfHealthStrikeSpeedMult;
             if (isFlurry || combo.Name == UnderOverName)
             {
@@ -393,6 +407,10 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
             else if (combo.Name == ThreeHitName)
             {
                 totalStrikeMult = ThreeHitStrikeMults[PhaseIndex];
+            }
+            else if (isStandingCut)
+            {
+                totalStrikeMult = StandingCutStrikeMults[PhaseIndex];
             }
 
             float strikeMult = totalStrikeMult / HalfHealthStrikeSpeedMult;
@@ -439,6 +457,14 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
             else if (combo.Name == CinderfallName)
             {
                 onScreenTell = CinderfallTells[PhaseIndex];
+            }
+            else if (combo.Name == CleaveName)
+            {
+                onScreenTell = CleaveTells[PhaseIndex];
+            }
+            else if (combo.Name == GuillotineName)
+            {
+                onScreenTell = GuillotineTells[PhaseIndex];
             }
             if (onScreenTell > 0)
             {
@@ -489,6 +515,9 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         const int FalseDawnGlintDust = 28;
 
         bool FalseDawnSwinging => ComboSwinging(FalseDawnName);
+
+        // Solar Chain is a Backhand Step copy: same rising arc, and the same pose if a link feints.
+        protected override bool BackhandArcSwinging => base.BackhandArcSwinging || ComboSwinging(SolarChainName);
 
         protected override float LogicalWindupSettleFraction
         {
@@ -748,7 +777,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
         const int SecondPhaseEruptionCooldown = 420;
         const int ThirdPhaseEruptionCooldown = 300;
         const int EruptionRollChance = 45;
-        const int EruptionDamage = 70;
+        const int EruptionExpertHit = 280;
         const int EruptionPlacementTries = 14;
         const float EruptionPlayerRange = 2400f;
         const float EruptionNearPlayerSpread = 200f;
@@ -837,7 +866,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
             foreach (Vector2 landingPoint in landingPoints)
             {
                 Projectile.NewProjectile(NPC.GetSource_FromThis(), landingPoint, Vector2.Zero,
-                    ModContent.ProjectileType<PrimordialEruptionBomb>(), ScaleAttackDamage(EruptionDamage), 4f, Main.myPlayer);
+                    ModContent.ProjectileType<PrimordialEruptionBomb>(), EnemyDamage.Projectile(ScaleAttackDamage(EruptionExpertHit)), 4f, Main.myPlayer);
             }
 
             OnSummonedCastStarted(EruptionBusyTicks);
@@ -1026,7 +1055,7 @@ namespace tsorcRevamp.NPCs.Bosses.Primordial
                 if (ringDue)
                 {
                     Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, Vector2.Zero,
-                        ModContent.ProjectileType<GwynCinderNova>(), ScaleAttackDamage(NovaDamage), 10f, Main.myPlayer,
+                        ModContent.ProjectileType<GwynCinderNova>(), EnemyDamage.Projectile(ScaleAttackDamage(NovaExpertHit)), 10f, Main.myPlayer,
                         FirstDawnRingRadius, FirstDawnRingSpeed);
                 }
                 if (timer >= FirstDawnEndTick)

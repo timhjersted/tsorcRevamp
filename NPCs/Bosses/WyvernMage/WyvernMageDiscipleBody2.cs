@@ -10,10 +10,11 @@ using tsorcRevamp.Content.Projectiles.Enemy;
 
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
-    class MechaDragonBody3 : ModNPC
+    class WyvernMageDiscipleBody2 : ModNPC
     {
-        public static int[] bodyTypes;
+
         public int Timer = -120;
+        public static int[] bodyTypes;
         const int HostileFreezeBoltDamage = 72; // Real Expert damage per hit, before defense
         public override void SetStaticDefaults()
         {
@@ -43,14 +44,13 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
             NPC.noTileCollide = true;
             NPC.behindTiles = true;
             NPC.value = 25000;
-            bodyTypes = new int[] { ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonBody>(), ModContent.NPCType<MechaDragonLegs>(), ModContent.NPCType<MechaDragonBody>(),
-                ModContent.NPCType<MechaDragonBody2>(), ModContent.NPCType<MechaDragonBody3>() };
+            bodyTypes = new int[] { ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleBody>(), ModContent.NPCType<WyvernMageDiscipleLegs>(), ModContent.NPCType<WyvernMageDiscipleBody>(),
+                ModContent.NPCType<WyvernMageDiscipleBody2>(), ModContent.NPCType<WyvernMageDiscipleBody3>() };
 
         }
-
         public override bool? DrawHealthBar(byte hbPosition, ref float scale, ref Vector2 position)
         {
             return false;
@@ -60,25 +60,23 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
         {
 
             //Generic Worm Part Code:
-            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<MechaDragonHead>(), bodyTypes, ModContent.NPCType<MechaDragonTail>(), 23, -1f, 12f, 0.13f, true, false);
+            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<WyvernMageDiscipleHead>(), bodyTypes, ModContent.NPCType<WyvernMageDiscipleTail>(), 23, -1f, 12f, 0.13f, true, false);
 
             //Code unique to this body part:
             Timer++;
-
             if (!Main.npc[(int)NPC.ai[1]].active)
             {
                 NPC.life = 0;
                 for (int i = 0; i < 50; i++)
                 {
                     Color color = new Color();
-                    int dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y), NPC.width, NPC.height, 135, 0, 0, 100, color, 8.0f);
+                    int dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y - 10), NPC.width, NPC.height, 135, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
                     Main.dust[dust].noGravity = true;
+                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y - 10), NPC.width, NPC.height, 135, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
                     Main.dust[dust].noGravity = true;
-                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y), NPC.width, NPC.height, 135, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
+                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y - 10), NPC.width, NPC.height, 135, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
                     Main.dust[dust].noGravity = true;
-                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y), NPC.width, NPC.height, 135, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
-                    Main.dust[dust].noGravity = true;
-                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y), NPC.width, NPC.height, 62, Main.rand.Next(-20, 20) * 2, Main.rand.Next(-20, 20) * 2, 100, color, 4f);
+                    dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y - 10), NPC.width, NPC.height, 135, 0, 0, 100, Color.White, 2.0f);
                     Main.dust[dust].noGravity = true;
                 }
                 NPC.HitEffect(0, 10.0);
@@ -95,11 +93,18 @@ namespace tsorcRevamp.NPCs.Bosses.WyvernMage
                     rotation += Main.rand.Next(-50, 50) / 100;
                     if (Main.netMode != NetmodeID.MultiplayerClient)
                     {
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<HostileFreezeBolt>(), EnemyDamage.Projectile(HostileFreezeBoltDamage), 0f, Main.myPlayer);
+                        int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, (float)((Math.Cos(rotation) * num48) * -1), (float)((Math.Sin(rotation) * num48) * -1), ModContent.ProjectileType<HostileFreezeBolt>(), EnemyDamage.Projectile(HostileFreezeBoltDamage), 0f, Main.myPlayer);
                     }
                     Timer = 0;
                 }
                 //npc.netUpdate=true; //new
+            }
+
+            if (Main.rand.NextBool(2))
+            {
+                //int dust = Dust.NewDust(new Vector2((float)npc.position.X, (float)npc.position.Y), npc.width, npc.height, 6, 0, 0, 100, Color.White, 2.0f);
+                int dust = Dust.NewDust(new Vector2((float)NPC.position.X, (float)NPC.position.Y), NPC.width, NPC.height, Type: DustID.WhiteTorch, 0, 0, 100, Color.White, 2.0f);
+                //Main.dust[dust].noGravity = true;
             }
         }
 

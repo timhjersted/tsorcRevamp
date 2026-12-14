@@ -126,7 +126,7 @@ namespace tsorcRevamp.Utilities.Balance
         /// staminaRegenMult), the curse rolls (gear.curse / gear.powerfulCurse), per-buff uptime (encounter buffUptime), and stamina
         /// gained by source (encounter staminaGained).
         /// 9 = multi-NPC fights are one encounter named after their root boss: EncounterPresentationRegistry groups (Twins under
-        /// Cataluminance, Mecha Dragon under Wyvern Mage, Eater of Worlds body and tail now count as boss damage), bosses spawned by a
+        /// Cataluminance, Wyvern Mage Disciple under Wyvern Mage, Eater of Worlds body and tail now count as boss damage), bosses spawned by a
         /// participant join at spawn (Serris X, the Okiku chain), a fight first hit on a body segment is named after its head, and a
         /// boss bag only ends the fight when a participant dropped it and no other participant is alive. New encounter field
         /// bossesInFight; new "heartbeat" lines (play and active time every 5 minutes and on world exit).
@@ -567,7 +567,7 @@ namespace tsorcRevamp.Utilities.Balance
         /// <summary>
         /// The NPC a fight containing this one is named after. Steps: a linked body segment goes to its head (realLife); then up the
         /// spawn chain while the spawner is a living boss (Damned Soul -> Dark Shogun Mask); then to the registry group's primary if
-        /// one is alive (Retinazer -> Cataluminance, Mecha Dragon -> Wyvern Mage, any Eater of Worlds segment -> its first head).
+        /// one is alive (Retinazer -> Cataluminance, Wyvern Mage Disciple -> Wyvern Mage, any Eater of Worlds segment -> its first head).
         /// </summary>
         private static NPC FindFightRoot(NPC npc)
         {

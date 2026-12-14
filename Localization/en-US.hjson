@@ -457,7 +457,7 @@ Mods: {
 			}
 
 			Curse.Taunt: Red, you arrogant fool. It's been fun toying with you, but you should have listened to Araz.
-			Arrival.Red: Alright Attraidies, let's end this.
+			Arrival.Attraidies: Can you hear them, Red? They are speaking.
 
 			Sorrow: {
 				Line01: You've come far, Red. I'm quite pleased.
@@ -4552,25 +4552,26 @@ Mods: {
 				Tooltip:
 					'''
 					Summons Attraidies, the Mindflayer King 
-					This is it. The final battle. 
-					[c/ffbf00:To find the light and dark shards needed to craft this in adventure mode... Seek the Dark Tower of Attraidies.]
-					[c/00ffd4:If you are in the Remix map, you should also look for the Old One's Tree in the jungle...]
+					Fused from the crests of seven fallen gods.
+					Held near, it hushes the voices one had mistaken for one's own.
 					'''
 				AdventureTooltip:
 					'''
 					Shields your mind from the curse of Attraidies
 					Carry it or wear it in an accessory or vanity slot, then enter his arena to face him
-					This is it. The final battle.
-					[c/ffbf00:To find the light and dark shards needed to craft this in adventure mode... Seek the Dark Tower of Attraidies.]
+					Fused from the crests of seven fallen gods.
+					Held near, it hushes the voices one had mistaken for one's own.
+					[c/ffbf00:To find the light and dark shards needed to craft this... Seek the Dark Tower of Attraidies.]
 					'''
+				RemixTooltip: "[c/00ffd4:You should also look for the Old One's Tree in the jungle...]"
 			}
 
 			MindflayerIllusionRelic: {
 				DisplayName: Mindflayer Illusion Relic
 				Tooltip:
 					'''
-					Use this relic to summon the final battle with Attraidies. 
-					Attraidies laughs. '[c/ff08ff:Alright Red, I'm content to end this now. Face me. No more games.]'
+					Summons the true Attraidies
+					None living recall the face Attraidies was born with. The relic does.
 					'''
 			}
 
@@ -9819,6 +9820,21 @@ Mods: {
 				Tooltip: ""
 			}
 
+			SlograHeadpiece: {
+				DisplayName: Slogra's Skull
+				Tooltip: ""
+			}
+
+			SlograRibcage: {
+				DisplayName: Slogra's Ribcage
+				Tooltip: ""
+			}
+
+			SlograLegs: {
+				DisplayName: Slogra's Talons
+				Tooltip: ""
+			}
+
 			FireLurkerHeadpiece: {
 				DisplayName: Fire Lurker Headpiece
 				Tooltip: ""
@@ -10264,7 +10280,7 @@ Mods: {
 
 			VesselOfSoulsBag: {
 				DisplayName: Vessel Of Souls Bag
-				Tooltip: ""
+				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			TenthDamageTomb: {
@@ -12024,6 +12040,7 @@ Mods: {
 			DragonMeteor.DisplayName: Dragon Meteor
 			DragonsBreath.DisplayName: Dragons Breath
 			EarthTrident.DisplayName: Earth Trident
+			CapturedTrident.DisplayName: Spectral Trident
 			EnemyArrowOfBard.DisplayName: Arrow of Bard
 			EnemyBioSpitBall.DisplayName: Acid Spit
 			EnemyBlackFire.DisplayName: Black Fire
@@ -12206,6 +12223,7 @@ Mods: {
 			AcidPool.DisplayName: Acid Pool
 			GigasShockwave.DisplayName: Gigas Shockwave
 			GigasNovaRing.DisplayName: Wrath of Gold
+			GigasLanceHitbox.DisplayName: Holy Lance
 			GigasHeavenlySpear.DisplayName: Heavenly Spear
 			GigasSunPillar.DisplayName: Sun Pillar
 			GigasConsecratedGround.DisplayName: Consecrated Ground
@@ -12995,6 +13013,7 @@ Mods: {
 			AncientFireAxeFireColumn.DisplayName: Owl's Greataxe Fire Column
 			AncientFireAxeFireBurst.DisplayName: Owl's Greataxe Fire Burst
 			IllusionRuneBlade.DisplayName: Illusion Rune Blade
+			RuneBladeLunge.DisplayName: Rune Blade
 			IllusionOracle.DisplayName: Illusion Oracle
 			IllusionCrystal.DisplayName: Illusion Crystal
 			CrystalKnightAnchor.DisplayName: Crystal Knight Anchor
@@ -13306,6 +13325,10 @@ Mods: {
 				Condition: Drops if Slogra is dead
 			}
 
+			CapturedGaibon.DisplayName: Captured Soul of Gaibon
+			CapturedSlogra.DisplayName: Captured Soul of Slogra
+			CapturedEmber.DisplayName: Spectral Fireball
+
 			Slogra: {
 				DisplayName: Slogra, Lost Soul of the Depths
 				DespawnHandler: Slogra returns to the depths...
@@ -13335,7 +13358,8 @@ Mods: {
 			Attraidies: {
 				DisplayName: Attraidies
 				DespawnHandler: With your death a dark shadow falls over the world...
-				Quote: I am impressed you've made it this far, Red. But I'm done playing games. It's time to end this...
+				Quote: They're all here now, Red. Look.
+				LastWords: It is done... The way is open...
 				Thought: You feel the dark power of Attraidies flare...
 				Flight: And the power of the Earth uplift you from below, giving you the strength to finish him!
 				Weightless: You suddenly feel weightless...
@@ -13361,13 +13385,14 @@ Mods: {
 			OldAttraidies.DisplayName: Old Attraidies
 			OldAttraidiesFragment.DisplayName: Old Attraidies Fragment
 			AttraidiesFragment.DisplayName: Attraidies Fragment
+			AttraidiesDuelCopy.DisplayName: Attraidies
 			AttraidiesMimic.DisplayName: Attraidies
 			DamnedSoul.DisplayName: Damned Soul
 
 			DarkShogunMask: {
 				DisplayName: Mindflayer King
 				DespawnHandler: You've been slain at the hand of Attraidies...
-				Quote: You are a fool, Red. You think you can defeat me?...
+				Quote: Ahh, they know your name.
 			}
 
 			DarkDragonMask: {
@@ -13388,7 +13413,7 @@ Mods: {
 			Okiku: {
 				DisplayName: Mindflayer Illusion
 				DespawnHandler: You've been slain at the hand of Attraidies...
-				Quote: You've done well, Red. But it's not over yet.
+				Quote: Strike the water, if you wish. The moon is not troubled.
 				NoGravitation: What a horrible night to have your Gravitation buff dispelled...
 			}
 
@@ -13588,17 +13613,17 @@ Mods: {
 				Enrage: The Sorrow has taken damage too fast, its natural defenses activate...
 			}
 
-			MechaDragonBody.DisplayName: Wyvern Mage Disciple
-			MechaDragonBody2.DisplayName: Wyvern Mage Disciple
-			MechaDragonBody3.DisplayName: Wyvern Mage Disciple
+			WyvernMageDiscipleBody.DisplayName: Wyvern Mage Disciple
+			WyvernMageDiscipleBody2.DisplayName: Wyvern Mage Disciple
+			WyvernMageDiscipleBody3.DisplayName: Wyvern Mage Disciple
 
-			MechaDragonHead: {
+			WyvernMageDiscipleHead: {
 				DisplayName: Wyvern Mage Disciple
 				Condition: Drops if the mage is dead
 			}
 
-			MechaDragonLegs.DisplayName: Wyvern Mage Disciple
-			MechaDragonTail.DisplayName: Wyvern Mage Disciple
+			WyvernMageDiscipleLegs.DisplayName: Wyvern Mage Disciple
+			WyvernMageDiscipleTail.DisplayName: Wyvern Mage Disciple
 
 			WyvernMage: {
 				DisplayName: Wyvern Mage

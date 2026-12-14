@@ -5,6 +5,7 @@ using Terraria;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.UI;
 using tsorcRevamp.Content.Items.Accessories;
 using tsorcRevamp.Content.Items.Accessories.Damage;
 using tsorcRevamp.Content.Items.Accessories.Defensive;
@@ -705,6 +706,38 @@ namespace tsorcRevamp.Content.Items.BossBags
         }
     }
     #endregion
+
+    /// <summary>Right-clicking with a boss bag in hand opens it. Vanilla only opens bags from an inventory slot.</summary>
+    public class HeldBossBagPlayer : ModPlayer
+    {
+        // After the item check, because opening the last bag empties the slot that check is working on.
+        public override void PostItemCheck()
+        {
+            // Only the holder's machine opens it. Vanilla syncs the spawned loot and the changed slot.
+            if (Player.whoAmI != Main.myPlayer || !ItemID.Sets.BossBag[Player.HeldItem.type])
+            {
+                return;
+            }
+
+            // mouseRightRelease is true only on the first tick of a press, so one click opens one bag.
+            bool rightClicked = Player.controlUseTile && Main.mouseRight && Main.mouseRightRelease;
+
+            // Slot 58 is an item carried on the cursor, which right-click throws instead.
+            bool carriedOnCursor = Player.selectedItem == 58;
+
+            // noThrow is above 0 while the cursor is on a chest, door, sign or other tile that takes the click itself.
+            bool clickBelongsElsewhere = Player.mouseInterface || Player.tileInteractionHappened || Player.noThrow > 0
+                || Main.HoveringOverAnNPC || Main.SmartInteractShowingGenuine;
+
+            if (!rightClicked || carriedOnCursor || clickBelongsElsewhere)
+            {
+                return;
+            }
+
+            // The same call the inventory makes, so loot, Dark Souls and the stack behave identically.
+            ItemSlot.RightClick(Player.inventory, ItemSlot.Context.InventoryItem, Player.selectedItem);
+        }
+    }
 
     public class VanillaBossBag : GlobalItem
     {
