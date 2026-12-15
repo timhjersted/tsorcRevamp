@@ -256,6 +256,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         static readonly float[] RunSpeeds = { 4.5f, 5.6f, 5.4f };
         static readonly float[] RunSpeedsPhaseTwo = { 5.2f, 6.8f, 6.2f };
         const float DefiledPhaseThreeRunSpeed = 8.8f;
+        const float PursuitStartGap = 15f * 16f;
+        const float PursuitStopGap = 10f * 16f;
         const float RunInMaxGap = 900f;
         const float DefiledRunInMaxGap = 1600f;       // 100 tiles: Defiled sprints across wide arenas rather than giving up
         const int RunInMaxTicks = 150;
@@ -402,6 +404,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         protected int AttackTimer;
         protected int AttackCooldown = 90;
         protected bool phaseTwo;
+        bool pursuitRunning;
         float sweepCenterAngle;
         int sweepSide = 1;
 
@@ -482,7 +485,8 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         bool AncientSecondBreath => State == DemonAttack.Breath && Tier == DemonTier.Ancient && phaseTwo
             && AttackTimer > BreathTellTicks[TierIndex] + BreathSweepTicks[TierIndex] && AttackTimer <= BreathEndTick;
 
-        bool Running => State == DemonAttack.RunIn || (State == DemonAttack.FetchWeapon && !weaponPickup)
+        bool Running => (State == DemonAttack.None && pursuitRunning)
+            || State == DemonAttack.RunIn || (State == DemonAttack.FetchWeapon && !weaponPickup)
             || (State == DemonAttack.SpearDrag && specialStage == 1)
             || (AncientSecondBreath && Math.Abs(NPC.velocity.X) > 2f) || (GrabActive && grabStage is DemonGrabStage.Chase or DemonGrabStage.Lunge);
 
@@ -762,6 +766,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             writer.Write(AttackTimer);
             writer.Write(AttackCooldown);
             writer.Write(phaseTwo);
+            writer.Write(pursuitRunning);
             writer.Write(sweepCenterAngle);
             writer.Write((sbyte)sweepSide);
             writer.Write(bodyStrideTick);
@@ -833,6 +838,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             AttackTimer = reader.ReadInt32();
             AttackCooldown = reader.ReadInt32();
             phaseTwo = reader.ReadBoolean();
+            pursuitRunning = reader.ReadBoolean();
             sweepCenterAngle = reader.ReadSingle();
             sweepSide = reader.ReadSByte();
             bodyStrideTick = reader.ReadSingle();
@@ -963,9 +969,29 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
+                SetPursuitRunning(false);
                 AttackCooldown = 60;
                 NPC.netUpdate = true;
             }
+        }
+
+        // Only the authority changes pursuit. Shed sprint momentum before a walk or tell,
+        // but keep it when the next move continues straight into a committed run-in.
+        void SetPursuitRunning(bool running, bool continueRun = false)
+        {
+            if (pursuitRunning == running || Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            pursuitRunning = running;
+            if (!running && !continueRun)
+            {
+                float limit = WalkSpeed;
+                NPC.velocity.X = MathHelper.Clamp(NPC.velocity.X, -limit, limit);
+            }
+
+            NPC.netUpdate = true;
         }
 
         public override void AI()
@@ -1031,6 +1057,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             // Staggered: it reels, smoke pouring off its shoulders. No attacks; the global stagger handles the freeze.
             if (globalNPC.StaggerTimer > 0)
             {
+                SetPursuitRunning(false);
                 NPC.velocity.X *= 0.9f;
                 EmitExhaust(1);
                 return;
@@ -1041,6 +1068,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (!targetValid)
             {
+                SetPursuitRunning(false);
                 if (WeaponAttacking || GrabActive)
                 {
                     EndAttack();
@@ -1083,10 +1111,39 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
 
             if (State == DemonAttack.None)
             {
-                // Neutral: walk (FighterAI also runs any queued blink), count down, then the server deals the next card.
-                tsorcRevampAIs.FighterAI(NPC, WalkSpeed, 0.1f, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
-
                 tsorcRevampGlobalNPC neutralGlobal = Poise;
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    // Measure horizontal separation so jumping over the demon cannot start a sprint.
+                    // Keep the current gait between 10 and 15 tiles to avoid rapid switching.
+                    float gap = Math.Abs(target.Center.X - NPC.Center.X);
+                    bool lowHealth = NPC.life < NPC.lifeMax * DesperationHealthFraction;
+                    bool blinking = neutralGlobal.TeleportCountdown > 0 || neutralGlobal.TeleportAppearanceTimer > 0;
+                    if (!lowHealth || weaponAway || blinking || gap <= PursuitStopGap)
+                    {
+                        SetPursuitRunning(false);
+                    }
+                    else if (gap > PursuitStartGap)
+                    {
+                        SetPursuitRunning(true);
+                    }
+                }
+
+                float speed = WalkSpeed;
+                float acceleration = 0.1f;
+                if (pursuitRunning)
+                {
+                    speed = RunSpeedsPhaseTwo[TierIndex];
+                    if (Tier == DemonTier.Defiled)
+                    {
+                        speed = DefiledPhaseThreeRunSpeed;
+                    }
+
+                    acceleration = 0.2f;
+                }
+
+                tsorcRevampAIs.FighterAI(NPC, speed, acceleration, canTeleport: false, lavaJumping: true, canDodgeroll: false, canPounce: false);
+
                 bool blinkBusy = neutralGlobal.TeleportCountdown > 0 || neutralGlobal.TeleportAppearanceTimer > 0;
 
                 // Lost-sight punisher: 90t unseen → one shot at the player's position, once per unseen stretch, even
@@ -1138,6 +1195,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 if (Main.netMode != NetmodeID.MultiplayerClient && noSightTicks >= BlinkNoSightTicks && !blinkBusy)
                 {
                     noSightTicks = 0;
+                    SetPursuitRunning(false);
                     tsorcRevampAIs.QueueTeleport(NPC, BlinkRangeTiles, true, BlinkTellTicks);
                     AttackCooldown = Math.Max(AttackCooldown, BlinkTellTicks + 30);
                     NPC.netUpdate = true;
@@ -1923,6 +1981,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
         // Server-only.
         void StartAttack(DemonAttack attack)
         {
+            SetPursuitRunning(false, continueRun: attack == DemonAttack.RunIn);
             float runUp = NPC.velocity.X;
             bool wasRunning = Running;
             if (IsMeleeChainMove(attack))
@@ -6437,6 +6496,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
                 grabVictim = -1;
                 ClearWeaponMotion();
                 weaponFacing = NPC.direction;
+                SetPursuitRunning(false);
                 State = DemonAttack.Dying;
                 AttackTimer = 0;
                 deathFallTick = 0;

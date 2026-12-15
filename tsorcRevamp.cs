@@ -3299,7 +3299,25 @@ namespace tsorcRevamp
                     case "IsRemixWorld":
                         return tsorcRevampWorld.RemixMap;
                     case "HasActiveMusicOverride":
-                        return TsorcMusicRegistry.HasActiveOverride();
+                    {
+                        // Optional second arg: the priority of tsorcMusic's own boss/event pick this tick.
+                        // We only take over when our rule ranks at least that high. Older tsorcMusic builds send
+                        // nothing, which counts as None, so any active rule still wins for them.
+                        SceneEffectPriority competingPriority = SceneEffectPriority.None;
+
+                        if (args.Length > 1 && args[1] is SceneEffectPriority passedPriority)
+                        {
+                            competingPriority = passedPriority;
+                        }
+                        else if (args.Length > 1 && args[1] is int passedPriorityValue)
+                        {
+                            competingPriority = (SceneEffectPriority)passedPriorityValue;
+                        }
+
+                        return TsorcMusicRegistry.HasActiveOverride(competingPriority);
+                    }
+                    case "GetMusicOverrideDebug":
+                        return TsorcMusicRegistry.DebugDescription();
                 }
             }
 

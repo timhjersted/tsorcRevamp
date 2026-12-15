@@ -1269,7 +1269,10 @@ namespace tsorcRevamp.Systems
     {
         public byte UpgradesEarned;
 
-        private byte pendingReforgeUpgrades;
+        // Carries the level across a reforge. Must be static: vanilla's reforge calls ResetPrefix -> Refresh, which re-runs
+        // SetDefaults and swaps in a fresh GlobalItem instance, so an instance field read in PostReforge is always 0.
+        // Reforging is a local, single-item UI action, so one shared slot is enough.
+        private static byte pendingReforgeUpgrades;
 
         public override bool InstancePerEntity => true;
 
