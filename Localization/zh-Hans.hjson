@@ -1855,9 +1855,6 @@ Mods: {
 					这种珍贵的宝石不可思议的具备察觉正在迫近的死亡的能力
 					{$CommonItemTooltip.LifeThreshold}{$CommonItemTooltip.IncreasesDefenseBy@1}
 					'''
-				// stale, pending rewrite: {$CommonItemTooltip.DRStat@2}
-				// this line described the old ring effect and needed a 3rd format arg the item no longer supplies;
-				// the ring now buffs ranged projectiles by travel time, so the whole tooltip needs rewording.
 			}
 
 			Celestriad: {
@@ -8956,11 +8953,6 @@ Mods: {
 					{$CommonItemTooltip.NoKnockback}
 					{$CommonItemTooltip.LifeThreshold@1}{$CommonItemTooltip.LifeRegen@2}
 					'''
-				// untranslated:
-				// Allows you to damage enemies by rolling through them
-				// {3} melee damage
-				// {4}% critical strike chance
-				// Insane knockback
 			}
 
 			PortlyPlateChestplate: {
