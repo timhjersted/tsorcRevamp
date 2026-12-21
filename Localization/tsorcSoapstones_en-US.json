@@ -225,13 +225,21 @@
   "retired": true
 }
 {
-  "text": "- You have found the Tomb of Gwyn, Lord of Cinder - --NEWLINE  --NEWLINE To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, Water Fiend Kraken, Fire Fiend Marilith, Earth Fiend Lich, The Blight, The Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
+  "text": "- You have found the Tomb of Gwyn, Lord of the First Dawn -",
   "tileX": 810,
   "tileY": 1245,
   "textWidth": 320,
   "style": 1,
-  "category": "hint,location",
-  "locationName": "TOMB OF GWYN"
+  "category": "location",
+  "locationName": "Tomb of Gwyn, Lord of the First Dawn"
+}
+{
+  "text": "To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, Water Fiend Kraken, Fire Fiend Marilith, Earth Fiend Lich, The Blight, The Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
+  "tileX": 770,
+  "tileY": 1245,
+  "textWidth": 320,
+  "style": 1,
+  "category": "hint"
 }
 {
   "text": "Miakoda: \u0022Red, mark this spot on your map.  --NEWLINE  --NEWLINE I believe this cave under the ocean leads to the Tomb of Gwyn.  --NEWLINE  --NEWLINE Should we ever find a way to open this, we should return here.\u0022 --NEWLINE  --NEWLINE You get out your journal and draw a rough sketch of where you are. ",
@@ -798,7 +806,7 @@
   "style": 1
 }
 {
-  "text": "You discovered the secret location of the mythical Hermes Boots! The lost pair which the Eye did not consume..",
+  "text": "You discovered the secret location of the mythical Hermes Boots! The lost pair which the Vessel did not consume..",
   "tileX": 3471,
   "tileY": 652,
   "textWidth": 320,
@@ -1139,7 +1147,7 @@
   "category": "story"
 }
 {
-  "text": "You see a teal pressue plate. --NEWLINE  --NEWLINE Below it, a symbol of the Great Eye is painted on the wall.  --NEWLINE  --NEWLINE \u0022This must be the way forward. I need to find a way to activate this plate...\u0022",
+  "text": "You see a teal pressure plate on the wall. --NEWLINE  --NEWLINE Below it, a symbol of the Vessel is painted on the wall.  --NEWLINE  --NEWLINE \u0022This must be the way forward. I need to find a way to activate this plate...\u0022",
   "tileX": 4093,
   "tileY": 1147,
   "textWidth": 320,
@@ -1409,7 +1417,7 @@
   "style": 1
 }
 {
-  "text": "Above your head you see a teal pressue plate. --NEWLINE  --NEWLINE Etched into the heavily-worn and scuffed up plate is a carving of a bow and arrow, barely visible... --NEWLINE  --NEWLINE You mark the teal plate on your map with a blue dot.",
+  "text": "Above your head you see a teal pressure plate. --NEWLINE  --NEWLINE Etched into the heavily-worn and scuffed up plate is a carving of a bow and arrow, barely visible... --NEWLINE  --NEWLINE You mark the teal plate on your map with a blue dot.",
   "tileX": 4320,
   "tileY": 990,
   "textWidth": 320,
@@ -1587,7 +1595,8 @@
   "tileY": 732,
   "textWidth": 320,
   "style": 1,
-  "category": "tutorial"
+  "category": "tutorial",
+  "retired": true
 }
 {
   "text": "You sense a terrible force in this direction. You question whether you should turn back... and yet...",

@@ -73,10 +73,42 @@ namespace tsorcRevamp.Tiles
                 float distance = Vector2.Distance(Main.LocalPlayer.Center, worldPosition);
                 float mouseDistance = Vector2.Distance(tsorcRevampPlayer.RealMouseWorld, worldPosition);
 
+                // Discovery-only and tutorial signs vanish for good once read. Discovery-only means the sole tag is
+                // "location" and the text is one line (no --NEWLINE), so it carries no hint or lore beyond the place name.
+                bool vanishesOnceRead = false;
+                if (entity.read && !string.IsNullOrEmpty(entity.category))
+                {
+                    bool onlyTutorial = true;
+                    bool onlyLocation = true;
+                    foreach (string part in entity.category.Split(','))
+                    {
+                        string tag = part.Trim().ToLowerInvariant();
+                        if (tag != "tutorial")
+                        {
+                            onlyTutorial = false;
+                        }
+                        if (tag != "location")
+                        {
+                            onlyLocation = false;
+                        }
+                    }
+
+                    bool singleLine = entity.text == null || !entity.text.Contains("--NEWLINE");
+                    if (onlyTutorial || (onlyLocation && singleLine))
+                    {
+                        vanishesOnceRead = true;
+                    }
+                }
+
+                // Wait until the message has closed and the player has left it: an open or closing bubble keeps
+                // nearPlayer / timer / manuallyOpened set. After that the sign is neither drawn nor selectable.
+                bool messageStillOpen = entity.nearPlayer || entity.timer > 0 || entity.manuallyOpened;
+                bool goneAfterRead = vanishesOnceRead && !messageStillOpen;
+
                 // Hide read signs beyond two tiles, measured from the player center to the sign center.
                 const float readSoapstoneRevealRange = 2f * 16f;
                 float targetOpacity = 0f;
-                if (!entity.read || distance <= readSoapstoneRevealRange)
+                if (!goneAfterRead && (!entity.read || distance <= readSoapstoneRevealRange))
                 {
                     targetOpacity = 1f;
                 }
@@ -176,7 +208,7 @@ namespace tsorcRevamp.Tiles
                 // Selection runs once per on-screen soapstone per frame. NearbySoapstoneMouse /
                 // NearbySoapstoneMouseDistance are reset each frame in PostUpdateEverything, so the
                 // logic below picks a single global winner regardless of tile draw order.
-                if (!categoryDisabled)
+                if (!categoryDisabled && !goneAfterRead)
                 {
                     // Mouse takes priority: the soapstone whose center the cursor is closest to wins.
                     // Checking mouseDistance against the running minimum means a later sign with the

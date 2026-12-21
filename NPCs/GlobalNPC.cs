@@ -3389,10 +3389,10 @@ namespace tsorcRevamp.NPCs
 
         private static readonly (float SpawnInterval, float SpawnCap)[] AdventureHealthSpawnModifiers =
         {
-            (1.8f, 0.6f), // 160 max life or less
-            (1.7f, 0.7f), // 161-200
-            (1.6f, 0.8f), // 201-400
-            (1.5f, 0.9f) // Over 400
+            (1.9f, 0.6f), // 160 max life or less
+            (1.8f, 0.7f), // 161-200
+            (1.7f, 0.8f), // 201-400
+            (1.6f, 0.9f) // Over 400
         };
 
         public override void EditSpawnRate(Player player, ref int spawnRate, ref int maxSpawns)
@@ -3404,10 +3404,19 @@ namespace tsorcRevamp.NPCs
             float trueMaxSpawns = (float)maxSpawns;
 
             // The server-side Adventure Mode toggle selects sandbox behavior before map identity.
-            (float SpawnInterval, float SpawnCap)[] healthModifiers =
-                !ModContent.GetInstance<tsorcRevampConfig>().AdventureMode ? SandboxHealthSpawnModifiers :
-                tsorcRevampWorld.RemixMap ? RemixHealthSpawnModifiers :
-                tsorcRevampWorld.OnlyAdventureMap ? AdventureHealthSpawnModifiers : null;
+            (float SpawnInterval, float SpawnCap)[] healthModifiers = null;
+            if (!ModContent.GetInstance<tsorcRevampConfig>().AdventureMode)
+            {
+                healthModifiers = SandboxHealthSpawnModifiers;
+            }
+            else if (tsorcRevampWorld.RemixMap)
+            {
+                healthModifiers = RemixHealthSpawnModifiers;
+            }
+            else if (tsorcRevampWorld.OnlyAdventureMap)
+            {
+                healthModifiers = AdventureHealthSpawnModifiers;
+            }
 
             // Events skip the low-health spawn slowdown below, so an invasion isn't throttled into nothing. "Near an invasion" is
             // vanilla's own test (NPC.SpawnNPC): the invasion is spawning (no delay, enemies left) and the player is within
@@ -3416,15 +3425,30 @@ namespace tsorcRevamp.NPCs
                 && Main.invasionDelay == 0
                 && Main.invasionSize > 0
                 && Math.Abs(player.position.X - Main.invasionX * 16.0) < 3000.0;
+            // Blood Moon, Eclipse and the Pumpkin/Frost Moons only boost spawns above the world surface in vanilla, so they
+            // bypass the slowdown only there; underground spawns keep the normal health scaling during them.
+            bool onSurface = player.position.Y < Main.worldSurface * 16.0;
+            bool surfaceEventActive = onSurface && (Main.bloodMoon || Main.eclipse || Main.pumpkinMoon || Main.snowMoon);
             bool eventActive = nearInvasion
+                || surfaceEventActive
                 || player.ZoneTowerSolar || player.ZoneTowerNebula || player.ZoneTowerStardust || player.ZoneTowerVortex
                 || player.ZoneOldOneArmy;
 
             if (healthModifiers != null && !eventActive)
             {
-                int healthBracket = player.statLifeMax2 <= 160 ? 0 :
-                    player.statLifeMax2 <= 200 ? 1 :
-                    player.statLifeMax2 <= 400 ? 2 : 3;
+                int healthBracket = 3;
+                if (player.statLifeMax2 <= 160)
+                {
+                    healthBracket = 0;
+                }
+                else if (player.statLifeMax2 <= 200)
+                {
+                    healthBracket = 1;
+                }
+                else if (player.statLifeMax2 <= 400)
+                {
+                    healthBracket = 2;
+                }
 
                 trueSpawnRate *= healthModifiers[healthBracket].SpawnInterval;
                 trueMaxSpawns *= healthModifiers[healthBracket].SpawnCap;

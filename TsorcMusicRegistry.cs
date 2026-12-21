@@ -82,6 +82,29 @@ namespace tsorcRevamp
         // Ends at Y = 410 on the right side so the Frozen Ocean island below (Y >= 567) keeps its own track.
         private static readonly Rectangle WyvernMageFortressSky = new Rectangle(6290, 0, 2110, 410);
         private static readonly Rectangle WyvernMageFortressLower = new Rectangle(6300, 410, 1085, 398);
+        // Native 2400-tile map coordinates from 1.7.00 for the ash volcano in the western desert, left of the
+        // Tower of Attraidies. Stepped bands follow the cone from its spires (Y 540) down to the desert floor (Y 1060).
+        private static readonly Rectangle[] WesternDesertVolcano =
+        {
+            new Rectangle(995, 540, 65, 50),
+            new Rectangle(970, 590, 130, 50),
+            new Rectangle(940, 640, 175, 40),
+            new Rectangle(910, 680, 260, 40),
+            new Rectangle(900, 720, 295, 70),
+            new Rectangle(860, 790, 315, 120),
+            new Rectangle(835, 910, 360, 70),
+            new Rectangle(800, 980, 440, 50),
+            new Rectangle(775, 1030, 465, 30),
+            // The enclosed floating-island cavern above the volcano: inside only, from the upper island's underside
+            // (Y 195) to the crystal floor (Y 400), between the slanted branch frame on the left and the wall at X 1215.
+            new Rectangle(735, 195, 470, 45),
+            new Rectangle(690, 240, 520, 20),
+            new Rectangle(645, 260, 565, 20),
+            new Rectangle(615, 280, 590, 20),
+            new Rectangle(600, 300, 610, 20),
+            new Rectangle(585, 320, 630, 30),
+            new Rectangle(580, 350, 635, 51)
+        };
         private static readonly Point[] ArtoriasEastCeiling =
         {
             new Point(4862, 2039),
@@ -270,6 +293,9 @@ namespace tsorcRevamp
             // Tower of Attraidies: the tower shaft, then the spike ring around its top (native coordinates).
             RegisterZoneMusic(MusicWorldScope.ExpandedAdventure, "DarkTower", null, LegacyBounds(1310, 1460, 354, 1076));
             RegisterAreaMusic(IsInsideDarkTowerRing, mainTrack: "DarkTower", scope: MusicWorldScope.ExpandedAdventure);
+            // Western desert volcano (native coordinates). Registered after the Western Ocean and Sky Temple rectangles,
+            // which overlap its left side and peak, so the mountain keeps its own track.
+            RegisterAreaMusic(IsInWesternDesertVolcano, mainTrack: "MtGelmir", scope: MusicWorldScope.ExpandedAdventure);
 
             // Lihzahrd Temple walls, until the Golem shows up. tsorcMusic plays the same track for the temple in any
             // world; this copy keeps the temple above the Red Cloud areas registered before it.
@@ -300,8 +326,15 @@ namespace tsorcRevamp
             RegisterZoneMusic(MusicWorldScope.ExpandedAdventure, "UndergroundHallow", player => !Main.dayTime, frozenOceanZone);
             RegisterZoneMusic(MusicWorldScope.ExpandedAdventure, "Snow", player => Main.dayTime, frozenOceanZone);
             // Burnt Village stays quiet until Eye of Cthulhu, the Eater of Worlds / Brain and Skeletron are all down.
+            Rectangle burntVillage = LegacyBounds(4773, 4955, 823, 883);
             RegisterZoneMusic(MusicWorldScope.ExpandedAdventure, "Night", player => !NPC.downedBoss1 || !NPC.downedBoss2 || !NPC.downedBoss3,
-                LegacyBounds(4773, 4955, 823, 883));
+                burntVillage);
+            // Start of the game: until Eye of Cthulhu or the Vessel of Souls is defeated, the Burnt Village plays NorthrendTransport.
+            // Registered after the rule above so it replaces it there.
+            RegisterZoneMusic(MusicWorldScope.ExpandedAdventure, "NorthrendTransport",
+                player => !NPC.downedBoss1 && (tsorcRevampWorld.NewSlain == null ||
+                    !tsorcRevampWorld.NewSlain.ContainsKey(new Terraria.ModLoader.Config.NPCDefinition(ModContent.NPCType<NPCs.Bosses.VesselOfSouls.VesselOfSouls>()))),
+                burntVillage);
 
             // ----- Remix world zones, for when the remix music pack is not installed -----
             // Copied from tsorcXelvaaMusic 2.1 (Workshop build 2026.6), in that pack's order. Where the pack's track is
@@ -827,6 +860,24 @@ namespace tsorcRevamp
             Point playerTile = player.Center.ToTileCoordinates() - cityOffset;
 
             return ForgottenCityEntrance.Contains(playerTile) || ForgottenCityDistrict.Contains(playerTile);
+        }
+
+        private static bool IsInWesternDesertVolcano(Player player)
+        {
+            if (!tsorcRevampWorld.ExpandedAdventure)
+            {
+                return false;
+            }
+
+            Point playerTile = player.Center.ToTileCoordinates();
+            foreach (Rectangle band in WesternDesertVolcano)
+            {
+                if (band.Contains(playerTile))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool IsInArtoriasRuins(Player player)

@@ -22,7 +22,8 @@ namespace tsorcRevamp.Systems
         Installing,
         Failed,
         WorldDownloading,
-        WorldAdded
+        WorldAdded,
+        MusicDownloading
     }
 
     /// <summary>
@@ -32,11 +33,15 @@ namespace tsorcRevamp.Systems
     /// mod reload the next time the main menu is showing. tModLoader loads the highest Version among every copy of a
     /// mod it finds, so the download goes into Mods\ under a different, versioned filename (the running .tmod is
     /// file-locked) and the reload picks it up without restarting the game.
+    /// The music mod (tsorcMusic) rides along: beta players also get the build on the "music-beta" GitHub Release when it is
+    /// newer than the one they have loaded. Release players get both mods from Steam; once Steam ships a higher version
+    /// than the beta file, tModLoader loads the Steam copy and the stale beta file is deleted here.
     /// </summary>
     public static class BetaUpdater
     {
         public static BetaUpdateStatus Status = BetaUpdateStatus.None;
         public static Version RemoteVersion;
+        public static Version MusicRemoteVersion;
         public static int DownloadPercent;
 
         public const string OptInFileName = "tsorcBetaOptIn.txt";
@@ -44,6 +49,8 @@ namespace tsorcRevamp.Systems
 
         private const string ModName = "tsorcRevamp";
         private const string BetaFilePrefix = "tsorcRevamp_Beta_";
+        private const string MusicModName = "tsorcMusic";
+        private const string MusicBetaFilePrefix = "tsorcMusic_Beta_";
         private const string BetaWorldCopyPrefix = "TsorcBetaWorld_"; // deliberately NOT containing "TheStoryofRedCloud", which TryCopyMap treats as "stable world already exists"
         private static readonly Version MinimumBetaMapVersion = new Version(1, 3);
         private const double WorldMessageSeconds = 30;
@@ -54,6 +61,11 @@ namespace tsorcRevamp.Systems
         // off-thread, and must not run while the player is in a world (DrawMenu only runs at the main menu).
         private static bool reloadRequested;
         private static bool downloading;
+
+        // What the last check found newer on GitHub. Cleared one at a time as each download lands, so the retry button
+        // only fetches what's still missing. Both are installed before the single reload.
+        private static bool modUpdatePending;
+        private static bool musicUpdatePending;
         private static bool checking;
         private static DateTime lastCheckUtc = DateTime.MinValue;
 
@@ -125,9 +137,10 @@ namespace tsorcRevamp.Systems
             {
                 // One pass over Mods\: (a) a tsorcRevamp .tmod at the running version means we're running a local copy
                 // rather than the Workshop one, i.e. a hand-installed beta (this also catches a build tModLoader
-                // downloaded from a server on join) and (b) beta files from earlier updates that are now outdated.
-                // The file we're actually running from is locked, so its delete fails and is skipped.
+                // downloaded from a server on join) and (b) beta files from earlier updates that are now outdated, for
+                // either mod. The file we're actually running from is locked, so its delete fails and is skipped.
                 bool runningLocalCopy = false;
+                bool musicLoaded = ModLoader.TryGetMod(MusicModName, out Mod musicMod);
 
                 foreach (string modFile in Directory.GetFiles(ModLoader.ModPath, "*.tmod"))
                 {
@@ -138,19 +151,21 @@ namespace tsorcRevamp.Systems
                         fileHeader = ReadTmodHeader(fileStream);
                     }
 
-                    if (fileHeader == null || fileHeader.Name != ModName)
+                    if (fileHeader == null)
                     {
                         continue;
                     }
 
-                    if (fileHeader.Version == runningVersion)
+                    string fileName = Path.GetFileName(modFile);
+                    bool outdatedModBeta = fileHeader.Name == ModName && fileName.StartsWith(BetaFilePrefix) && fileHeader.Version < runningVersion;
+                    bool outdatedMusicBeta = musicLoaded && fileHeader.Name == MusicModName && fileName.StartsWith(MusicBetaFilePrefix) && fileHeader.Version < musicMod.Version;
+
+                    if (fileHeader.Name == ModName && fileHeader.Version == runningVersion)
                     {
                         runningLocalCopy = true;
                     }
 
-                    bool isBetaFile = Path.GetFileName(modFile).StartsWith(BetaFilePrefix);
-
-                    if (isBetaFile && fileHeader.Version < runningVersion)
+                    if (outdatedModBeta || outdatedMusicBeta)
                     {
                         try
                         {
@@ -180,54 +195,102 @@ namespace tsorcRevamp.Systems
                 using HttpClient client = new HttpClient();
                 client.Timeout = TimeSpan.FromSeconds(15);
 
-                using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, VariousConstants.BETA_UPDATE_URL);
-                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, HeaderBytesToRead - 1);
-
-                // ResponseHeadersRead + disposing early means that even if the host ignores Range and starts a full
-                // 60MB+ response, we only ever pull the first KB off the wire.
-                using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-                response.EnsureSuccessStatusCode();
-
-                using Stream responseStream = await response.Content.ReadAsStreamAsync();
-                byte[] headerBytes = new byte[HeaderBytesToRead];
-                int bytesRead = await responseStream.ReadAtLeastAsync(headerBytes, HeaderBytesToRead, throwOnEndOfStream: false);
-
-                TmodHeader remoteHeader = ReadTmodHeader(new MemoryStream(headerBytes, 0, bytesRead));
+                // ----- tsorcRevamp -----
+                bool modUpdateNeeded = false;
+                TmodHeader remoteHeader = await ReadRemoteHeaderAsync(client, VariousConstants.BETA_UPDATE_URL);
 
                 if (remoteHeader == null || remoteHeader.Name != ModName)
                 {
                     logger.Warn("Beta updater: remote file isn't a readable tsorcRevamp .tmod (LFS pointer or moved file?).");
-                    return;
+                }
+                else if (remoteHeader.Version > runningVersion)
+                {
+                    // Loop guard: DownloadModFileAsync records the version it reloaded for. If we're STILL older than that
+                    // version after the reload, tModLoader refused to load it for some reason; don't retry it every launch.
+                    string lastAttemptPath = Path.Combine(DataDirectory, "tsorcBetaLastAttempt.txt");
+                    bool alreadyAttempted = File.Exists(lastAttemptPath) && File.ReadAllText(lastAttemptPath).Trim() == remoteHeader.Version.ToString();
+
+                    // tModLoader ignores a mod built for a different monthly release, so loading it would just reload back
+                    // to the old version and we'd loop forever.
+                    bool tmlMatches = remoteHeader.TmlVersion.Major == BuildInfo.tMLVersion.Major && remoteHeader.TmlVersion.Minor == BuildInfo.tMLVersion.Minor;
+
+                    if (!tmlMatches)
+                    {
+                        logger.Warn("Beta updater: remote " + remoteHeader.Version + " is built for tModLoader " + remoteHeader.TmlVersion + " but this is " + BuildInfo.tMLVersion + "; skipping.");
+                    }
+                    else if (alreadyAttempted)
+                    {
+                        logger.Warn("Beta updater: already tried to install " + remoteHeader.Version + " and it didn't take effect; not retrying until a newer version is uploaded.");
+                    }
+                    else
+                    {
+                        RemoteVersion = remoteHeader.Version;
+                        modUpdateNeeded = true;
+                        logger.Info("Beta updater: " + runningVersion + " -> " + RemoteVersion + ", downloading.");
+                    }
                 }
 
-                if (remoteHeader.Version <= runningVersion)
+                // ----- tsorcMusic -----
+                // Only for players who already have it loaded: it's a 500MB+ download, and one who disabled it chose to.
+                // Its own try so a missing Release (404) never blocks the tsorcRevamp update above.
+                bool musicUpdateNeeded = false;
+
+                if (!musicLoaded)
                 {
-                    // Mod is current, so now it's safe to check the beta world. Done only here (never while a newer .tmod is
+                    logger.Info("Beta updater: tsorcMusic isn't loaded; skipping the music check.");
+                }
+                else
+                {
+                    try
+                    {
+                        TmodHeader musicHeader = await ReadRemoteHeaderAsync(client, VariousConstants.BETA_MUSIC_URL);
+
+                        if (musicHeader == null || musicHeader.Name != MusicModName)
+                        {
+                            logger.Warn("Beta updater: the music-beta Release asset isn't a readable tsorcMusic .tmod.");
+                        }
+                        else if (musicHeader.Version > musicMod.Version)
+                        {
+                            string musicLastAttemptPath = Path.Combine(DataDirectory, "tsorcMusicBetaLastAttempt.txt");
+                            bool musicAlreadyAttempted = File.Exists(musicLastAttemptPath) && File.ReadAllText(musicLastAttemptPath).Trim() == musicHeader.Version.ToString();
+
+                            // The music mod isn't rebuilt every month, and tModLoader still loads a build from an older
+                            // monthly release. Only a build for a NEWER release than this one would be refused.
+                            bool builtForNewerTml = musicHeader.TmlVersion.Major > BuildInfo.tMLVersion.Major
+                                || (musicHeader.TmlVersion.Major == BuildInfo.tMLVersion.Major && musicHeader.TmlVersion.Minor > BuildInfo.tMLVersion.Minor);
+
+                            if (builtForNewerTml)
+                            {
+                                logger.Warn("Beta updater: remote tsorcMusic " + musicHeader.Version + " is built for tModLoader " + musicHeader.TmlVersion + ", newer than " + BuildInfo.tMLVersion + "; skipping.");
+                            }
+                            else if (musicAlreadyAttempted)
+                            {
+                                logger.Warn("Beta updater: already tried to install tsorcMusic " + musicHeader.Version + " and it didn't take effect; not retrying until a newer version is uploaded.");
+                            }
+                            else
+                            {
+                                MusicRemoteVersion = musicHeader.Version;
+                                musicUpdateNeeded = true;
+                                logger.Info("Beta updater: tsorcMusic " + musicMod.Version + " -> " + MusicRemoteVersion + ", downloading.");
+                            }
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.Warn("Beta updater: music check failed: " + exception.Message);
+                    }
+                }
+
+                if (!modUpdateNeeded && !musicUpdateNeeded)
+                {
+                    // Mods are current, so now it's safe to check the beta world. Done only here (never while a newer .tmod is
                     // pending) so a world never lands before the build that understands it. `checking` stays true meanwhile.
                     await CheckForBetaWorldAsync(logger);
                     return;
                 }
 
-                // tModLoader ignores a mod built for a different monthly release, so loading it would just reload back
-                // to the old version and we'd loop forever.
-                if (remoteHeader.TmlVersion.Major != BuildInfo.tMLVersion.Major || remoteHeader.TmlVersion.Minor != BuildInfo.tMLVersion.Minor)
-                {
-                    logger.Warn("Beta updater: remote " + remoteHeader.Version + " is built for tModLoader " + remoteHeader.TmlVersion + " but this is " + BuildInfo.tMLVersion + "; skipping.");
-                    return;
-                }
-
-                // Loop guard: DownloadAndInstallAsync records the version it reloaded for. If we're STILL older than that
-                // version after the reload, tModLoader refused to load it for some reason; don't retry it every launch.
-                string lastAttemptPath = Path.Combine(DataDirectory, "tsorcBetaLastAttempt.txt");
-
-                if (File.Exists(lastAttemptPath) && File.ReadAllText(lastAttemptPath).Trim() == remoteHeader.Version.ToString())
-                {
-                    logger.Warn("Beta updater: already tried to install " + remoteHeader.Version + " and it didn't take effect; not retrying until a newer version is uploaded.");
-                    return;
-                }
-
-                RemoteVersion = remoteHeader.Version;
-                logger.Info("Beta updater: " + runningVersion + " -> " + RemoteVersion + ", downloading.");
+                modUpdatePending = modUpdateNeeded;
+                musicUpdatePending = musicUpdateNeeded;
             }
             catch (Exception exception)
             {
@@ -239,7 +302,26 @@ namespace tsorcRevamp.Systems
                 checking = false;
             }
 
-            await DownloadAndInstallAsync();
+            await DownloadPendingAsync();
+        }
+
+        // Fetches just the first KB of a remote .tmod and parses its header. Throws on HTTP errors.
+        private static async Task<TmodHeader> ReadRemoteHeaderAsync(HttpClient client, string url)
+        {
+            using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, HeaderBytesToRead - 1);
+
+            // ResponseHeadersRead + disposing early means that even if the host ignores Range and starts a full
+            // multi-hundred-MB response, we only ever pull the first KB off the wire.
+            using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            using Stream responseStream = await response.Content.ReadAsStreamAsync();
+            byte[] headerBytes = new byte[HeaderBytesToRead];
+            int bytesRead = await responseStream.ReadAtLeastAsync(headerBytes, HeaderBytesToRead, throwOnEndOfStream: false);
+
+            TmodHeader header = ReadTmodHeader(new MemoryStream(headerBytes, 0, bytesRead));
+            return header;
         }
 
         /// <summary>
@@ -360,8 +442,11 @@ namespace tsorcRevamp.Systems
             }
         }
 
-        /// <summary>Downloads the beta .tmod, verifies its SHA1, drops it into Mods\ and queues a mod reload.</summary>
-        public static async Task DownloadAndInstallAsync()
+        /// <summary>
+        /// Downloads every pending beta .tmod (tsorcRevamp first, then tsorcMusic), then queues ONE mod reload. A failure
+        /// stops there and shows the retry line; what already landed stays installed and isn't fetched again.
+        /// </summary>
+        public static async Task DownloadPendingAsync()
         {
             if (downloading)
             {
@@ -369,11 +454,56 @@ namespace tsorcRevamp.Systems
             }
 
             downloading = true;
-            Status = BetaUpdateStatus.Downloading;
+
+            try
+            {
+                if (modUpdatePending)
+                {
+                    bool modInstalled = await DownloadModFileAsync(VariousConstants.BETA_UPDATE_URL, ModName, BetaFilePrefix, "tsorcBetaLastAttempt.txt", BetaUpdateStatus.Downloading);
+
+                    if (!modInstalled)
+                    {
+                        Status = BetaUpdateStatus.Failed;
+                        return;
+                    }
+
+                    modUpdatePending = false;
+                }
+
+                if (musicUpdatePending)
+                {
+                    bool musicInstalled = await DownloadModFileAsync(VariousConstants.BETA_MUSIC_URL, MusicModName, MusicBetaFilePrefix, "tsorcMusicBetaLastAttempt.txt", BetaUpdateStatus.MusicDownloading);
+
+                    if (!musicInstalled)
+                    {
+                        Status = BetaUpdateStatus.Failed;
+                        return;
+                    }
+
+                    musicUpdatePending = false;
+                }
+
+                ModContent.GetInstance<tsorcRevamp>().Logger.Info("Beta updates installed, reloading mods when the main menu is showing.");
+                Status = BetaUpdateStatus.Installing;
+                reloadRequested = true;
+            }
+            finally
+            {
+                downloading = false;
+            }
+        }
+
+        /// <summary>
+        /// Downloads one beta .tmod, verifies its SHA1 and moves it into Mods\ as filePrefix + version. Writes the loop-guard
+        /// file (read by CheckForUpdateAsync) before returning, so it survives the reload. Returns false on any failure.
+        /// </summary>
+        private static async Task<bool> DownloadModFileAsync(string url, string expectedModName, string filePrefix, string lastAttemptFileName, BetaUpdateStatus downloadingStatus)
+        {
+            Status = downloadingStatus;
             DownloadPercent = 0;
 
             log4net.ILog logger = ModContent.GetInstance<tsorcRevamp>().Logger;
-            string tempPath = Path.Combine(DataDirectory, "tsorcRevampBeta.tmod.download");
+            string tempPath = Path.Combine(DataDirectory, expectedModName + "Beta.tmod.download");
 
             try
             {
@@ -382,7 +512,7 @@ namespace tsorcRevamp.Systems
                 using HttpClient client = new HttpClient();
                 client.Timeout = TimeSpan.FromMinutes(30);
 
-                using HttpResponseMessage response = await client.GetAsync(VariousConstants.BETA_UPDATE_URL, HttpCompletionOption.ResponseHeadersRead);
+                using HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
 
                 long totalBytes = response.Content.Headers.ContentLength ?? 0;
@@ -422,25 +552,23 @@ namespace tsorcRevamp.Systems
                     }
                 }
 
-                if (downloadedHeader == null || downloadedHeader.Name != ModName || !hashMatches)
+                if (downloadedHeader == null || downloadedHeader.Name != expectedModName || !hashMatches)
                 {
-                    throw new InvalidDataException("Downloaded beta .tmod is corrupt or incomplete.");
+                    throw new InvalidDataException("Downloaded beta " + expectedModName + " .tmod is corrupt or incomplete.");
                 }
 
-                string installedPath = Path.Combine(ModLoader.ModPath, BetaFilePrefix + downloadedHeader.Version + ".tmod");
+                string installedPath = Path.Combine(ModLoader.ModPath, filePrefix + downloadedHeader.Version + ".tmod");
                 File.Move(tempPath, installedPath, overwrite: true);
 
                 // Written BEFORE the reload so the loop guard in CheckForUpdateAsync survives it.
-                File.WriteAllText(Path.Combine(DataDirectory, "tsorcBetaLastAttempt.txt"), downloadedHeader.Version.ToString());
+                File.WriteAllText(Path.Combine(DataDirectory, lastAttemptFileName), downloadedHeader.Version.ToString());
 
-                logger.Info("Beta update " + downloadedHeader.Version + " installed to " + installedPath + ", reloading mods when the main menu is showing.");
-                Status = BetaUpdateStatus.Installing;
-                reloadRequested = true;
+                logger.Info("Beta " + expectedModName + " " + downloadedHeader.Version + " installed to " + installedPath);
+                return true;
             }
             catch (Exception exception)
             {
-                logger.Warn("Beta update download failed: " + exception.Message);
-                Status = BetaUpdateStatus.Failed;
+                logger.Warn("Beta " + expectedModName + " download failed: " + exception.Message);
 
                 try
                 {
@@ -450,10 +578,8 @@ namespace tsorcRevamp.Systems
                 {
                     // best effort
                 }
-            }
-            finally
-            {
-                downloading = false;
+
+                return false;
             }
         }
 
@@ -490,6 +616,10 @@ namespace tsorcRevamp.Systems
             if (Status == BetaUpdateStatus.Downloading)
             {
                 text = LangUtils.GetTextValue("UI.BetaUpdateDownloading", RemoteVersion, DownloadPercent);
+            }
+            else if (Status == BetaUpdateStatus.MusicDownloading)
+            {
+                text = LangUtils.GetTextValue("UI.BetaMusicDownloading", MusicRemoteVersion, DownloadPercent);
             }
             else if (Status == BetaUpdateStatus.Installing)
             {
@@ -540,7 +670,7 @@ namespace tsorcRevamp.Systems
                 if (Main.mouseLeft && Main.mouseLeftRelease)
                 {
                     Main.mouseLeftRelease = false;
-                    _ = DownloadAndInstallAsync();
+                    _ = DownloadPendingAsync();
                 }
             }
 

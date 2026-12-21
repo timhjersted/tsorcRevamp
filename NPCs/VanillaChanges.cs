@@ -3819,6 +3819,8 @@ namespace tsorcRevamp.NPCs
                     || npc.type == NPCID.TownSlimeRainbow
                     || npc.type == NPCID.TownSlimeRed
                     || npc.type == NPCID.TownSlimeYellow
+                    // Santa is banned from moving in by the same MethodSwaps check; this clears one already living in a save.
+                    || npc.type == NPCID.SantaClaus
                     || npc.type == NPCID.FaceMonster
                     || npc.type == NPCID.BloodCrawler
                     || npc.type == NPCID.BloodCrawlerWall

@@ -16,6 +16,8 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Bosses.WyvernMage
 {
     [AutoloadBossHead]
+    // Music mod 1.1 and older look this head up by its old name every tick and crash the game if it is missing.
+    [LegacyName("MechaDragonHead")]
     class WyvernMageDiscipleHead : ModNPC, IStaggerable, IWormStaggerHead
     {
 

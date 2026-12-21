@@ -34,7 +34,10 @@ namespace tsorcRevamp
         //stable across save/load. It is the reliable discriminator for the expanded world. All-zeros on legacy/remix.
         public static readonly System.Guid EXPANDED_ADVENTURE_GUID = new System.Guid("00000000-0000-0000-0000-123000000321");
 
-        public const string MUSIC_MOD_URL = "https://github.com/timhjersted/tsorcDownload/raw/1.4.4/tsorcMusic.tmod";
+        public const string MUSIC_MOD_WORKSHOP_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3135388514";
+        // Beta music mod, attached to the "music-beta" GitHub Release (re-upload the asset under the same name to update).
+        // A Release, not the repo: the .tmod is 500MB+ and Git LFS bandwidth is metered. Read by Systems/BetaUpdater.cs.
+        public const string BETA_MUSIC_URL = "https://github.com/timhjersted/tsorcDownload/releases/download/music-beta/tsorcMusic.tmod";
         // Branch URL (always the latest upload), NOT a commit permalink. Read by Systems/BetaUpdater.cs.
         public const string BETA_UPDATE_URL = "https://github.com/timhjersted/tsorcDownload/raw/1.4.4/UnreleasedBeta/tsorcRevamp.tmod";
         // Beta world: the .wld plus a one-line version file (e.g. "1.3.80"). Upload order: .tmod, .wld, then the .txt LAST,

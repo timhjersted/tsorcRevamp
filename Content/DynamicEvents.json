@@ -9223,5 +9223,89 @@
         "CustomSouls": null
       }
     ]
+  },
+  {
+    "EventID": "6c640826-b79d-4b1a-88fe-fd259ab16afb",
+    "CenterX": 6042.0,
+    "CenterY": 2144.0,
+    "Radius": 230400.0,
+    "Square": false,
+    "TriggerDust": 135,
+    "VisibleRing": false,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ExpandedNativeCoords": true,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/GhostOfTheDarkmoonKnight",
+        "SpawnX": 6084.0,
+        "SpawnY": 2156.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "f15fcd20-f20e-4cf1-89b4-cdc209178cd3",
+    "CenterX": 4201.0,
+    "CenterY": 1191.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 27,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/UndeadCaster",
+        "SpawnX": 4244.0,
+        "SpawnY": 1182.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "54f42b50-0436-4c6b-8914-1c18a327e291",
+    "CenterX": 4163.0,
+    "CenterY": 1072.0,
+    "Radius": 25600.0,
+    "Square": false,
+    "TriggerDust": 6,
+    "VisibleRing": false,
+    "SpawnBurst": true,
+    "SaveOnCompletion": false,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/FirebombHollow",
+        "SpawnX": 4197.0,
+        "SpawnY": 1077.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
   }
 ]

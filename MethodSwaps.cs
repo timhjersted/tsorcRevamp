@@ -189,6 +189,7 @@ namespace tsorcRevamp
             {
                 MonoModHooks.Add(drawMap, (Action<Action<Main, GameTime>, Main, GameTime>)DrawMap_WithInventoryVisibilityConfig);
             }
+            Terraria.GameContent.On_TownNPCProfiles.GetHeadIndexSafe += HideUndiscoveredTownNPCMapHead;
             SurfaceMusicOverrides.RegisterHook();
 
             // Hide ONLY the vanilla life & mana bars when custom resource bars are enabled. The life/mana bars
@@ -2898,6 +2899,9 @@ namespace tsorcRevamp
         }
 
 
+        // True only while vanilla draws the minimap, overlay or fullscreen map. See HideUndiscoveredTownNPCMapHead.
+        private static bool drawingMap;
+
         private static void DrawMap_WithInventoryVisibilityConfig(Action<Main, GameTime> orig, Main self, GameTime gameTime)
         {
             if (ModContent.GetInstance<tsorcRevampVisualConfig>().OnlyShowMapWhenInventoryIsOpen && Main.mapStyle == 2)
@@ -2910,7 +2914,33 @@ namespace tsorcRevamp
                 Main.mapOverlayAlpha = 0.2f;
             }
 
-            orig(self, gameTime);
+            drawingMap = true;
+            try
+            {
+                orig(self, gameTime);
+            }
+            finally
+            {
+                drawingMap = false;
+            }
+        }
+
+        // Keep town NPCs off the map until this player has explored the spot they stand on. DrawMap skips both the head
+        // and its hover name when the index is 0 or less. The housing menu uses the same lookup, so only act during DrawMap.
+        private static int HideUndiscoveredTownNPCMapHead(Terraria.GameContent.On_TownNPCProfiles.orig_GetHeadIndexSafe orig, NPC npc)
+        {
+            if (drawingMap)
+            {
+                int tileX = (int)(npc.Center.X / 16f);
+                int tileY = (int)(npc.Center.Y / 16f);
+
+                if (WorldGen.InWorld(tileX, tileY) && !Main.Map.IsRevealed(tileX, tileY))
+                {
+                    return -1;
+                }
+            }
+
+            return orig(npc);
         }
 
         private static void Main_DrawInterface_16_MapOrMinimap(Terraria.On_Main.orig_DrawInterface_16_MapOrMinimap orig, Main self)
@@ -4342,61 +4372,34 @@ namespace tsorcRevamp
 
             if (Main.menuMode == 0)
             {
-                string musicModDir = Main.SavePath + separator + "Mods" + separator + "tsorcMusic.tmod";
-                //self goes here so that it runs *after* the first reload has finished and the game has transitioned back to the main menu.
-                //Do *not* want to initiate a second reload in the middle of the first.
-                if (tsorcRevamp.ReloadNeeded)
-                {
-                    tsorcRevamp.EnableMusicAndReload();
-                }
-                if (tsorcRevamp.SpecialReloadNeeded)
-                {
-                    tsorcRevamp.SpecialReloadNeeded = false;
-                    object[] modParam = new object[1] { "tsorcMusic" };
-                    typeof(ModLoader).GetMethod("DisableMod", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, modParam);
-                    typeof(ModLoader).GetMethod("Reload", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, new object[] { });
-                }
+                // The music mod comes from Steam (a Required Item on the Workshop page) or, for beta players, from
+                // Systems/BetaUpdater. When it isn't loaded, point the player at the Workshop page instead of downloading it here.
+                bool musicModLoaded = ModLoader.HasMod("tsorcMusic");
 
-                //Only display self if necessary
-                else if (!File.Exists(musicModDir) || tsorcRevamp.MusicNeedsUpdate)
+                if (!musicModLoaded)
                 {
-                    String musicText = "";
-                    if (tsorcRevamp.DownloadingMusic)
-                    {
-                        musicText = LangUtils.GetTextValue("UI.UpdateMusic") + (int)tsorcRevamp.MusicDownloadProgress + "%";
-                    }
-                    else if (!File.Exists(musicModDir))
-                    {
-                        musicText = LangUtils.GetTextValue("UI.GetMusic");
-                    }
-                    else if (tsorcRevamp.MusicNeedsUpdate)
-                    {
-                        musicText = LangUtils.GetTextValue("UI.MusicNewUpdate");
-                    }
-                    if (tsorcRevamp.musicModDownloadFailures > 0 && !tsorcRevamp.DownloadingMusic)
-                    {
-                        musicText = LangUtils.GetTextValue("UI.MusicFail");
-                    }
+                    string musicText = LangUtils.GetTextValue("UI.GetMusic");
 
                     float musicTextScale = 2;
                     Vector2 musicTextOrigin = FontAssets.MouseText.Value.MeasureString(musicText);
                     Vector2 musicTextPosition = new Vector2((Main.screenWidth / 2f), 610f);
-                    Vector2 unscaledMusicTextPosition = musicTextPosition;
                     musicTextPosition *= Main.UIScale;
 
                     musicTextPosition.X -= musicTextOrigin.X;
                     Color musicTextColor = Main.DiscoColor;
 
-                    if ((Main.mouseX > unscaledMusicTextPosition.X - musicTextOrigin.X && Main.mouseX < unscaledMusicTextPosition.X + (musicTextOrigin.X * musicTextScale * 0.5f)) && !tsorcRevamp.DownloadingMusic)
-                    {
-                        if (Main.mouseY > unscaledMusicTextPosition.Y && Main.mouseY < unscaledMusicTextPosition.Y + (musicTextOrigin.Y * musicTextScale))
-                        {
-                            musicTextColor = Color.Yellow;
+                    // The text draws at scale 2 from musicTextPosition, so its box is twice the measured size.
+                    Rectangle musicTextBounds = new Rectangle((int)musicTextPosition.X, (int)musicTextPosition.Y, (int)(musicTextOrigin.X * musicTextScale), (int)(musicTextOrigin.Y * musicTextScale));
 
-                            if (Main.mouseLeft)
-                            {
-                                tsorcRevamp.MusicDownload();
-                            }
+                    if (musicTextBounds.Contains(Main.mouseX, Main.mouseY))
+                    {
+                        musicTextColor = Color.Yellow;
+
+                        // mouseLeftRelease is true only on the first frame after the button was let go, so this opens one page per click.
+                        if (Main.mouseLeft && Main.mouseLeftRelease)
+                        {
+                            Main.mouseLeftRelease = false;
+                            Utils.OpenToURL(VariousConstants.MUSIC_MOD_WORKSHOP_URL);
                         }
                     }
 
@@ -4489,10 +4492,12 @@ namespace tsorcRevamp
             }
         }
 
-        // The town NPC spawn list is rebuilt every 7200 ticks, not at daybreak. Reject town slimes
-        // when housing checks eligibility, before SpawnTownNPC creates one and announces its arrival.
+        // The town NPC spawn list is rebuilt every 7200 ticks, not at daybreak. Reject town slimes (and Santa,
+        // who otherwise moves in every Dec 15-31) when housing checks eligibility, before SpawnTownNPC creates one
+        // and announces its arrival.
         private static readonly int[] SuppressedTownSlimeTypes =
         {
+            NPCID.SantaClaus,
             NPCID.TownSlimeBlue,
             NPCID.TownSlimeCopper,
             NPCID.TownSlimeGreen,

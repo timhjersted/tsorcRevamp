@@ -188,7 +188,6 @@ namespace tsorcRevamp
         internal bool worldButtonClicked = false;
         internal static int worldDownloadFailures = 0;
         internal static int RemixworldDownloadFailures = 0;
-        internal static int musicModDownloadFailures = 0;
         public static List<int> KillAllowed;
         public static List<int> PlaceAllowed;
         public static List<int> DroppableTiles = new List<int>();
@@ -307,12 +306,6 @@ namespace tsorcRevamp
         public static Effect ArtoriasNovaDistortionEffect;
         //public static Effect AttraidiesEffect;
 
-        public static bool MusicNeedsUpdate = false;
-        public static bool justUpdatedMusic = false;
-        public static bool ReloadNeeded = false;
-        public static bool SpecialReloadNeeded = false;
-        public static bool DownloadingMusic = false;
-        public static float MusicDownloadProgress = 0;
         public static string newMapUpdateString = "";
         public static string newRemixMapUpdateString = "";
         public static float MapDownloadProgress = 0;
@@ -360,6 +353,7 @@ namespace tsorcRevamp
         public static Texture2D NoiseSmooth;
         public static Texture2D NoiseSwirly;
         public static Texture2D NoisePerlin;
+        private readonly Dictionary<int, Asset<Texture2D>> previousDestroyerTextures = new();
 
         public override void Load()
         {
@@ -505,22 +499,19 @@ namespace tsorcRevamp
 
             EmeraldHeraldUserInterface = new UserInterface();
 
-
-            /*
             if (!Main.dedServ)
             {
-                Main.instance.LoadNPC(NPCID.TheDestroyer);
-                TextureAssets.Npc[NPCID.TheDestroyer] = ModContent.Request<Texture2D>("NPCs/Bosses/TheDestroyer/NPC_134");
-                Main.instance.LoadNPC(NPCID.TheDestroyerBody);
-                TextureAssets.Npc[NPCID.TheDestroyerBody] = ModContent.Request<Texture2D>("NPCs/Bosses/TheDestroyer/NPC_135");
-                Main.instance.LoadNPC(NPCID.TheDestroyerTail);
-                TextureAssets.Npc[NPCID.TheDestroyerTail] = ModContent.Request<Texture2D>("NPCs/Bosses/TheDestroyer/NPC_136");
-                Main.instance.LoadGore(156);
-                TextureAssets.Gore[156] = ModContent.Request<Texture2D>("NPCs/Bosses/TheDestroyer/Gore_156");
-                Main.instance.LoadNPC(NPCID.Probe);
-                TextureAssets.Npc[NPCID.Probe] = ModContent.Request<Texture2D>("NPCs/Bosses/TheDestroyer/NPC_139");
-            }*/
-            
+                // Share the original encounter's sheets with the reworked boss. Keep the previous assets for reloads.
+                int[] destroyerTypes = { NPCID.TheDestroyer, NPCID.TheDestroyerBody, NPCID.TheDestroyerTail, NPCID.Probe };
+                foreach (int npcType in destroyerTypes)
+                {
+                    string texturePath = $"NPCs/Bosses/TheDestroyer/NPC_{npcType}";
+                    Asset<Texture2D> replacement = Assets.Request<Texture2D>(texturePath);
+                    previousDestroyerTextures[npcType] = TextureAssets.Npc[npcType];
+                    TextureAssets.Npc[npcType] = replacement;
+                }
+            }
+
             UpdateCheck();
 
             if (!Main.dedServ)
@@ -2176,7 +2167,15 @@ namespace tsorcRevamp
             // Fix: redirect the entire modded NPC range to a valid vanilla asset before disposal.
             var npcFallback = ModContent.Request<Texture2D>($"Terraria/Images/NPC_{NPCID.BlueSlime}");
             for (int i = NPCID.Count; i < NPCLoader.NPCCount; i++)
+            {
                 TextureAssets.Npc[i] = npcFallback;
+            }
+
+            foreach (var entry in previousDestroyerTextures)
+            {
+                TextureAssets.Npc[entry.Key] = entry.Value;
+            }
+            previousDestroyerTextures.Clear();
 
             TextureAssets.Npc[NPCID.EyeofCthulhu] = ModContent.Request<Texture2D>($"Terraria/Images/NPC_{NPCID.EyeofCthulhu}");
             //TextureAssets.Npc[NPCID.ServantofCthulhu] = ModContent.Request<Texture2D>($"Terraria/Images/NPC_{NPCID.ServantofCthulhu}"); // servant swap reverted (see Load)
@@ -2260,16 +2259,6 @@ namespace tsorcRevamp
             ActiveShieldKey = null;
             //SwordflipKey = null;
 
-            /* IIRC this was to change the Destroyer's texture, which was never fully implemented?
-             * I think there's a new way to do it now though
-            if (!Main.dedServ)
-            {
-                Main.NPCLoaded[NPCID.TheDestroyer] = false;
-                Main.NPCLoaded[NPCID.TheDestroyerBody] = false;
-                Main.NPCLoaded[NPCID.TheDestroyerTail] = false;
-                Main.NPCLoaded[NPCID.Probe] = false;
-                Main.goreLoaded[156] = false;
-            }*/
         }
 
         [Obsolete]
@@ -4644,29 +4633,17 @@ namespace tsorcRevamp
                 CreateDataDirectory();
             }
 
-            //If it finds a music mod in the data folder, do the second phase of loading it
+            // The music mod now updates through Steam (release) or Systems/BetaUpdater (beta). Older builds left a
+            // ~400MB half-installed copy here; it is never moved into Mods\ anymore, so just reclaim the space.
             if (File.Exists(musicTempPath))
             {
-                FileInfo musicModFileInfo = new FileInfo(musicTempPath);
-
-
-                if (IsMusicInvalid(musicTempPath))
+                try
                 {
-                    //System.Windows.Forms.MessageBox.Show("The Story of Red Cloud failed to download the music mod automatically!\nYou must download it manually from our discord instead: https://discord.gg/UGE6Mstrgz", "TSORC: Music Mod Download Failure!", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    try
-                    {
-                        musicModFileInfo.Delete();
-                        musicModDownloadFailures++;
-                        ModContent.GetInstance<tsorcRevamp>().WriteVersionInfo("", "000000", "");
-                    }
-                    catch
-                    {
-                        //do nothing
-                    }
+                    File.Delete(musicTempPath);
                 }
-                else
+                catch
                 {
-                    InstallMusicMod();
+                    // best effort, retried next launch
                 }
             }
 
@@ -4696,7 +4673,6 @@ namespace tsorcRevamp
                 {
                     string mapString = "0000000000";
                     string RemixmapString = "0000000000";
-                    string musicString = "0000000000";
 
                     //Pull the version numbers from the file
 
@@ -4720,28 +4696,21 @@ namespace tsorcRevamp
                         {
                             RemixmapString = currentString;
                         }
-                        if (currentString.Contains("MUSIC ") && musicString == "0000000000") //Store the first line with the word MUSIC in it here
-                        {
-                            musicString = currentString;
-                        }
-
-                        if (mapString != "0000000000" && musicString != "0000000000" && RemixmapString != "0000000000") //If both the music and map 
+                        if (mapString != "0000000000" && RemixmapString != "0000000000") //Found both map versions
                         {
                             break;
                         }
                     }
 
-                    if (mapString == "0000000000" || musicString == "0000000000" || RemixmapString == "0000000000")
+                    if (mapString == "0000000000" || RemixmapString == "0000000000")
                     {
-                        Logger.Warn("WARNING: Failed to read version data from downloaded changelog! This will prevent the mod from downloading the map, music mod, or updates!");
+                        Logger.Warn("WARNING: Failed to read version data from downloaded changelog! This will prevent the mod from downloading map updates!");
                     }
                     else
                     {
                         //Simplify them
                         SimplifyVersionString(ref mapString);
                         SimplifyVersionString(ref RemixmapString);
-                        SimplifyVersionString(ref musicString);
-                        //Logger.WarnFormat("mapString: {0} RemixmapString:{1} musicString:(2)", mapString, RemixmapString, musicString);
 
                         //Get the version info of the existing files
                         Tuple<int, int, int> versionInfo = ReadVersionInfo();
@@ -4756,20 +4725,6 @@ namespace tsorcRevamp
                         {
                             newRemixMapUpdateString = RemixmapString;
                             RemixMapDownload();
-                        }
-
-                        //If the music one is less, then flag it as needing an update so the UI can ask the user if they want to download it
-                        //It only actually writes the version info after the music mod has been successfully updated (justUpdatedMusic)
-                        if (versionInfo.Item2 < Int32.Parse(musicString))
-                        {
-                            if (justUpdatedMusic)
-                            {
-                                WriteVersionInfo("", musicString, "");
-                            }
-                            else
-                            {
-                                MusicNeedsUpdate = true; //Not setting music current version just yet, that happens once the file is *actually* downloaded
-                            }
                         }
                     }
                 }
@@ -5206,80 +5161,6 @@ namespace tsorcRevamp
             }*/
         }
 
-        public bool IsMusicInvalid(string path)
-        {
-            //Try opening the file. If it fails, return false.
-            try
-            {
-                FileStream musicModStream = File.OpenRead(path);
-                BinaryReader reader = new BinaryReader(musicModStream);
-
-                //Read from the file until we reach the point inside it where its hash is stored. Then keep reading a bit more, to reach the point where we can compute it ourselves, and do so.
-                //If they don't match, then it is corrupt or incomplete.
-                _ = reader.ReadBytes(4);
-                _ = reader.ReadString();
-                byte[] hash = reader.ReadBytes(20);
-                _ = reader.ReadBytes(256);
-                _ = reader.ReadInt32();
-                byte[] computedHash = SHA1.Create().ComputeHash(musicModStream);
-                bool mismatchFound = false;
-                for (int i = 0; i < computedHash.Length; i++)
-                {
-                    if (hash[i] != computedHash[i])
-                    {
-                        mismatchFound = true;
-                        break;
-                    }
-                }
-
-                musicModStream.Close();
-
-                if (mismatchFound)
-                {
-                    Logger.Warn("Hash mismatch on downloaded music mod file. File corrupt or incomplete.");
-                    return true;
-                }
-                else
-                {
-                    return false;
-                }
-            }
-            catch
-            {
-                Logger.Warn("Failure opening downloaded music mod file. File corrupt or incomplete");
-                return true;
-            }
-        }
-        public static void MusicDownload()
-        {
-            ServicePointManager.Expect100Continue = true;
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            log4net.ILog thisLogger = ModLoader.GetMod("tsorcRevamp").Logger;
-            char separator = Path.DirectorySeparatorChar;
-            string musicTempPath = Main.SavePath + separator + "ModConfigs" + separator + "tsorcRevampData" + separator + "tsorcMusic.tmod"; //Where the music mod is downloaded to
-
-            thisLogger.Info("Attempting to download music file.");
-            try
-            {
-                using (WebClient client = new WebClient())
-                {
-                    client.DownloadProgressChanged += MusicDownloadProgressChanged;
-                    client.DownloadFileCompleted += MusicDownloadCompleted;
-                    client.DownloadFileAsync(new Uri(VariousConstants.MUSIC_MOD_URL), musicTempPath);
-
-                    DownloadingMusic = true;
-                }
-            }
-            catch (WebException e)
-            {
-                thisLogger.Warn("Automatic music download failed ({0}). Connection to the internet failed or the file's location has changed.", e);
-            }
-            catch (Exception e)
-            {
-                thisLogger.Warn("Automatic world download failed ({0}).", e);
-            }
-        }
-
         public async Task<StreamReader> GetChangelogAsync()
         {
             char separator = Path.DirectorySeparatorChar;
@@ -5335,105 +5216,6 @@ namespace tsorcRevamp
             {
                 Logger.Error("Data directory creation failed ({0}).", e);
             }
-        }
-
-        public static void MusicDownloadProgressChanged(object sender, DownloadProgressChangedEventArgs downloadEvent)
-        {
-            MusicDownloadProgress = downloadEvent.ProgressPercentage;
-        }
-
-        public static void MusicDownloadCompleted(object sender, AsyncCompletedEventArgs downloadEvent)
-        {
-            char separator = Path.DirectorySeparatorChar;
-            string musicTempPath = Main.SavePath + separator + "ModConfigs" + separator + "tsorcRevampData" + separator + "tsorcMusic.tmod"; //Where the music mod is downloaded to
-            FileInfo musicModFileInfo = new FileInfo(musicTempPath);
-            if (((tsorcRevamp)ModLoader.GetMod("tsorcRevamp")).IsMusicInvalid(musicTempPath))
-            {
-                //System.Windows.Forms.MessageBox.Show("Failed to download the music mod automatically!\nYou may need to download it manually from our discord instead: https://discord.gg/UGE6Mstrgz", "Music Mod Download Failure!", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                musicModFileInfo.Delete();
-                tsorcRevamp.musicModDownloadFailures++;
-                ModContent.GetInstance<tsorcRevamp>().WriteVersionInfo("", "000000", "");
-            }
-            else
-            {
-                MusicDownloadProgress = 0;
-                DownloadingMusic = false;
-                DisableMusicAndReload();
-            }
-        }
-
-        //Performs the tasks necessary to replace the old music mod file with the newly downloaded one
-        public static void InstallMusicMod()
-        {
-            char separator = Path.DirectorySeparatorChar;
-            string musicTempPath = Main.SavePath + separator + "ModConfigs" + separator + "tsorcRevampData" + separator + "tsorcMusic.tmod"; //Where the music mod is downloaded to
-            string musicFinalPath = Main.SavePath + separator + "Mods" + separator + "tsorcMusic.tmod"; //Where the music mod should be moved to upon reload
-            string configPath = Main.SavePath + separator + "Mods" + separator + "enabled.json"; //Where the config dedicing what mods to load is
-
-            //First, check if the music mod is still enabled
-            bool musicLoaded = false;
-
-
-            if (ModLoader.TryGetMod("tsorcMusic", out _))
-            {
-                musicLoaded = true;
-            }
-
-
-            //If so, do not move it. Instead enable a special flag to prompt a reload once the initial load finishes (can't do it here while we're mid-load, or an error would occur)
-            if (musicLoaded)
-            {
-                SpecialReloadNeeded = true;
-            }
-
-            //If not, then it's safe to delete the old one and move the new one in
-            //Also, it flags music as updated so that the stored version file gets updated later
-            //One more reload is required for enabling to take effect
-            else
-            {
-                if (File.Exists(musicFinalPath))
-                {
-                    try
-                    {
-                        File.Delete(musicFinalPath);
-                        File.Move(musicTempPath, musicFinalPath);
-                        justUpdatedMusic = true;
-                        ReloadNeeded = true;
-                        tsorcRevamp.SpecialReloadNeeded = false;
-                    }
-                    catch
-                    {
-                        System.Windows.Forms.MessageBox.Show("Restarting to finish updating music mod!\nThis is totally normal, just hit OK and re-launch!", "Restarting!", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        Main.WeGameRequireExitGame();
-                    }
-                }
-                else
-                {
-                    File.Move(musicTempPath, musicFinalPath);
-                    justUpdatedMusic = true;
-                    ReloadNeeded = true;
-                }
-
-            }
-        }
-
-        //Uses reflection to disable the music mod and force a reload
-        public static void DisableMusicAndReload()
-        {
-            object[] modParam = new object[1] { "tsorcMusic" };
-            typeof(ModLoader).GetMethod("DisableMod", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, modParam);
-            typeof(ModLoader).GetMethod("Reload", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, new object[] { });
-        }
-
-
-        //Adds the music mod to the enabled config and forces a reload
-        public static void EnableMusicAndReload()
-        {
-            object[] modParam = new object[1] { "tsorcMusic" };
-            typeof(ModLoader).GetMethod("EnableMod", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, modParam);
-            typeof(ModLoader).GetMethod("Reload", BindingFlags.NonPublic | BindingFlags.Static).Invoke(default, new object[] { });
-            ReloadNeeded = false;
-            MusicNeedsUpdate = false;
         }
     }
 
