@@ -231,11 +231,6 @@ namespace tsorcRevamp.NPCs.Enemies
 
         public override void HitEffect(NPC.HitInfo hit)
         {
-            for (int i = 0; i < 3; i++)
-            {
-                int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Shadowflame, hit.HitDirection, -1f, 100, default, 1f);
-                Main.dust[dust].noGravity = true;
-            }
             if (NPC.life <= 0 && Main.netMode != NetmodeID.Server)
             {
                 //It was never fully here: dissolves into dream-stuff instead of gore

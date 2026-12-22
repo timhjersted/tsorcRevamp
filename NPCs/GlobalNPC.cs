@@ -368,6 +368,12 @@ namespace tsorcRevamp.NPCs
         // Client-side visual throttle for EnemyImpactVFX. Gameplay hits still occur at full rate;
         // only the small decorative dust spray is capped to protect Terraria's shared dust budget.
         internal int LastEnemyImpactVFXTick = -10;
+        // Splatter fatigue 0-1: grows with each hit burst and drains over time, shrinking rapid repeat bursts (EnemyImpactVFX).
+        internal float EnemyImpactFatigue;
+        // Direction of the latest item/projectile blow and the tick it landed. Recorded on the attacker's machine in
+        // ModifyHitByItem/Projectile; EnemyImpactVFX only trusts it on that same tick.
+        internal Vector2 LastImpactHitVector;
+        internal int LastImpactHitVectorTick = -10;
         // Opt-in for the forward/backward terrain-aware roll planner used by RK/GRK.
         public bool DirectionalDodgeRolls;
         public int FighterPostAttackPauseTimer;
@@ -3708,6 +3714,10 @@ namespace tsorcRevamp.NPCs
         }
         public override void ModifyHitByProjectile(NPC npc, Projectile projectile, ref NPC.HitModifiers modifiers)
         {
+            // Aim the hit dust burst along the blow (EnemyImpactVFX reads this in HitEffect on this same tick).
+            LastImpactHitVector = EnemyImpactVFX.GetProjectileHitVector(projectile, npc.Center);
+            LastImpactHitVectorTick = (int)Main.GameUpdateCount;
+
             // Stalker cloak: hits still land and build poise (a stagger rips the cloak off), but each is capped at 1 damage with
             // the number hidden — the game's minimum, so effectively none. Damage-over-time debuffs still tick.
             if (StalkerCloaked)
@@ -4129,6 +4139,10 @@ namespace tsorcRevamp.NPCs
 
         public override void ModifyHitByItem(NPC npc, Player player, Item item, ref NPC.HitModifiers modifiers)
         {
+            // Aim the hit dust burst away from the swinging player (EnemyImpactVFX reads this in HitEffect on this same tick).
+            LastImpactHitVector = npc.Center - player.Center;
+            LastImpactHitVectorTick = (int)Main.GameUpdateCount;
+
             // Stalker cloak: hits still land and build poise (a stagger rips the cloak off), but each is capped at 1 damage with
             // the number hidden — the game's minimum, so effectively none. Damage-over-time debuffs still tick.
             if (StalkerCloaked)

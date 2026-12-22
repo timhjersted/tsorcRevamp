@@ -1675,6 +1675,8 @@ namespace tsorcRevamp
         //This means you can tank until your mana bar is exhausted, then have to back off for a bit and actually dodge
         public override void OnHurt(Player.HurtInfo info)
         {
+            SpawnHitBloodBurst(info);
+
             if (Player.HasBuff(ModContent.BuffType<ArtoriasAbysswalkerPoise>()))
             {
                 Player.ClearBuff(ModContent.BuffType<ArtoriasAbysswalkerPoise>());

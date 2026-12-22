@@ -62,7 +62,7 @@ namespace tsorcRevamp.NPCs.Special
                 bossVisions = new BossVision[6];
                 bossVisions[0] = new BossVision(700, 1115 + dY, ModContent.NPCType<WaterFiendKraken>(), "tsorcRevamp/NPCs/Special/Visions/WaterFiendKraken", 1, Color.Blue);
                 bossVisions[1] = new BossVision(658, 1129 + dY, ModContent.NPCType<FireFiendMarilith>(), "tsorcRevamp/NPCs/Special/Visions/FireFiendMarilith", 1.2f, Color.OrangeRed);
-                bossVisions[2] = new BossVision(622, 1140 + dY, ModContent.NPCType<EarthFiendLich>(), "tsorcRevamp/NPCs/Special/Visions/EarthFiendLich", 1.5f, Color.Green);
+                bossVisions[2] = new BossVision(622, 1140 + dY, ModContent.NPCType<EarthFiendLich>(), "tsorcRevamp/NPCs/Special/Visions/EarthFiendLich", 1f, Color.Green);
                 bossVisions[3] = new BossVision(622, 1190 + dY, ModContent.NPCType<NPCs.Bosses.SuperHardMode.Artorias>(), "tsorcRevamp/NPCs/Special/Visions/Artorias", 1.5f, Color.DarkBlue * 4);
                 bossVisions[4] = new BossVision(656, 1201 + dY, ModContent.NPCType<NPCs.Bosses.SuperHardMode.GhostWyvernMage.WyvernMageShadow>(), "tsorcRevamp/NPCs/Special/Visions/WyvernMageShadow", 1.5f, Color.Purple * 4);
                 bossVisions[5] = new BossVision(700, 1218 + dY, ModContent.NPCType<NPCs.Bosses.SuperHardMode.Seath.SeathTheScalelessHead>(), "tsorcRevamp/NPCs/Special/Visions/SeathTheScalelessHead", 1, Color.White);
@@ -175,7 +175,8 @@ namespace tsorcRevamp.NPCs.Special
                         scale = 1.2f;
                         break;
                     case 2:
-                        scale = 1.5f;
+                        // The Lich vision is his hover pose at in-game resolution, so it draws at 1x like the boss.
+                        scale = 1f;
                         break;
                     case 3:
                         scale = 1.5f;

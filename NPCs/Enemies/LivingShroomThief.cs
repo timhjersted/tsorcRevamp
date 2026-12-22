@@ -296,17 +296,6 @@ namespace tsorcRevamp.NPCs.Enemies
         public int coinsdropped = 0;
         public override void HitEffect(NPC.HitInfo hit)
         {
-            for (int i = 0; i < 15; i++)
-            {
-                int DustType = 147;
-                int dustIndex = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustType);
-                Dust dust = Main.dust[dustIndex];
-
-                dust.scale *= .70f + Main.rand.Next(-30, 31) * 0.01f;
-                dust.velocity.Y = Main.rand.Next(-2, 0);
-                dust.noGravity = false;
-                dust.alpha = 120;
-            }
             if (NPC.life <= 0)
             {
                 for (int i = 0; i < 20; i++)

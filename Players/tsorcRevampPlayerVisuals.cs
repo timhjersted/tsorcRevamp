@@ -20,6 +20,7 @@ using tsorcRevamp.Content.Items.Weapons.Summon.Runeterra.AurelionSol;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Melee;
 using tsorcRevamp.Content.Projectiles.Summon.ShatteredReflection;
+using tsorcRevamp.NPCs;
 using tsorcRevamp.Systems;
 using tsorcRevamp.Systems.CeruleanFlask;
 using tsorcRevamp.Systems.EstusFlask;
@@ -88,6 +89,97 @@ namespace tsorcRevamp
             float lowHealthComponent = lowHealth * lowHealth * 0.55f * pulse; // squared for a gentler onset
 
             hurtVignetteStrength = MathHelper.Clamp(hurtVignetteFlash + lowHealthComponent, 0f, 1f);
+        }
+
+        // ── Hit Blood Burst ──
+        // Intensity scales every layer's mote count. 0.5 on a scratch, +2.5 per full max life lost in the hit,
+        // capped at 1.5 (reached by a single hit of 40% max life).
+        public const float HitBloodMinimumIntensity = 0.5f;
+        public const float HitBloodIntensityPerMaxLife = 2.5f;
+        public const float HitBloodMaximumIntensity = 1.5f;
+
+        // Spawns the shared directional blood burst (spray + "slice" streak, EnemyImpactVFX) when this player takes a hit.
+        // Runs on every client: Player.Hurt (and so OnHurt) is replayed for remote players from the PlayerHurt packet.
+        // Purely cosmetic dust, so nothing is synced. Direction comes from the damage source: a fast projectile's
+        // flight path, else attacker -> player (NPC, slow projectile, PvP player), else vanilla's +-1 hitDirection.
+        public void SpawnHitBloodBurst(Player.HurtInfo info)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            // Vanilla skips its own blood for DustDisabled hits; stoned players bleed rock dust in vanilla instead.
+            if (info.DustDisabled || info.Damage <= 0 || Player.stoned)
+            {
+                return;
+            }
+
+            if (!ModContent.GetInstance<tsorcRevampVisualConfig>().PlayerHitBlood)
+            {
+                return;
+            }
+
+            // ── Intensity from the fraction of max life this hit took ──
+            float damageFraction = 0f;
+            if (Player.statLifeMax2 > 0)
+            {
+                damageFraction = (float)info.Damage / Player.statLifeMax2;
+            }
+
+            float intensity = HitBloodMinimumIntensity + damageFraction * HitBloodIntensityPerMaxLife;
+            intensity = MathHelper.Clamp(intensity, HitBloodMinimumIntensity, HitBloodMaximumIntensity);
+
+            // ── Resolve the hit vector ──
+            // The projectile index in the death reason is the HIT player's local index; in multiplayer another
+            // client's slot can hold a different projectile, so the type must match or we fall through.
+            Vector2 hitVector = Vector2.Zero;
+            PlayerDeathReason damageSource = info.DamageSource;
+
+            if (damageSource != null)
+            {
+                int projectileIndex = damageSource.SourceProjectileLocalIndex;
+                if (projectileIndex >= 0 && projectileIndex < Main.maxProjectiles)
+                {
+                    Projectile sourceProjectile = Main.projectile[projectileIndex];
+                    bool sameProjectile = sourceProjectile.active && sourceProjectile.type == damageSource.SourceProjectileType;
+
+                    if (sameProjectile)
+                    {
+                        hitVector = EnemyImpactVFX.GetProjectileHitVector(sourceProjectile, Player.Center);
+                    }
+                }
+
+                int npcIndex = damageSource.SourceNPCIndex;
+                if (hitVector == Vector2.Zero && npcIndex >= 0 && npcIndex < Main.maxNPCs)
+                {
+                    NPC sourceNPC = Main.npc[npcIndex];
+                    if (sourceNPC.active)
+                    {
+                        hitVector = Player.Center - sourceNPC.Center;
+                    }
+                }
+
+                int attackerIndex = damageSource.SourcePlayerIndex;
+                if (hitVector == Vector2.Zero && attackerIndex >= 0 && attackerIndex < Main.maxPlayers && attackerIndex != Player.whoAmI)
+                {
+                    Player attacker = Main.player[attackerIndex];
+                    if (attacker.active)
+                    {
+                        hitVector = Player.Center - attacker.Center;
+                    }
+                }
+            }
+
+            if (hitVector == Vector2.Zero && info.HitDirection != 0)
+            {
+                hitVector = new Vector2(info.HitDirection, 0f);
+            }
+
+            // Zero hitVector (fall damage, self-inflicted) makes the shared burst go upward in a wide cone.
+            Vector2 halfSize = new Vector2(Player.width * 0.5f, Player.height * 0.5f);
+            // Hit immunity frames already space player hits out, so no splatter fatigue (repeatScale 1).
+            EnemyImpactVFX.SpawnDirectionalBurst(Player.Center, hitVector, halfSize, intensity, 1f, EnemyImpactVFX.BloodStyle);
         }
 
         public override void DrawEffects(PlayerDrawSet drawInfo, ref float r, ref float g, ref float b, ref float a, ref bool fullBright)

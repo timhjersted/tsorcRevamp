@@ -44,17 +44,6 @@ namespace tsorcRevamp.NPCs.Enemies
 
         public override void HitEffect(NPC.HitInfo hit)
         {
-            for (int i = 0; i < 25; i++)
-            {
-                int DustType = 109;
-                int dustIndex = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustType);
-                Dust dust = Main.dust[dustIndex];
-                dust.velocity.X += Main.rand.Next(-50, 51) * 0.04f;
-                dust.velocity.Y += Main.rand.Next(-50, 51) * 0.04f;
-                dust.scale *= .8f + Main.rand.Next(-30, 31) * 0.01f;
-                dust.noGravity = false;
-                dust.alpha = 120;
-            }
             if (NPC.life <= 0)
             {
                 for (int i = 0; i < 40; i++) // I'm not convinced this is actually working

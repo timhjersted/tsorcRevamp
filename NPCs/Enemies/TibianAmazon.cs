@@ -2104,16 +2104,6 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             base.HitEffect(hit);
 
-            for (int i = 0; i < 25; i++)
-            {
-                int DustType = 5;
-                int dustIndex = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustType);
-                Dust dust = Main.dust[dustIndex];
-                dust.velocity.X += Main.rand.Next(-50, 51) * 0.06f;
-                dust.velocity.Y += Main.rand.Next(-50, 51) * 0.06f;
-                dust.scale *= 1f + Main.rand.Next(-30, 31) * 0.01f;
-                dust.noGravity = true;
-            }
             if (NPC.life <= 0)
             {
                 for (int i = 0; i < 4; i++)

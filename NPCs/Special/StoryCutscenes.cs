@@ -2537,10 +2537,25 @@ namespace tsorcRevamp.NPCs.Special
         }
     }
 
-    /// <summary>Keeps the map music silent from the grave until the title card. Music slot 0 is vanilla's silence.</summary>
+    /// <summary>From the grave until the title card, holds the opening on tsorcMusic's NorthrendTransport (the Burnt Village's
+    /// start-of-game track) so nothing else cuts in. Without tsorcMusic it stays silent: music slot 0 is vanilla's silence.</summary>
     public class OpeningSilenceScene : ModSceneEffect
     {
-        public override int Music => 0;
+        private const string OpeningTrack = "Sounds/Music/NorthrendTransport";
+
+        public override int Music
+        {
+            get
+            {
+                if (ModLoader.TryGetMod("tsorcMusic", out Mod musicMod) && MusicLoader.MusicExists(musicMod, OpeningTrack))
+                {
+                    return MusicLoader.GetMusicSlot(musicMod, OpeningTrack);
+                }
+
+                return 0;
+            }
+        }
+
         public override SceneEffectPriority Priority => SceneEffectPriority.BossHigh;
 
         public override bool IsSceneEffectActive(Player player)

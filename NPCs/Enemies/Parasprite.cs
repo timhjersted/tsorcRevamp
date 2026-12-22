@@ -386,11 +386,6 @@ namespace tsorcRevamp.NPCs.Enemies
 
         public override void HitEffect(NPC.HitInfo hit)
         {
-            for (int i = 0; i < 3; i++)
-            {
-                int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.HallowSpray, hit.HitDirection, -0.5f, 80, default, 0.9f);
-                Main.dust[dust].noGravity = true;
-            }
             if (NPC.life <= 0)
             {
                 //Death poof — extra confetti if it was mid-bloat (the denied split escaping)

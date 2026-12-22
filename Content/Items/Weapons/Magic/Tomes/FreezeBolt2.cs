@@ -47,6 +47,13 @@ namespace tsorcRevamp.Content.Items.Weapons.Magic.Tomes
             recipe.AddCondition(new Condition("", () => !WeaponReinforcement.Enabled));
 
             recipe.Register();
+
+            // The condition alone leaves the recipe visible in the Guide, which ignores conditions and only skips
+            // disabled recipes. Configs load before AddRecipes, so this reads the toggle as the world will use it.
+            if (WeaponReinforcement.Enabled)
+            {
+                recipe.DisableRecipe();
+            }
         }
     }
 }

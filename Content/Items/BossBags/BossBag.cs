@@ -851,6 +851,13 @@ namespace tsorcRevamp.Content.Items.BossBags
                 }
             }
 
+            // One Potion of Return from each Hardmode boss's first bag only (FirstBagRule, same as the Stamina Vessel):
+            // the Curse disables the Magic Mirror in Hardmode for Souls-mode characters.
+            if (tsorcRevamp.HardmodeBossBags.Contains(itemID))
+            {
+                loot.Add(ItemDropRule.ByCondition(tsorcRevamp.tsorcItemDropRuleConditions.FirstBagRule, ItemID.PotionOfReturn));
+            }
+
             // add other extra items to Treasure Bags
             if (tsorcRevamp.AddedBossBagLoot.ContainsKey(itemID))
             {

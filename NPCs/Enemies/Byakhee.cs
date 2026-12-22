@@ -64,14 +64,6 @@ namespace tsorcRevamp.NPCs.Enemies
         {
             if (Main.netMode == NetmodeID.Server) return;
 
-            for (int i = 0; i < 15; i++)
-            {
-                int dustIndex = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Blood, hit.HitDirection, -1f);
-                Dust dust = Main.dust[dustIndex];
-                dust.velocity.X = dust.velocity.X + Main.rand.Next(-50, 51) * 0.01f;
-                dust.velocity.Y = dust.velocity.Y + Main.rand.Next(-50, 51) * 0.01f;
-                dust.scale *= 1f + Main.rand.Next(-30, 31) * 0.01f;
-            }
             if (NPC.life <= 0)
             {
                 //do something when dying?

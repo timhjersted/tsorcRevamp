@@ -3573,8 +3573,50 @@ namespace tsorcRevamp
         public Vector2 newScreenPosition;
         public float progress;
         public uint OverrideCameraTick;
+
+        // Stair camera smoothing. Vanilla pins the camera to feet + gfxOffY, which on stairs climbs 16px in a few
+        // ticks then sits flat until the next step, so the view sawtooths. We low-pass that height instead.
+        // StairCameraKeepPerTick: share of the lag kept each tick (0.8 = settles in ~0.2 s, trails a sprint by ~1 tile).
+        // StairCameraSnapDistance: px; a bigger jump in one tick (teleport, respawn, gravity flip) snaps instead of easing.
+        const float StairCameraKeepPerTick = 0.8f;
+        const float StairCameraMaxLag = 48f;
+        const float StairCameraSnapDistance = 64f;
+        float stairCameraLag;
+        float stairCameraLastFootY;
+        uint stairCameraLastTick;
+
         public override void ModifyScreenPosition()
         {
+            // Advance once per game tick. Draw frames between ticks reuse the same lag, so the ease doesn't depend on frame rate.
+            float footY = Player.position.Y + Player.height + Player.gfxOffY;
+            if (Main.GameUpdateCount != stairCameraLastTick)
+            {
+                float footMoved = footY - stairCameraLastFootY;
+                stairCameraLastFootY = footY;
+                stairCameraLastTick = Main.GameUpdateCount;
+
+                // Lag = how far the smoothed camera trails the real feet. Moving the feet adds to it, then it decays toward 0.
+                // Only walking movement adds lag (on the ground, or mid step-up/down while gfxOffY is nonzero); jumps and
+                // falls follow tightly like vanilla, so the camera never floats behind a fall.
+                bool walkingOnGround = Player.velocity.Y == 0f || Player.gfxOffY != 0f;
+                if (walkingOnGround)
+                {
+                    stairCameraLag -= footMoved;
+                }
+                stairCameraLag *= StairCameraKeepPerTick;
+
+                bool teleported = Math.Abs(footMoved) > StairCameraSnapDistance;
+                if (teleported || Player.dead)
+                {
+                    stairCameraLag = 0f;
+                }
+
+                stairCameraLag = MathHelper.Clamp(stairCameraLag, -StairCameraMaxLag, StairCameraMaxLag);
+            }
+
+            // Added as an offset, so screen shake and other camera modifiers vanilla already applied still come through.
+            Main.screenPosition.Y += stairCameraLag;
+
             if (OverrideCamera && Main.GameUpdateCount - OverrideCameraTick <= 2)
             {
                 Main.screenPosition = Vector2.Lerp(Main.screenPosition, newScreenPosition - Main.ScreenSize.ToVector2() / 2f, progress);

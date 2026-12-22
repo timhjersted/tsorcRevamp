@@ -264,20 +264,6 @@ namespace tsorcRevamp.NPCs.Enemies.Dworc
             }
         }
 
-        public override void HitEffect(NPC.HitInfo hit)
-        {
-            if (Main.dedServ)
-            {
-                return;
-            }
-
-            for (int i = 0; i < 8; i++)
-            {
-                Dust mote = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(12f, 12f), DustID.ShadowbeamStaff,
-                    Main.rand.NextVector2Circular(2f, 2f), 100, Color.MediumPurple, 0.8f);
-                mote.noGravity = true;
-            }
-        }
 
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {

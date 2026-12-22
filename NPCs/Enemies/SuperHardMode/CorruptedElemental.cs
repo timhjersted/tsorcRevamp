@@ -1017,15 +1017,9 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 return;
             }
 
+            // Ordinary hits use the shared directional Shade burst (EnemyImpactVFX); only the death is bespoke.
             if (NPC.life > 0)
             {
-                for (int i = 0; i < 6; i++)
-                {
-                    Vector2 velocity = Main.rand.NextVector2Circular(3f, 3f);
-                    Dust puff = Dust.NewDustPerfect(NPC.Center + Main.rand.NextVector2Circular(8f, 16f), DustID.Wraith, velocity, 50, default, 1.3f);
-                    puff.noGravity = true;
-                }
-
                 return;
             }
 

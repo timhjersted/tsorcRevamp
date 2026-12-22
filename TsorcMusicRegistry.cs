@@ -462,8 +462,8 @@ namespace tsorcRevamp
                 LegacyBounds(2686, 2811, 658, 800),
                 LegacyBounds(2443, 2774, 793, 949)
             };
-            RegisterZoneMusic(MusicWorldScope.RemixWithoutRemixMusic, "Corruption", player => Main.dayTime, remixCorruptionZones);
-            RegisterZoneMusic(MusicWorldScope.RemixWithoutRemixMusic, "CorruptionNight", player => !Main.dayTime, remixCorruptionZones);
+            // Day and night play the same track (the old "Corruption" file was a copy of CorruptionNight).
+            RegisterZoneMusic(MusicWorldScope.RemixWithoutRemixMusic, "CorruptionNight", null, remixCorruptionZones);
             RegisterZoneMusic(MusicWorldScope.RemixWithoutRemixMusic, "Witchlands", null,
                 LegacyBounds(1380, 3098, 1796, 1990),
                 LegacyBounds(2675, 3040, 1724, 1824),

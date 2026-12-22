@@ -490,15 +490,11 @@ namespace tsorcRevamp.NPCs.Enemies
 
         public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)
         {
-            if (!Main.dedServ)
-                SpawnHitBloodDust(hit.HitDirection);
             BecomeProvoked();
         }
 
         public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
         {
-            if (!Main.dedServ)
-                SpawnHitBloodDust(hit.HitDirection);
             if (projectile.friendly)
                 BecomeProvoked();
         }
@@ -899,22 +895,6 @@ namespace tsorcRevamp.NPCs.Enemies
                 Vector2 position = NPC.Center + Main.rand.NextVector2Circular(NPC.width * 0.45f, NPC.height * 0.35f);
                 Vector2 velocity = direction * Main.rand.NextFloat(2.8f, 12.4f) + NPC.velocity * 0.18f;
                 Dust.NewDustPerfect(position, DustID.Blood, velocity, 40, default, Main.rand.NextFloat(0.55f, 1f));
-            }
-        }
-
-        // A hit sprays away from the impact direction with an upward bias, then gravity pulls the
-        // individual motes down. It is visual-only and intentionally independent of damage amount.
-        void SpawnHitBloodDust(int hitDirection)
-        {
-            const int bloodDustCount = 15;
-            int direction = hitDirection == 0 ? NPC.direction : hitDirection;
-            Vector2 sprayDirection = new Vector2(direction, -0.45f).SafeNormalize(Vector2.UnitY);
-            for (int i = 0; i < bloodDustCount; i++)
-            {
-                Vector2 position = NPC.Center + Main.rand.NextVector2Circular(NPC.width * 0.35f, NPC.height * 0.3f);
-                Vector2 velocity = sprayDirection.RotatedByRandom(0.8f) * Main.rand.NextFloat(1.1f, 4.2f)
-                    + NPC.velocity * 0.12f;
-                Dust.NewDustPerfect(position, DustID.Blood, velocity, 55, default, Main.rand.NextFloat(0.5f, 0.9f));
             }
         }
     }

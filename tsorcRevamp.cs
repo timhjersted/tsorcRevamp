@@ -243,6 +243,9 @@ namespace tsorcRevamp
         public static List<int> VanillaMeleeBlackList;
         public static Dictionary<BossExtras, (IItemDropRuleCondition Condition, int ID)> BossExtrasDescription;
         public static Dictionary<int, BossExtras> AssignedBossExtras;
+        // Bags of Hardmode and Superhardmode bosses (Wall of Flesh excluded). Each player's first bag of each drops one Potion of Return, since the
+        // Curse disables the Magic Mirror in Hardmode for Souls-mode characters.
+        public static HashSet<int> HardmodeBossBags;
         public static Dictionary<int, int> BossBagIDtoNPCID;
         public static Dictionary<int, List<int>> RemovedBossBagLoot;
         public static Dictionary<int, List<IItemDropRule>> AddedBossBagLoot;
@@ -1221,6 +1224,60 @@ namespace tsorcRevamp
                 {   ModContent.ItemType<DarkCloudBag>()             , BossExtras.DarkSoulsOnly      },
                 {   ModContent.ItemType<SoulOfCinderBag>()          , BossExtras.DarkSoulsOnly      },
                 {   ModContent.ItemType<GwynBag>()                  , BossExtras.DarkSoulsOnly      }
+                #endregion
+            };
+            #endregion
+            //--------
+            #region HardmodeBossBags set
+            HardmodeBossBags = new HashSet<int>()
+            {
+                #region Vanilla
+                ItemID.DestroyerBossBag,
+                ItemID.TwinsBossBag,
+                ItemID.SkeletronPrimeBossBag,
+                ItemID.PlanteraBossBag,
+                ItemID.GolemBossBag,
+                ModContent.ItemType<NPCs.Bosses.Ornsmough.OrnsmoughBag>(),
+                ItemID.FishronBossBag,
+                ItemID.CultistBossBag,
+                ItemID.MoonLordBossBag,
+                ItemID.QueenSlimeBossBag,
+                ItemID.FairyQueenBossBag,
+                ItemID.BossBagBetsy,
+                #endregion
+                //--------
+                #region tsorc Hardmode
+                ModContent.ItemType<HeroOfLumeliaBag>(),
+                ModContent.ItemType<GravelordNitoBag>(),
+                ModContent.ItemType<TheRageBag>(),
+                ModContent.ItemType<TheSorrowBag>(),
+                ModContent.ItemType<TheHunterBag>(),
+                ModContent.ItemType<TriadBag>(),
+                ModContent.ItemType<TheMachineBag>(),
+                ModContent.ItemType<WyvernMageBag>(),
+                ModContent.ItemType<SerrisBag>(),
+                ModContent.ItemType<DeathBag>(),
+                ModContent.ItemType<MindflayerIllusionBag>(),
+                ModContent.ItemType<AttraidiesBag>(),
+                #endregion
+                //--------
+                #region tsorc Superhardmode
+                ModContent.ItemType<KrakenBag>(),
+                ModContent.ItemType<MarilithBag>(),
+                ModContent.ItemType<LichBag>(),
+                ModContent.ItemType<BlightBag>(),
+                ModContent.ItemType<ChaosBag>(),
+                ModContent.ItemType<WyvernMageShadowBag>(),
+                ModContent.ItemType<OolacileSorcererBag>(),
+                ModContent.ItemType<ArtoriasBag>(),
+                ModContent.ItemType<HellkiteBag>(),
+                ModContent.ItemType<SeathBag>(),
+                ModContent.ItemType<WitchkingBag>(),
+                ModContent.ItemType<GreatSerpentBag>(),
+                ModContent.ItemType<OolacileSerpentBag>(),
+                ModContent.ItemType<DarkCloudBag>(),
+                ModContent.ItemType<SoulOfCinderBag>(),
+                ModContent.ItemType<GwynBag>()
                 #endregion
             };
             #endregion
@@ -2216,6 +2273,7 @@ namespace tsorcRevamp
             DisabledRecipes = null;
             BossExtrasDescription = null;
             AssignedBossExtras = null;
+            HardmodeBossBags = null;
             BossBagIDtoNPCID = null;
             tsorcRevampWorld.NewSlain = null;
             RemovedBossBagLoot = null;

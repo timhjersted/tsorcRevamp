@@ -610,22 +610,6 @@ namespace tsorcRevamp.NPCs.Enemies
             globalNPC.KiteRangeMax = 0f;
         }
 
-        // Bone chips instead of blood on every hit (EnemyImpactVFX registers it as None).
-        public override void HitEffect(NPC.HitInfo hit)
-        {
-            base.HitEffect(hit);
-
-            if (Main.dedServ || NPC.life <= 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < 3; i++)
-            {
-                Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Bone, hit.HitDirection * 1.5f, -1f, 0, default, 1f);
-            }
-        }
-
         // Bones only, once Skeletron or Gravelord Nito is down. Souls come from value. No sword, shield or armor.
         public override void ModifyNPCLoot(NPCLoot npcLoot)
         {

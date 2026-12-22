@@ -433,6 +433,9 @@ namespace tsorcRevamp
         [DefaultValue(true)]
         public bool PlayerHurtVisuals { get; set; }
 
+        [DefaultValue(true)]
+        public bool PlayerHitBlood { get; set; }
+
         [DefaultValue(false)]
         public bool HideCeruleanFlask { get; set; }
 

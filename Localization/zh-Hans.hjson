@@ -15376,6 +15376,15 @@ Mods: {
 						''' */
 				}
 
+				PlayerHitBlood: {
+					// Label: Hit Blood Spray
+					/* Tooltip:
+						'''
+						When a player is hit, blood sprays out in the direction of the blow with a slash-like streak.
+						Bigger hits spray more. Needs Blood and Gore turned on. Defaults to On.
+						''' */
+				}
+
 				HideCeruleanFlask: {
 					// Label: Hide the Cerulean Flask
 					/* Tooltip:
