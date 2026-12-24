@@ -2787,7 +2787,7 @@ namespace tsorcRevamp
                 self.ZoneSnow = true;
             }
 
-            // Crimson and snow only count while the player is actually near their tiles. Vanilla sets these zones from
+            // Crimson, snow and jungle only count while the player is actually near their tiles. Vanilla sets these zones from
             // tile counts anywhere in a ~169x124 window around the player (Main.buffScanAreaWidth/Height), so the music,
             // background and red water reach ~80 tiles past the biome edge. Here we also require
             // BiomeNearbyMinTiles of them inside a small box around the player. Clearing the flags before orig() also
@@ -2820,6 +2820,35 @@ namespace tsorcRevamp
                     && !HasNearbyBiomeTiles(self, tileType => TileID.Sets.SnowBiome[tileType] > 0))
                 {
                     self.ZoneSnow = false;
+                }
+
+                // Jungle uses vanilla's jungle tile list (mud is left out, so bare mud next to the jungle doesn't count)
+                // plus jungle, hive and Lihzahrd background walls so open jungle caverns still qualify.
+                // Queen Bee and Plantera enrage when their target leaves the jungle, so keep vanilla's radius while either is alive.
+                bool jungleBossAlive = NPC.AnyNPCs(NPCID.QueenBee) || NPC.AnyNPCs(NPCID.Plantera);
+
+                if (self.ZoneJungle && !jungleBossAlive)
+                {
+                    bool hasNearbyJungle = HasNearbyBiomeTiles(
+                        self,
+                        tileType => tileType == TileID.JungleGrass
+                            || tileType == TileID.JunglePlants
+                            || tileType == TileID.JunglePlants2
+                            || tileType == TileID.JungleVines
+                            || tileType == TileID.LihzahrdBrick
+                            || tileType == TileID.Hive,
+                        wallType => wallType == WallID.JungleUnsafe
+                            || wallType == WallID.JungleUnsafe1
+                            || wallType == WallID.JungleUnsafe2
+                            || wallType == WallID.JungleUnsafe3
+                            || wallType == WallID.JungleUnsafe4
+                            || wallType == WallID.LihzahrdBrickUnsafe
+                            || wallType == WallID.HiveUnsafe);
+
+                    if (!hasNearbyJungle)
+                    {
+                        self.ZoneJungle = false;
+                    }
                 }
             }
 

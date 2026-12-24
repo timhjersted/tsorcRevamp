@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
-using Terraria.GameContent;
+using Terraria.Audio;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.GameContent.NetModules;
 using Terraria.Graphics.Shaders;
@@ -15,31 +15,33 @@ using tsorcRevamp.Content.Items.BossBags;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Weapons.Melee.Shortswords;
+using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
+using tsorcRevamp.Systems;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 {
     [AutoloadBossHead]
-    class WaterFiendKraken : ModNPC, IStaggerable
+    class WaterFiendKraken : ModNPC, IStaggerable, IDebugAttackLabel
     {
         public override void SetStaticDefaults()
         {
-            Main.npcFrameCount[NPC.type] = 8;
+            Main.npcFrameCount[NPC.type] = 1;
             NPCID.Sets.SpecificDebuffImmunity[Type][BuffID.Confused] = true;
         }
         public override void SetDefaults()
         {
             NPC.width = 110;
             NPC.height = 170;
-            DrawOffsetY = 50;
+            DrawOffsetY = 0;
             ExpertDamage.Contact(NPC, trueContactDamage);
             NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerOwnsMovement = true; // floater: sinks in the water (PreAI) instead of the ground root
             NPC.defense = 35;
             NPC.aiStyle = -1;
             AnimationType = -1;
             NPC.HitSound = SoundID.NPCHit1;
-            NPC.DeathSound = SoundID.NPCDeath6;
+            NPC.DeathSound = null;
             NPC.lifeMax = 325000;
             NPC.timeLeft = 22500;
             NPC.friendly = false;
@@ -63,9 +65,84 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         const int trueContactDamage = 120;
         const int chargeContactDamage = 200;
 
+        private const string ArrivalScene = "WaterFiendKraken.Arrival";
+        private const int ArrivalTicks = 180;
+        private const int LastBreathTicks = 360;
+        private const int BreathReleaseTick = 104;
+        private const int ShotFrame = 40;
+        private const int WaveInterval = 40;
+
+        private enum Phase : byte
+        {
+            Spawning,
+            Arrival,
+            Fighting,
+            LastBreath
+        }
+
+        private enum Pose : byte
+        {
+            Hover,
+            Charge,
+            AquaWave,
+            Stagger,
+            Organisms,
+            Disrupters,
+            Plasma,
+            Barrage,
+            Arrival,
+            LastBreath
+        }
+
+        private Phase phase;
+        private int phaseTick;
+        private int waveShotIn = -1;
+        private int arrivalPoseTick = -1;
+        private int recoveryTick = -1;
+        private Pose releasedCast;
+        private bool deathComplete;
+
+        public string DebugAttackLabel
+        {
+            get
+            {
+                if (phase != Phase.Fighting)
+                {
+                    return phase.ToString();
+                }
+                if (BossStagger.IsStaggered(NPC))
+                {
+                    return "Stagger";
+                }
+                if (charging)
+                {
+                    return "Charge";
+                }
+                if (MoveIndex == KrakenAttackID.CursedFireSpam && ChargeTimer >= 500)
+                {
+                    return "Charge windup";
+                }
+                if (MoveIndex == KrakenAttackID.CursedFireSpam && projectileTimer >= -ShotFrame)
+                {
+                    return VolleyPose(projectileType, false).ToString();
+                }
+                return CurrentMove.Name;
+            }
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot)
+        {
+            return phase == Phase.Fighting;
+        }
+
         public void OnStagger(NPC npc)
         {
-            // A stagger breaks a charge (it counts as spent) and chokes off a volley mid-spray.
+            if (Main.netMode == NetmodeID.MultiplayerClient || phase != Phase.Fighting)
+            {
+                return;
+            }
+
+            recoveryTick = -1;
             if (charging)
             {
                 charging = false;
@@ -75,7 +152,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             else if (ChargeTimer >= 500)
             {
-                ChargeTimer = 300; // the charge windup glow restarts
+                ChargeTimer = 300;
             }
             if (projectileTimer >= 0)
             {
@@ -86,212 +163,271 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         public override bool PreAI()
         {
-            if (!BossStagger.IsStaggered(NPC))
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            if (phase == Phase.LastBreath)
+            {
+                NPC.velocity = Vector2.Zero;
+                NPC.life = 1;
+                NPC.dontTakeDamage = true;
+                phaseTick++;
+                if (!Main.dedServ && phaseTick == BreathReleaseTick)
+                {
+                    SoundEngine.PlaySound(SoundID.Item29 with { Pitch = -0.65f, Volume = 0.8f }, NPC.Center);
+                }
+                if (authority && phaseTick >= LastBreathTicks)
+                {
+                    deathComplete = true;
+                    NPC.dontTakeDamage = false;
+                    NPC.StrikeInstantKill();
+                }
+                return false;
+            }
+
+            if (phase == Phase.Fighting && BossStagger.IsStaggered(NPC))
+            {
+                BossStagger.FlyerReel(NPC, DustID.Water, 2f, 100f);
+                return false;
+            }
+
+            if (authority)
+            {
+                despawnHandler.TargetAndDespawn(NPC.whoAmI);
+                if (despawnHandler.IsDespawning)
+                {
+                    if (phase == Phase.Arrival)
+                    {
+                        CutsceneSystem.Stop(ArrivalScene);
+                    }
+                    return false;
+                }
+            }
+            if (!NPC.HasValidTarget)
+            {
+                return false;
+            }
+
+            if (phase == Phase.Spawning && authority)
+            {
+                // Only take the camera for a first, standalone encounter. A mass summon
+                // can include this boss alongside other active fights.
+                bool standalone = !CutsceneSystem.IsActive && !CutsceneSystem.HasSeen(ArrivalScene);
+                foreach (NPC other in Main.ActiveNPCs)
+                {
+                    if (other.boss && other.whoAmI != NPC.whoAmI)
+                    {
+                        standalone = false;
+                        break;
+                    }
+                }
+
+                phase = Phase.Fighting;
+                if (standalone && NPC.Distance(Target.Center) <= 2400f)
+                {
+                    CutsceneCast cast = new()
+                    {
+                        LeadPlayer = NPC.target,
+                        AllowSkip = true,
+                        CameraInTicks = 38
+                    };
+                    foreach (Player viewer in Main.ActivePlayers)
+                    {
+                        if (!viewer.dead && NPC.Distance(viewer.Center) <= 2400f)
+                        {
+                            cast.Players.Add(viewer.whoAmI);
+                        }
+                    }
+
+                    phase = Phase.Arrival;
+                    NPC.dontTakeDamage = true;
+                    CutsceneSystem.Start(ArrivalScene, ArrivalTicks, CutsceneFocus.OnNpc(NPC.whoAmI), NPC.whoAmI, cast);
+                    CutsceneSystem.SetZoom(1.35f, 75);
+                }
+                NPC.netUpdate = true;
+            }
+
+            if (phase == Phase.Arrival)
+            {
+                NPC.velocity = Vector2.Zero;
+                phaseTick++;
+                if (!Main.dedServ && phaseTick == 100)
+                {
+                    SoundEngine.PlaySound(SoundID.Roar with { Pitch = -0.55f, Volume = 0.7f }, NPC.Center);
+                }
+                bool ownScene = CutsceneSystem.IsActive && CutsceneSystem.SceneId == ArrivalScene;
+                if (authority && (phaseTick >= ArrivalTicks || !ownScene || CutsceneSystem.SkipRequested))
+                {
+                    CutsceneSystem.Stop(ArrivalScene);
+                    CutsceneSystem.MarkSeen(ArrivalScene);
+                    phase = Phase.Fighting;
+                    phaseTick = 0;
+                    NPC.dontTakeDamage = false;
+                    NPC.netUpdate = true;
+                }
+                return false;
+            }
+
+            return phase == Phase.Fighting;
+        }
+
+        public override bool CheckDead()
+        {
+            if (deathComplete)
             {
                 return true;
             }
-            // Staggered: the tentacles go slack and it sinks, stunned, until it gathers itself.
-            BossStagger.FlyerReel(NPC, DustID.Water, 2f, 100f);
+
+            NPC.life = 1;
+            NPC.dontTakeDamage = true;
+            if (phase != Phase.LastBreath && Main.netMode != NetmodeID.MultiplayerClient)
+            {
+                if (phase == Phase.Arrival)
+                {
+                    CutsceneSystem.Stop(ArrivalScene);
+                }
+                phase = Phase.LastBreath;
+                phaseTick = 0;
+                charging = false;
+                NPC.velocity = Vector2.Zero;
+                ExpertDamage.Contact(NPC, 0);
+                NPC.netUpdate = true;
+
+                // Projectile.owner is a player slot. Use the recorded NPC source,
+                // inherited by the geysers' jets, to leave unrelated attacks alone.
+                foreach (Projectile shot in Main.ActiveProjectiles)
+                {
+                    if (!shot.hostile)
+                    {
+                        continue;
+                    }
+                    var source = shot.GetGlobalProjectile<tsorcGlobalProjectile>();
+                    if (source.SourceNPCIndex == NPC.whoAmI && source.SourceNPCType == Type)
+                    {
+                        shot.Kill();
+                    }
+                }
+            }
             return false;
         }
 
-        //If this is set to anything but -1, the boss will *only* use that attack ID
-        int testAttack = -1;
-        KrakenMove CurrentMove
+        public override void AI()
         {
-            get => MoveList[MoveIndex];
+            phaseTick++;
+            if (recoveryTick >= 0)
+            {
+                recoveryTick++;
+                if (recoveryTick >= 90)
+                {
+                    recoveryTick = -1;
+                }
+            }
+            if (!Main.dedServ)
+            {
+                Lighting.AddLight(NPC.Center, 0.22f, 0.16f, 0.35f);
+            }
+
+            CurrentMove.Move();
         }
 
-        List<KrakenMove> MoveList;
-
-        //Controls what move is currently being performed
+        private KrakenMove CurrentMove => MoveList[MoveIndex];
+        private List<KrakenMove> MoveList;
         public int MoveIndex
         {
             get => (int)NPC.ai[0];
             set => NPC.ai[0] = value;
         }
 
-        //Used by moves to keep track of how long they've been going for
         public int MoveCounter
         {
             get => (int)NPC.ai[1];
             set => NPC.ai[1] = value;
         }
 
-        public Player Target
-        {
-            get => Main.player[NPC.target];
-        }
+        public Player Target => Main.player[NPC.target];
+        private int MoveTimer;
+        private NPCDespawnHandler despawnHandler;
 
-        int MoveTimer = 0;
-        NPCDespawnHandler despawnHandler;
+        private Vector2 chargeVelocity;
+        private int ChargeTimer;
+        private int projectileTimer = -120;
+        private int projectileType;
+        private bool charging;
 
-        public override void AI()
-        {
-                base.AI();
-
-            if (NPC.life <= 0 && !NPC.active)
-            {
-                foreach (Projectile proj in Main.projectile)
-                {
-                    if (proj.active && proj.owner == NPC.whoAmI)
-                    {
-                        proj.Kill(); 
-                    }
-                }
-            }
-            despawnHandler.TargetAndDespawn(NPC.whoAmI);
-            Lighting.AddLight((int)NPC.Center.X / 16, (int)NPC.Center.Y / 16, 0.4f, 0f, 0.25f);
-
-            if (testAttack != -1)
-            {
-                MoveIndex = testAttack;
-            }
-            if (MoveList == null)
-            {
-                InitializeMoves();
-            }
-            if (MoveIndex >= MoveList.Count)
-            {
-                MoveIndex = 0;
-            }
-
-            CurrentMove.Move();
-        }
-
-        Vector2 chargeVelocity = new Vector2(0, 0);
-        float ChargeTimer = 0;
-        float projectileTimer = -120;
-        float projectileType = 0;
-        bool charging = false;
         private void CursedFireSpam()
         {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             ChargeTimer++;
-            if (ChargeTimer >= 500)
+            if (ChargeTimer == 500 && authority)
             {
-                int dust = Dust.NewDust(NPC.position, NPC.width, NPC.height, 29, NPC.velocity.X, NPC.velocity.Y, 200, new Color(), 5);
-                Main.dust[dust].velocity = UsefulFunctions.Aim(NPC.Center, Main.dust[dust].position, 5);
+                NPC.netUpdate = true;
             }
-            if (ChargeTimer == 600)
+            if (ChargeTimer == 600 && authority)
             {
-                chargeVelocity = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 19);
+                chargeVelocity = UsefulFunctions.Aim(NPC.Center, Target.Center, 19);
                 charging = true;
+                ExpertDamage.Contact(NPC, chargeContactDamage);
+                NPC.netUpdate = true;
             }
             if (charging)
             {
                 NPC.velocity = chargeVelocity;
-                ExpertDamage.Contact(NPC, chargeContactDamage);
-
-                //Check if it's passed the player by at least 500 units while charging, and if so stop
-                if (Vector2.Distance(NPC.Center, Target.Center) > 500)
+                if (authority && NPC.Distance(Target.Center) > 500)
                 {
-                    Vector2 vectorDiff = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
-                    double angleDiff = UsefulFunctions.CompareAngles(NPC.velocity, vectorDiff);
-
-                    if (angleDiff > MathHelper.Pi / 2)
+                    Vector2 towardTarget = UsefulFunctions.Aim(NPC.Center, Target.Center, 1);
+                    double difference = UsefulFunctions.CompareAngles(NPC.velocity, towardTarget);
+                    if (difference > MathHelper.PiOver2)
                     {
                         charging = false;
                         ExpertDamage.Contact(NPC, trueContactDamage);
                         ChargeTimer = 0;
                         MoveCounter++;
+                        NPC.netUpdate = true;
                     }
                 }
             }
 
-            //Most of its movement is done here
             if (!charging)
             {
                 FloatOminouslyTowardPlayer();
-            }
-            if (MoveCounter >= 3 && projectileTimer == 0)
-            {
-                NextAttack();
-            }
 
-            #region Projectiles and NPCs
-            // Runs on every machine so clients get the plasma-orb charge dust and the fire sounds.
-            // Spawns and the next-volley roll are server-only; projectileTimer/projectileType are synced in SendExtraAI.
-            if (!charging)
-            {
                 projectileTimer++;
-                ArmorShaderData dustShader = GameShaders.Armor.GetSecondaryShader((byte)GameShaders.Armor.GetShaderIdFromItemId(ItemID.MartianArmorDye), Main.LocalPlayer);
-                if (projectileType == 9 && !Main.dedServ)
-                {
-                    for (int j = 0; j < 10; j++)
-                    {
-                        Vector2 dir = Main.rand.NextVector2Circular(300, 300);
-                        Vector2 dustPos = NPC.Center + dir;
-                        Vector2 dustVel = new Vector2(10, 0).RotatedBy(dir.ToRotation() + MathHelper.Pi);
-                        Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.FireworkFountain_Blue, dustVel, Scale: 1);
-                        thisDust.noGravity = true;
-                        thisDust.shader = dustShader;
-                    }
-                }
                 if (projectileTimer >= 0)
                 {
-                    float offset = MathHelper.ToRadians(-20 + 10 * projectileTimer);
-                    if (projectileType == 9)
-                    {
-                        offset = MathHelper.ToRadians(-30 + 10 * projectileTimer);
-                    }
-                    if (projectileType < 6)
-                    {
-                        if (Main.netMode != NetmodeID.MultiplayerClient)
-                        {
-                            Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 10);
-                            projVector = projVector.RotatedBy(offset);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), ExpertDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer, 0, NPC.target);
-                        }
-                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
-                    }
-                    if (projectileType >= 6 && projectileType != 9)
-                    {
-                        if (Main.netMode != NetmodeID.MultiplayerClient)
-                        {
-                            Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 5);
-                            projVector = projVector.RotatedBy(offset);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), ExpertDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
-                        }
-                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
-                    }
-                    if (projectileType == 9)
-                    {
-                        if (Main.netMode != NetmodeID.MultiplayerClient)
-                        {
-                            Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 12);
-                            projVector = projVector.RotatedBy(offset);
-                            projVector += (Main.player[NPC.target].velocity / 2);
-                            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), ExpertDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
-                        }
-                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
-                    }
-                    // Volley done after 5 shots (7 for plasma orbs): every machine resets the timer; only the server
-                    // rolls the next volley type and pushes it to clients (types 0-5 sharks, 6-8 disrupters, 9 plasma orbs).
+                    Pose cast = VolleyPose(projectileType, false);
                     int lastShotTick = 4;
-
-                    if (projectileType == 9)
+                    if (cast == Pose.Plasma)
                     {
                         lastShotTick = 6;
                     }
-
+                    if (projectileTimer <= lastShotTick)
+                    {
+                        float angle = MathHelper.ToRadians(10 * projectileTimer - 5 * lastShotTick);
+                        FireShot(cast, angle, false);
+                    }
                     if (projectileTimer == lastShotTick)
                     {
+                        releasedCast = cast;
+                        recoveryTick = ShotFrame;
                         projectileTimer = -120;
-
-                        if (Main.netMode != NetmodeID.MultiplayerClient)
+                        if (authority)
                         {
                             projectileType = Main.rand.Next(10);
                             NPC.netUpdate = true;
+
+                            // Finish the volley before teleporting so its remaining shots
+                            // cannot resume without a tell after Cursed Barrage.
+                            if (MoveCounter >= 3)
+                            {
+                                NextAttack();
+                            }
                         }
                     }
                 }
             }
-            #endregion
 
-            //If low on life, start flooding the chamber constantly
+            // Below half health the flood runs alongside pursuit and volleys.
             if (NPC.life < (NPC.lifeMax / 2))
             {
-                //Don't start a new flood if it's below the normal water line, to avoid fucking with it as much as possible
+                // Only start another sweep above the resting waterline.
                 //(water-line Y is legacy 2000-space; MapTileY shifts it on the expanded world)
                 bool aboveWaterLine = (NPC.Center.Y / 16) < ExpandedWorldTransform.MapTileY(1820, 1713);
                 bool inOpenSpace = !UsefulFunctions.IsTileReallySolid(NPC.Center / 16);
@@ -340,104 +476,166 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
         // 4-way flood fill neighbours (tile offsets).
         static readonly Point[] FloodNeighbourOffsets = { new Point(0, 1), new Point(1, 0), new Point(-1, 0), new Point(0, -1) };
-        private void AquaWave()
+        private Vector2 waveOrigin;
+
+        private void WaveBurst()
         {
-            if (NPC.Center != ArenaCenter)
+            SoundEngine.PlaySound(SoundID.Item74, waveOrigin);
+            for (int i = 0; i < 150; i++)
             {
-                if (MoveCounter < 45) 
+                Vector2 center = waveOrigin;
+                float speed = 8f;
+                if (i >= 100)
                 {
-                    MoveCounter++;
-
-                    
-                    if (Main.rand.NextBool(2)) 
-                    {
-                        Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(20, 20);
-                        Dust fallingDust = Dust.NewDustPerfect(dustPos, DustID.WaterCandle, new Vector2(0, 2), 100, default, 3f);
-                        fallingDust.noGravity = false; 
-                        fallingDust.velocity *= 0.3f; 
-                    }
-
-                    NPC.velocity = Vector2.Zero;
-
-                    return; 
+                    center = ArenaCenter;
+                    speed = 3f;
                 }
-
-                for (int i = 0; i < 100; i++) 
-                {
-                    Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(100, 100);
-
-                    Dust explosionDust = Dust.NewDustPerfect(dustPos, DustID.WaterCandle, Vector2.Zero, 200, default, 3f); 
-                    explosionDust.noGravity = true; 
-                    explosionDust.velocity = Main.rand.NextVector2Circular(8, 8);
-                    explosionDust.scale = Main.rand.NextFloat(1.5f, 3f); // 
-                }
-
-                Terraria.Audio.SoundEngine.PlaySound(SoundID.Item74, NPC.Center);
-
-                NPC.Center = ArenaCenter;
-                NPC.velocity = Vector2.Zero;
-
-                for (int i = 0; i < 50; i++) 
-                {
-                    Vector2 dustPos = NPC.Center + Main.rand.NextVector2Circular(100, 100);
-                    Dust arrivalDust = Dust.NewDustPerfect(dustPos, DustID.WaterCandle, Vector2.Zero, 200, default, 2f);
-                    arrivalDust.noGravity = true;
-                    arrivalDust.velocity = Main.rand.NextVector2Circular(3, 3);
-                }
-
-                MoveCounter = 0;
-
-                return;
-
-            NPC.velocity = Vector2.Zero;
-
+                Vector2 position = center + Main.rand.NextVector2Circular(100, 100);
+                Vector2 velocity = Main.rand.NextVector2Circular(speed, speed);
+                float scale = Main.rand.NextFloat(1.2f, 1.65f);
+                Dust spray = Dust.NewDustPerfect(position, DustID.WaterCandle, velocity, 45, default, scale);
+                spray.noGravity = true;
+            }
         }
 
-            if (projType >= 8)
+        private static Pose VolleyPose(int roll, bool wave)
+        {
+            int organisms = 6;
+            int plasma = 9;
+            if (wave)
             {
-                ArmorShaderData dustShader = GameShaders.Armor.GetSecondaryShader((byte)GameShaders.Armor.GetShaderIdFromItemId(ItemID.MartianArmorDye), Main.LocalPlayer);
-                for (int j = 0; j < 10; j++)
+                organisms = 5;
+                plasma = 8;
+            }
+            if (roll < organisms)
+            {
+                return Pose.Organisms;
+            }
+            if (roll < plasma)
+            {
+                return Pose.Disrupters;
+            }
+            return Pose.Plasma;
+        }
+
+        private void FireShot(Pose cast, float angle, bool wave)
+        {
+            if (!Main.dedServ)
+            {
+                SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
+            }
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                return;
+            }
+
+            int type = ModContent.ProjectileType<EnemyRedirectingShark>();
+            int expertDamage = cursedFlamesDamage;
+            float speed = 10f;
+            float firstArgument = 0f;
+            float secondArgument = 0f;
+            if (!wave)
+            {
+                secondArgument = NPC.target;
+            }
+            if (cast == Pose.Disrupters)
+            {
+                type = ModContent.ProjectileType<HypnoticDisrupter>();
+                expertDamage = hypnoticDisruptorDamage;
+                speed = 5f;
+                firstArgument = NPC.target;
+                secondArgument = 1f;
+            }
+            else if (cast == Pose.Plasma)
+            {
+                type = ModContent.ProjectileType<EnemyPlasmaOrb>();
+                expertDamage = plasmaOrbDamage;
+                speed = 12f;
+                secondArgument = 0f;
+                if (wave)
                 {
-                    Vector2 dir = Main.rand.NextVector2Circular(300, 300);
-                    Vector2 dustPos = NPC.Center + dir;
-                    Vector2 dustVel = new Vector2(10, 0).RotatedBy(dir.ToRotation() + MathHelper.Pi);
-                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.FireworkFountain_Blue, dustVel, Scale: 1);
-                    thisDust.noGravity = true;
-                    thisDust.shader = dustShader;
+                    speed = 15f;
                 }
             }
 
-            if (Main.GameUpdateCount % 40 == 0)
+            Vector2 velocity = UsefulFunctions.Aim(NPC.Center, Target.Center, speed);
+            velocity = velocity.RotatedBy(angle);
+            if (!wave && cast == Pose.Plasma)
             {
-                if (projType < 5)
+                velocity += Target.velocity / 2;
+            }
+            Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, velocity, type,
+                ExpertDamage.Projectile(expertDamage), 0f, Main.myPlayer, firstArgument, secondArgument);
+        }
+
+        private void AquaWave()
+        {
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            NPC.velocity = Vector2.Zero;
+            if (NPC.Center != ArenaCenter)
+            {
+                if (MoveCounter < 45)
                 {
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
+                    MoveCounter++;
+                    if (!Main.dedServ && Main.rand.NextBool(2))
                     {
-                        Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 10);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyRedirectingShark>(), ExpertDamage.Projectile(cursedFlamesDamage), 0f, Main.myPlayer);
+                        Vector2 position = NPC.Center + Main.rand.NextVector2Circular(20, 20);
+                        Dust.NewDustPerfect(position, DustID.WaterCandle, new Vector2(0, 0.6f), 50, default, 1.6f);
                     }
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
+                    return;
                 }
-                if (projType >= 5 && projType < 8)
+
+                if (!authority)
                 {
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 5);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<HypnoticDisrupter>(), ExpertDamage.Projectile(hypnoticDisruptorDamage), 0f, Main.myPlayer, NPC.target, 1f);
-                    }
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
+                    return;
                 }
-                if (projType >= 8)
+
+                waveOrigin = NPC.Center;
+                NPC.Center = ArenaCenter;
+                MoveCounter = 0;
+                arrivalPoseTick = 45;
+                waveShotIn = WaveInterval - (int)(Main.GameUpdateCount % WaveInterval);
+                releasedCast = Pose.Hover;
+                NPC.netUpdate = true;
+                if (!Main.dedServ)
                 {
-                    if (Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        Vector2 projVector = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 15);
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, projVector.X, projVector.Y, ModContent.ProjectileType<EnemyPlasmaOrb>(), ExpertDamage.Projectile(plasmaOrbDamage), 0f, Main.myPlayer);
-                    }
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.Item17, NPC.Center);
+                    WaveBurst();
                 }
-                // Server rolls the next shot type and syncs it, so clients' sounds and orb-charge dust match what spawns.
-                if (Main.netMode != NetmodeID.MultiplayerClient)
+                return;
+            }
+
+            if (arrivalPoseTick >= 0)
+            {
+                arrivalPoseTick++;
+                if (arrivalPoseTick >= 120)
+                {
+                    arrivalPoseTick = -1;
+                }
+            }
+
+            // Keep the original world-aligned firing tick. Clients count down
+            // from the server's phase, including after a teleport or late join.
+            if (authority)
+            {
+                if (waveShotIn < 0)
+                {
+                    releasedCast = Pose.Hover;
+                    NPC.netUpdate = true;
+                }
+                int remainder = (int)(Main.GameUpdateCount % WaveInterval);
+                waveShotIn = (WaveInterval - remainder) % WaveInterval;
+            }
+            else if (waveShotIn > 0)
+            {
+                waveShotIn--;
+            }
+
+            if (waveShotIn == 0)
+            {
+                releasedCast = VolleyPose(projType, true);
+                FireShot(releasedCast, 0f, true);
+                waveShotIn = WaveInterval;
+                if (authority)
                 {
                     projType = Main.rand.Next(10);
                     NPC.netUpdate = true;
@@ -530,24 +728,28 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 }
             }
 
-            for (int j = 0; j < 100; j++)
+            if (!Main.dedServ)
             {
-                Vector2 dir = Main.rand.NextVector2CircularEdge(cursedRadius, cursedRadius);
-                Vector2 dustPos = NPC.Center + dir;
-                Vector2 dustVel = new Vector2(10, 0).RotatedBy(dir.ToRotation() + MathHelper.Pi / 2);
-                Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 3);
-                thisDust.noGravity = true;
-                thisDust.shader = GameShaders.Armor.GetSecondaryShader((byte)GameShaders.Armor.GetShaderIdFromItemId(ItemID.BlackDye), Main.LocalPlayer);
-            }
+                ArmorShaderData ink = GameShaders.Armor.GetSecondaryShader((byte)GameShaders.Armor.GetShaderIdFromItemId(ItemID.BlackDye), Main.LocalPlayer);
+                for (int j = 0; j < 150; j++)
+                {
+                    Vector2 dir = Main.rand.NextVector2CircularEdge(cursedRadius, cursedRadius);
+                    Vector2 dustPos = NPC.Center + dir;
+                    Vector2 dustVel = new Vector2(10, 0).RotatedBy(dir.ToRotation() + MathHelper.Pi / 2);
+                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 2f);
+                    thisDust.noGravity = true;
+                    thisDust.shader = ink;
+                }
 
-            for (int j = 0; j < 10; j++)
-            {
-                Vector2 dir = Main.rand.NextVector2CircularEdge(130, 130);
-                Vector2 dustPos = NPC.Center + dir;
-                Vector2 dustVel = new Vector2(3, 0).RotatedBy(dir.ToRotation());
-                Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 2);
-                thisDust.noGravity = true;
-                thisDust.shader = GameShaders.Armor.GetSecondaryShader((byte)GameShaders.Armor.GetShaderIdFromItemId(ItemID.BlackDye), Main.LocalPlayer);
+                for (int j = 0; j < 10; j++)
+                {
+                    Vector2 dir = Main.rand.NextVector2CircularEdge(130, 130);
+                    Vector2 dustPos = NPC.Center + dir;
+                    Vector2 dustVel = new Vector2(3, 0).RotatedBy(dir.ToRotation());
+                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 2);
+                    thisDust.noGravity = true;
+                    thisDust.shader = ink;
+                }
             }
 
             int cursedFlameCooldown = 60;
@@ -713,20 +915,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
             NPC.netUpdate = true;
             MoveIndex++;
-            if (MoveIndex > MoveList.Count)
+            if (MoveIndex >= MoveList.Count)
             {
                 MoveIndex = 0;
             }
 
             MoveCounter = 0;
+            waveShotIn = -1;
+            arrivalPoseTick = -1;
+            recoveryTick = -1;
         }
-        private void InitializeMoves(List<int> validMoves = null)
+
+        private void InitializeMoves()
         {
-            MoveList = new List<KrakenMove> {
+            MoveList = new List<KrakenMove>
+            {
                 new KrakenMove(CursedFireSpam, KrakenAttackID.CursedFireSpam, "Cursed Fire"),
                 new KrakenMove(AquaWave, KrakenAttackID.AquaWave, "Aqua Wave"),
                 new KrakenMove(CursedBarrage, KrakenAttackID.CursedBarrage, "Cursed Barrage"),
-                };
+            };
         }
 
         private class KrakenAttackID
@@ -751,40 +958,222 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
         }
 
-        public override void FindFrame(int currentFrame)
+        // Each pose is a back-to-front list of native 2x2-pixel pieces.
+        // All clips reuse the same atlas. The chest and beard can run on a
+        // separate clock while a charge or teleport controls the outer limbs.
+        private enum Layer : byte
         {
-            int num = 1;
-            if (!Main.dedServ)
+            Body,
+            Beard,
+            Chest,
+            Eyes,
+            Breath
+        }
+
+        private readonly record struct Piece(Rectangle Source, Vector2 Offset, Layer Layer, float Opacity);
+        private readonly record struct PoseFrame(int AnchorY, Piece[] Pieces);
+        private static PoseFrame[][] poses;
+        private static ReLogic.Content.Asset<Texture2D> atlas;
+
+        public override void Load()
+        {
+            if (Main.dedServ)
             {
-                num = TextureAssets.Npc[NPC.type].Value.Height / Main.npcFrameCount[NPC.type];
+                return;
             }
-            if (NPC.velocity.X < 0)
+
+            string path = UsefulFunctions.RefactorableFilepath(typeof(WaterFiendKraken));
+            atlas = ModContent.Request<Texture2D>(path + "_Atlas", ReLogic.Content.AssetRequestMode.ImmediateLoad);
+            string file = path.Substring(Mod.Name.Length + 1) + "_Poses.bin";
+            using BinaryReader reader = new(new MemoryStream(Mod.GetFileBytes(file)));
+            int cellCount = reader.ReadUInt16();
+            int clipCount = reader.ReadUInt16();
+            Rectangle[] cells = new Rectangle[cellCount];
+            poses = new PoseFrame[Enum.GetValues<Pose>().Length][];
+            for (int i = 0; i < cellCount; i++)
             {
-                NPC.spriteDirection = -1;
+                cells[i] = new Rectangle(reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16());
             }
-            else
+
+            for (int i = 0; i < clipCount; i++)
             {
-                NPC.spriteDirection = 1;
-            }
-            NPC.rotation = NPC.velocity.X * 0.08f;
-            NPC.frameCounter += 1.0;
-            if (NPC.frameCounter >= 5.0)
-            {
-                NPC.frame.Y = NPC.frame.Y + num;
-                NPC.frameCounter = 0.0;
-            }
-            if (NPC.frame.Y >= num * Main.npcFrameCount[NPC.type])
-            {
-                NPC.frame.Y = 0;
+                Pose clip = Enum.Parse<Pose>(reader.ReadString());
+                int length = reader.ReadUInt16();
+                PoseFrame[] sequence = new PoseFrame[length];
+                for (int tick = 0; tick < length; tick++)
+                {
+                    int anchorY = reader.ReadInt16();
+                    int count = reader.ReadByte();
+                    Piece[] frame = new Piece[count];
+                    for (int j = 0; j < count; j++)
+                    {
+                        Rectangle source = cells[reader.ReadUInt16()];
+                        Vector2 offset = new(reader.ReadInt16(), reader.ReadInt16());
+                        Layer layer = (Layer)reader.ReadByte();
+                        float opacity = reader.ReadByte() / 255f;
+                        frame[j] = new Piece(source, offset, layer, opacity);
+                    }
+                    sequence[tick] = new PoseFrame(anchorY, frame);
+                }
+                poses[(int)clip] = sequence;
             }
         }
+
+        public override void Unload()
+        {
+            atlas = null;
+            poses = null;
+        }
+
+        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            Pose body = Pose.Hover;
+            int clock = phaseTick % 240;
+            Pose cast = Pose.Hover;
+            int castTick = -1;
+            int stagger = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>().StaggerTimer;
+            if (NPC.IsABestiaryIconDummy)
+            {
+                clock = (int)(Main.GameUpdateCount % 240);
+            }
+            else if (phase == Phase.Spawning)
+            {
+                return false;
+            }
+            else if (phase == Phase.Arrival)
+            {
+                body = Pose.Arrival;
+                clock = Math.Min(phaseTick, ArrivalTicks - 1);
+            }
+            else if (phase == Phase.LastBreath)
+            {
+                body = Pose.LastBreath;
+                clock = Math.Min(phaseTick, LastBreathTicks - 1);
+            }
+            else if (stagger > 0)
+            {
+                body = Pose.Stagger;
+                clock = Math.Clamp(tsorcRevampGlobalNPC.BossStaggerDurationTicks - stagger, 0, 179);
+            }
+            else if (MoveIndex == KrakenAttackID.CursedFireSpam)
+            {
+                if (ChargeTimer >= 500)
+                {
+                    body = Pose.Charge;
+                    clock = Math.Min(ChargeTimer - 500, 118);
+                }
+
+                if (projectileTimer >= -ShotFrame)
+                {
+                    cast = VolleyPose(projectileType, false);
+                    castTick = Math.Min(ShotFrame, ShotFrame + projectileTimer);
+                }
+                else if (!charging && recoveryTick >= 0)
+                {
+                    cast = releasedCast;
+                    castTick = recoveryTick;
+                }
+            }
+            else if (MoveIndex == KrakenAttackID.AquaWave)
+            {
+                if (MoveCounter > 0 || arrivalPoseTick >= 0)
+                {
+                    body = Pose.AquaWave;
+                    clock = Math.Clamp(Math.Max(MoveCounter, arrivalPoseTick), 0, 119);
+                }
+
+                if (MoveCounter == 0 && waveShotIn >= 0)
+                {
+                    // Compress recovery into ten ticks so the next type gets
+                    // thirty ticks of buildup without shifting the shot itself.
+                    if (waveShotIn <= 30)
+                    {
+                        cast = VolleyPose(projType, true);
+                        castTick = ShotFrame - waveShotIn * ShotFrame / 30;
+                    }
+                    else if (releasedCast != Pose.Hover)
+                    {
+                        cast = releasedCast;
+                        castTick = ShotFrame + (WaveInterval - waveShotIn) * 5;
+                    }
+                }
+            }
+            else if (MoveIndex == KrakenAttackID.CursedBarrage)
+            {
+                // A pulse crests on the actual perimeter spawn every 60 or 80 ticks.
+                int interval = 60;
+                if (chamberFlooded)
+                {
+                    interval = 80;
+                }
+                int sinceLast = MoveCounter % interval;
+                int settle = interval / 2;
+                cast = Pose.Barrage;
+                if (MoveCounter < interval)
+                {
+                    castTick = 50 * sinceLast / interval;
+                }
+                else if (sinceLast < settle)
+                {
+                    castTick = 50 + 70 * sinceLast / settle;
+                }
+                else
+                {
+                    castTick = 50 * (sinceLast - settle) / settle;
+                }
+            }
+
+            if (castTick >= 0 && body == Pose.Hover)
+            {
+                body = cast;
+                clock = castTick;
+            }
+
+            Vector2 center = (NPC.Center - screenPos).Floor();
+            Color tint = Color.Lerp(drawColor, Color.White, 0.42f);
+            bool overlay = castTick >= 0 && cast != body;
+            PoseFrame frame = poses[(int)body][clock];
+            foreach (Piece piece in frame.Pieces)
+            {
+                if (overlay && piece.Layer == Layer.Beard)
+                {
+                    continue;
+                }
+                DrawPiece(spriteBatch, piece, center, tint);
+            }
+            if (overlay)
+            {
+                // Register the two moving mantles before layering their beard and light.
+                PoseFrame overlayFrame = poses[(int)cast][castTick];
+                center.Y += (frame.AnchorY - overlayFrame.AnchorY) * NPC.scale;
+                foreach (Piece piece in overlayFrame.Pieces)
+                {
+                    if (piece.Layer == Layer.Chest || piece.Layer == Layer.Beard)
+                    {
+                        DrawPiece(spriteBatch, piece, center, tint);
+                    }
+                }
+            }
+            return false;
+        }
+
+        private void DrawPiece(SpriteBatch spriteBatch, Piece piece, Vector2 center, Color tint)
+        {
+            if (piece.Layer == Layer.Chest || piece.Layer == Layer.Breath || piece.Layer == Layer.Eyes)
+            {
+                tint = Color.White;
+            }
+
+            Vector2 position = center + piece.Offset * NPC.scale;
+            Color color = NPC.GetAlpha(tint) * piece.Opacity;
+            spriteBatch.Draw(atlas.Value, position, piece.Source, color, 0f, Vector2.Zero, NPC.scale, SpriteEffects.None, 0f);
+        }
+
         public override bool CheckActive()
         {
             return false;
         }
 
-        // Flood phase sync: the server writes the tiles; clients only need radius (sweep dust) and which way the sweep goes.
-        // Plus the server-rolled shot types and the counters that gate them, so client dust/sounds match what spawns.
         public override void SendExtraAI(BinaryWriter writer)
         {
             writer.Write(radius);
@@ -793,17 +1182,57 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             writer.Write(projectileTimer);
             writer.Write(projectileType);
             writer.Write(projType);
+            writer.Write((byte)phase);
+            writer.Write(phaseTick);
+            writer.Write(ChargeTimer);
+            writer.Write(charging);
+            writer.Write(chargeVelocity.X);
+            writer.Write(chargeVelocity.Y);
+            writer.Write(waveShotIn);
+            writer.Write(arrivalPoseTick);
+            writer.Write(recoveryTick);
+            writer.Write((byte)releasedCast);
+            writer.Write(waveOrigin.X);
+            writer.Write(waveOrigin.Y);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
         {
+            int previousArrival = arrivalPoseTick;
             radius = reader.ReadSingle();
             chamberFlooded = reader.ReadBoolean();
             MoveTimer = reader.ReadInt32();
-            projectileTimer = reader.ReadSingle();
-            projectileType = reader.ReadSingle();
+            projectileTimer = reader.ReadInt32();
+            projectileType = reader.ReadInt32();
             projType = reader.ReadInt32();
+            phase = (Phase)reader.ReadByte();
+            phaseTick = reader.ReadInt32();
+            ChargeTimer = reader.ReadInt32();
+            charging = reader.ReadBoolean();
+            chargeVelocity = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            waveShotIn = reader.ReadInt32();
+            arrivalPoseTick = reader.ReadInt32();
+            recoveryTick = reader.ReadInt32();
+            releasedCast = (Pose)reader.ReadByte();
+            waveOrigin = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            NPC.dontTakeDamage = phase == Phase.Arrival || phase == Phase.LastBreath;
+            int contact = trueContactDamage;
+            if (charging)
+            {
+                contact = chargeContactDamage;
+            }
+            if (phase == Phase.LastBreath)
+            {
+                contact = 0;
+            }
+            NPC.damage = ExpertDamage.ScaleContact(contact);
+            NPC.defDamage = NPC.damage;
+            if (!Main.dedServ && previousArrival < 0 && arrivalPoseTick >= 45 && arrivalPoseTick < 50)
+            {
+                WaveBurst();
+            }
         }
+
         public override void BossLoot(ref string name, ref int potionType)
         {
             potionType = ItemID.SuperHealingPotion;
@@ -818,30 +1247,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<BarrowBlade>()));
             notExpertCondition.OnSuccess(ItemDropRule.Common(ModContent.ItemType<KrakenFlesh>(), 1, 3, 3));
             npcLoot.Add(notExpertCondition);
-        }
-        public override void OnKill()
-        {
-                base.OnKill();
-
-                foreach (Projectile proj in Main.projectile)
-                {
-                    if (proj.active && proj.owner == NPC.whoAmI) 
-                    {
-                        proj.Kill();
-                    }
-                }
-                
-            if (!Main.dedServ)
-            {
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 1").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 2").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 3").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 4").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 5").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 6").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 7").Type, 1f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Water Fiend Kraken Gore 8").Type, 1f);
-            }
         }
     }
 

@@ -3514,7 +3514,10 @@ namespace tsorcRevamp
                 //Main.NewText("Desert");
                 Player.ZoneDesert = true;
             }
-            else if (UsefulFunctions.PlayerInZone(Player, 5359,6120, 50,800) || UsefulFunctions.PlayerInZone(Player, 6120,6300, 400,800) || UsefulFunctions.PlayerInZone(Player, 5726,5937, 1656,1803))
+            // Legacy coordinates. The first box covers the meteorite field in the sky above the jungle village. The last box is the
+            // open platform room in the underground jungle, mostly air with jungle tiles only on its rim, so the nearby-tile check misses it.
+            else if (UsefulFunctions.PlayerInZone(Player, 5715,6120, 100,800) || UsefulFunctions.PlayerInZone(Player, 6120,6300, 400,800) || UsefulFunctions.PlayerInZone(Player, 5726,5937, 1656,1803)
+                || UsefulFunctions.PlayerInZone(Player, 5430,5900, 1250,1560))
             {
                 //Main.NewText("Jungle");
                 Player.ZoneJungle = true;
