@@ -770,16 +770,20 @@ namespace tsorcRevamp
             }
 
             TryResolveAttackingNPC(info, out NPC attacker, out Projectile attackingProjectile);
-            // Only the spawned spear/hitbox carries the bypass. The NPC's active trait is authoring state used to
-            // tag that projectile and draw the held weapon; it must not make incidental body contact unblockable.
-            AttackDefenseTraits defenseTraits = attackingProjectile != null
-                ? attackingProjectile.GetGlobalProjectile<tsorcGlobalProjectile>().DefenseTraits
-                : AttackDefenseTraits.None;
+            // Check the hit source itself. An unblockable weapon must leave ordinary body contact blockable.
+            AttackDefenseTraits defenseTraits = AttackDefenseTraits.None;
+            if (attackingProjectile != null)
+            {
+                defenseTraits = attackingProjectile.GetGlobalProjectile<tsorcGlobalProjectile>().DefenseTraits;
+            }
+            else if (src.SourceNPCIndex >= 0 && attacker?.ModNPC is IContactDefenseTraits contact)
+            {
+                defenseTraits = contact.ContactDefenseTraits;
+            }
+
             if ((defenseTraits & AttackDefenseTraits.BypassesActiveShield) != 0)
             {
-                // The spear still follows Terraria's ordinary hurt path, but trying to catch it on a raised shield
-                // pays the full authored block cost and triggers the complete guard-break penalty. It never counts
-                // as a successful block, perfect parry, or pressure-building event.
+                // Break guard before perfect parry and let the hit follow Terraria's ordinary hurt path.
                 TriggerUnblockableGuardBreak(data, info);
                 return false;
             }

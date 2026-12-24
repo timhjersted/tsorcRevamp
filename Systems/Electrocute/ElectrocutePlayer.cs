@@ -233,9 +233,10 @@ public class ElectrocutePlayer : ModPlayer
     {
         if (!HasResetElectrocuteFields)
         {
-            foreach (var npc in Main.npc)
+            // Main.npc has one extra dummy slot past maxNPCs, which these per-NPC arrays don't cover.
+            for (int i = 0; i < Main.maxNPCs; i++)
             {
-                ResetElectrocuteFields(npc);
+                ResetElectrocuteFields(Main.npc[i]);
             }
 
             HasResetElectrocuteFields = true;
@@ -249,7 +250,6 @@ public class ElectrocutePlayer : ModPlayer
 
     public void ResetElectrocuteFields(NPC npc)
     {
-        var globalNpc = npc.GetGlobalNPC<ElectrocuteNpc>();
         var nT = npc.whoAmI;
         var pT = Player.whoAmI;
         ElectrocuteProjectileType1[npc.whoAmI] = 0;
@@ -261,9 +261,15 @@ public class ElectrocutePlayer : ModPlayer
         ElectrocuteProjectileCritChance1[npc.whoAmI] = 0;
         ElectrocuteProjectileCritChance2[npc.whoAmI] = 0;
         ElectrocuteProjectileCritChance3[npc.whoAmI] = 0;
-        globalNpc.ElectrocuteTimer1[pT] = 0;
-        globalNpc.ElectrocuteTimer2[pT] = 0;
-        globalNpc.ElectrocuteTimer3[pT] = 0;
+
+        // Empty NPC slots carry no global data, so GetGlobalNPC would throw on them.
+        if (npc.TryGetGlobalNPC(out ElectrocuteNpc globalNpc))
+        {
+            globalNpc.ElectrocuteTimer1[pT] = 0;
+            globalNpc.ElectrocuteTimer2[pT] = 0;
+            globalNpc.ElectrocuteTimer3[pT] = 0;
+        }
+
         HasMolotov[nT] = false;
         HasCeleb2[nT] = false;
         HasToxicCat[nT] = false;

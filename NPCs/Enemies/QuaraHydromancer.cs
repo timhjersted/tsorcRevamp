@@ -15,7 +15,7 @@ using tsorcRevamp.Content.Items.Weapons.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.IceGigas;
 using tsorcRevamp.Content.Projectiles.Enemy.Quara;
-using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
 using tsorcRevamp.NPCs.Invaders;
 using tsorcRevamp.Systems;
 using tsorcRevamp.Utilities;
@@ -28,7 +28,7 @@ namespace tsorcRevamp.NPCs.Enemies
     //
     // Kit: Bubble Barrage (Wet), Tidal Crest (jumpable ground wave, Wet + Chilled), Burst Bubble (its long
     // staggerable cast -> drifting bubble that pops into droplets), Ink Geyser (lands at the PLAYER's
-    // position; gated on the Water Fiend Kraken kill, always available in SHM), three frost casts, and
+    // position; gated on the Kraken kill, always available in SHM), three frost casts, and
     // Tide Rush: it collapses into a rushing puddle-surge, re-forms at kiting distance, then freezes the
     // water trail it left behind.
     //
@@ -109,7 +109,7 @@ namespace tsorcRevamp.NPCs.Enemies
         bool RushSurging => State == AttackState.TideRush && AttackTimer > RushDissolveTicks && AttackTimer <= RushReformStartTick;
 
         bool InkUnlocked => tsorcRevampWorld.SuperHardMode
-            || tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<WaterFiendKraken>()));
+            || tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Kraken>()));
 
         //Damage tiers preserved from the pre-puppet version: declared here in Expert units (raw x4) and
         //converted once at each root spawn by ExpertDamage.Projectile, so in-game hits are unchanged.

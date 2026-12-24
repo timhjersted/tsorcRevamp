@@ -1041,6 +1041,12 @@ namespace tsorcRevamp.Systems
         {
             foreach (string sceneId in tag.GetList<string>("SeenCutscenes"))
             {
+                // Carry the intro flag forward so existing worlds skip the same cutscene after the rename.
+                if (sceneId == "WaterFiendKraken.Arrival")
+                {
+                    seenScenes.Add("Kraken.Arrival");
+                    continue;
+                }
                 seenScenes.Add(sceneId);
             }
         }

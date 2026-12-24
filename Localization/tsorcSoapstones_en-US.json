@@ -1,11 +1,11 @@
 {
-  "text": "- You have discovered the lair of the Lich King, the Earth Fiend Spirit -",
+  "text": "- You have discovered the lair of Nahdir -",
   "tileX": 58,
   "tileY": 1911,
   "textWidth": 320,
   "style": 1,
   "category": "location",
-  "locationName": "LAIR OF THE LICH KING"
+  "locationName": "LAIR OF NAHDIR, THE LICH KING"
 }
 {
   "text": "A voice whispers to you: \u0022A floating mass of coral reef in the Western sea points to the secret Tomb of Gwyn, Lord of Cinder...\u0022",
@@ -234,7 +234,7 @@
   "locationName": "Tomb of Gwyn, Lord of the First Dawn"
 }
 {
-  "text": "To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, Water Fiend Kraken, Fire Fiend Marilith, Earth Fiend Lich, The Blight, The Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
+  "text": "To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, the Kraken, Fire Fiend Marilith, Lich King Nahdir, the Blight, the Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
   "tileX": 770,
   "tileY": 1245,
   "textWidth": 320,
@@ -331,13 +331,13 @@
   "style": 1
 }
 {
-  "text": "You have discovered the realm of the Water Fiend. --NEWLINE  --NEWLINE Miakoda: \u0022Red. I can sense a powerful being close by... Stay alert. You will need every skill at hand to survive.\u0022",
+  "text": "You have discovered the realm of the Kraken. --NEWLINE  --NEWLINE Miakoda: \u0022Red. I can sense a powerful being close by... Stay alert. You will need every skill at hand to survive.\u0022",
   "tileX": 1554,
   "tileY": 1709,
   "textWidth": 320,
   "style": 1,
   "category": "hint,location",
-  "locationName": "REALM OF THE WATER FIEND"
+  "locationName": "REALM OF THE KRAKEN"
 }
 {
   "text": "Miakoda: \u0022This looks perilous, Red. Perhaps we should explore further to the West, in search of more powerful gear.  --NEWLINE  --NEWLINE Beyond this desert lies the Nora Sea. Its depths are so deep, few have ever explored beyond its shallow waters and returned,  but it\u0027s rumored an underwater people once lived down there who could walk on water, and lava even!\u0022",
@@ -592,7 +592,7 @@
   "locationName": "CAVE OF SHADOWS"
 }
 {
-  "text": "- You\u0027ve found The Old One\u0027s Tree -  --NEWLINE  --NEWLINE Miakoda tells me the the path to the Water Fiend Spirit can be found from here... but the entrance remains a mystery...",
+  "text": "- You\u0027ve found The Old One\u0027s Tree -  --NEWLINE  --NEWLINE Miakoda tells me the path to the Kraken can be found from here... but the entrance remains a mystery...",
   "tileX": 2668,
   "tileY": 1217,
   "textWidth": 320,
@@ -746,7 +746,7 @@
   "style": 1
 }
 {
-  "text": "- This gate guards the Path to the Water Fiend Spirit - --NEWLINE  --NEWLINE You get out your journal and write a note: --NEWLINE \u0022Lizard Gate at the bottom of the Great Chasm.  Key to open unknown...\u0022",
+  "text": "- This gate guards the Path to the Kraken - --NEWLINE  --NEWLINE You get out your journal and write a note: --NEWLINE \u0022Gate at the bottom of the Great Chasm.  Key to open unknown...\u0022",
   "tileX": 3364,
   "tileY": 1412,
   "textWidth": 320,

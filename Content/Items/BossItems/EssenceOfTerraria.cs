@@ -2,6 +2,8 @@
 using Terraria.ID;
 using Terraria.ModLoader;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 
 namespace tsorcRevamp.Content.Items.BossItems
 {
@@ -60,8 +62,8 @@ namespace tsorcRevamp.Content.Items.BossItems
             NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<NPCs.Bosses.Attraidies.Attraidies>());
             NPC.SpawnOnPlayer(player.whoAmI, NPCID.MoonLordCore);
             NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<FireFiendMarilith>());
-            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<EarthFiendLich>());
-            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<WaterFiendKraken>());
+            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<Nahdir>());
+            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<Kraken>());
             NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<NPCs.Bosses.SuperHardMode.Witchking>());
             NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<NPCs.Bosses.SuperHardMode.Artorias>());
             NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<NPCs.Bosses.SuperHardMode.HellkiteDrake.HellkiteDrake>());

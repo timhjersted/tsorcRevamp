@@ -11,6 +11,8 @@ using tsorcRevamp.NPCs.Bosses;
 using tsorcRevamp.NPCs.Bosses.PrimeV2;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath;
@@ -181,9 +183,9 @@ namespace tsorcRevamp.Systems
         {
             int[] shmBosses =
             {
-                ModContent.NPCType<WaterFiendKraken>(),
+                ModContent.NPCType<Kraken>(),
                 ModContent.NPCType<FireFiendMarilith>(),
-                ModContent.NPCType<EarthFiendLich>(),
+                ModContent.NPCType<Nahdir>(),
                 ModContent.NPCType<WyvernMageShadow>(),
                 ModContent.NPCType<HellkiteDrake>(),
                 ModContent.NPCType<SeathTheScalelessHead>(),

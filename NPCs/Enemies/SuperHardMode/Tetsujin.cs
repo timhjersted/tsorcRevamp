@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
-using System;
+using System.IO;
 using Terraria;
+using Terraria.Audio;
 using Terraria.GameContent;
 using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
@@ -8,10 +9,11 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Items.Ammo;
 using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Projectiles.Enemy;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 {
-    class Tetsujin : ModNPC
+    class Tetsujin : ModNPC, IDebugAttackLabel
     {
         public override void SetStaticDefaults()
         {
@@ -22,8 +24,8 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.npcSlots = 5;
             NPC.width = 42;
             NPC.height = 42;
-            NPC.aiStyle = 22;
-            NPC.damage = 83;
+            NPC.aiStyle = -1; // was 22: vanilla's wraith movement ran on top of this AI()
+            ExpertDamage.Contact(NPC, ContactExpertDamage);
             NPC.defense = 70; //190
             NPC.lavaImmune = true; ;
             NPC.HitSound = SoundID.NPCHit1;
@@ -38,310 +40,197 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             BannerItem = ModContent.ItemType<Banners.TetsujinBanner>();
         }
 
-        int laserDamage = 20; //17
-        int breathDamage = 20; //33
-        int blasterDamage = 22; //35
+        // Real Expert hits, before defense and world progression.
+        const int ContactExpertDamage = 166;
+        const int LaserShotExpertDamage = 88;
+        const int SweepBeamExpertDamage = 80;
+        const int BreathExpertDamage = 80;
 
-        //float customAi1;
-        int breathCD = 30;
-        //int previous = 0;
-        bool breath = false;
+        // Hover band and speed for FloaterAI (px, px/tick).
+        const float HoverMin = 200f;
+        const float HoverMax = 340f;
+        const float HoverTopSpeed = 4f;
+        const float HoverAcceleration = 0.08f;
 
+        const float LaserRange = 940f;
+
+        // Laser shots: 4 seconds of use, then 3 seconds off. In use it fires 5 shots, 3 ticks apart, every second.
+        const int LaserUseTicks = 240;
+        const int LaserCooldownTicks = 180;
+        const int LaserBurstInterval = 60;
+        const int LaserBurstShots = 5;
+        const int LaserShotInterval = 3;
+        const float LaserShotSpeed = 17f;
+
+        const int SweepBeamInterval = 240;
+
+        const int BreathTicks = 30;
+        const int BreathChance = 800; // 1 in this many per tick, with a clear shot
+        const float BreathSpeed = 25f;
+
+        // Ticks left in each. Synced; every machine counts them down, only the server starts them.
+        int laserUseTimer;
+        int laserCooldownTimer;
+        int breathTimer;
+
+        readonly FloaterAI.FloaterState floatState = new FloaterAI.FloaterState();
+
+        public string DebugAttackLabel
+        {
+            get
+            {
+                if (breathTimer > 0)
+                {
+                    return "Dragon's Breath";
+                }
+
+                if (laserUseTimer > 0)
+                {
+                    return "Laser Shots";
+                }
+
+                if (laserCooldownTimer > 0)
+                {
+                    return "Hover (laser cooldown)";
+                }
+
+                return "Hover";
+            }
+        }
+
+        // The flying A* treats platforms as open air, so the body has to pass through them too.
+        public override bool? CanFallThroughPlatforms()
+        {
+            return true;
+        }
+
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write(laserUseTimer);
+            writer.Write(laserCooldownTimer);
+            writer.Write(breathTimer);
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            laserUseTimer = reader.ReadInt32();
+            laserCooldownTimer = reader.ReadInt32();
+            breathTimer = reader.ReadInt32();
+        }
 
         public override void AI()
         {
-            if (Main.netMode != 1)
+            bool isServer = Main.netMode != NetmodeID.MultiplayerClient;
+
+            NPC.TargetClosest(false);
+            Player target = Main.player[NPC.target];
+
+            if (!NPC.HasValidTarget)
             {
-                if (Main.GameUpdateCount % 240 == 0 && (Main.player[NPC.target].DistanceSQ(NPC.Center) < 887100))
-                {
-                    Vector2 projVel = UsefulFunctions.Aim(NPC.Center, Main.player[NPC.target].Center, 1);
-                    Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, projVel, ModContent.ProjectileType<EnemyRedLaser>(), 20, 0, Main.myPlayer, NPC.target, NPC.whoAmI);
-                }
+                // Nobody left to fight: drift up and away.
+                laserUseTimer = 0;
+                breathTimer = 0;
+                NPC.velocity *= 0.95f;
+                NPC.velocity.Y -= 0.05f;
+                NPC.EncourageDespawn(10);
+                return;
+            }
 
-                NPC.ai[1] += (Main.rand.Next(2, 5) * 0.1f) * NPC.scale;
-                if (NPC.ai[1] >= 10f)
+            // Face the target. 12px deadzone: hovering straight above it must not flip the sprite back and forth.
+            float targetOffsetX = target.Center.X - NPC.Center.X;
+            if (targetOffsetX > 12f)
+            {
+                NPC.direction = 1;
+            }
+            else if (targetOffsetX < -12f || NPC.direction == 0)
+            {
+                NPC.direction = -1;
+            }
+
+            // Movement
+            bool lineOfSight = FloaterAI.RunLargeBody(NPC, target, floatState, HoverTopSpeed, HoverAcceleration, HoverMin, HoverMax);
+            bool inRange = NPC.Distance(target.Center) < LaserRange;
+            bool clearShot = lineOfSight && inRange;
+
+            // Laser shots. The 4 seconds keep running if the target breaks line of sight, so hiding never banks shots.
+            if (laserUseTimer > 0)
+            {
+                int burstTick = (LaserUseTicks - laserUseTimer) % LaserBurstInterval;
+                bool shotTick = burstTick < LaserBurstShots * LaserShotInterval && burstTick % LaserShotInterval == 0;
+
+                if (shotTick && clearShot)
                 {
-                    NPC.TargetClosest(true);
-                    if (Collision.CanHit(NPC.position, NPC.width, NPC.height, Main.player[NPC.target].position, Main.player[NPC.target].width, Main.player[NPC.target].height))
+                    if (isServer)
                     {
-
-
-                        //Player nT = Main.player[npc.target];
-                        if (Main.rand.NextBool(800))
-                        {
-                            breath = true;
-                            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
-                        }
-                        if (breath)
-                        {
-                            if (Main.netMode != NetmodeID.MultiplayerClient)
-                            {
-                                float rotation = (float)Math.Atan2(NPC.Center.Y - Main.player[NPC.target].Center.Y, NPC.Center.X - Main.player[NPC.target].Center.X);
-                                int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center.X, NPC.Center.Y, (float)((Math.Cos(rotation) * 25) * -1), (float)((Math.Sin(rotation) * 25) * -1), ModContent.ProjectileType<DragonsBreath>(), breathDamage, 0f, Main.myPlayer);
-                                Main.projectile[num54].timeLeft = 40;
-                            }
-                            NPC.netUpdate = true;
-
-
-
-
-
-                            breathCD--;
-                            //}
-                        }
-                        if (breathCD <= 0)
-                        {
-                            breath = false;
-                            breathCD = 30;
-                            Terraria.Audio.SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
-                        }
-
-
-                        //LASER
-                        //Fire 5 times at the start of each second with a 3 frame gap between shots
-                        //Don't fire if no line of sight
-                        if (Main.GameUpdateCount % 60 < 15 && Main.GameUpdateCount % 3 == 0 && (Main.player[NPC.target].DistanceSQ(NPC.Center) < 887100) && Collision.CanHit(NPC, Main.player[NPC.target]))
-                        {
-                            float num48 = 17f;
-                            Vector2 vector8 = new Vector2(NPC.position.X + (NPC.width * 0.5f), NPC.position.Y + (NPC.height / 2));
-                            float speedX = ((Main.player[NPC.target].position.X + (Main.player[NPC.target].width * 0.5f)) - vector8.X) + Main.rand.Next(-20, 0x15);
-                            float speedY = ((Main.player[NPC.target].position.Y + (Main.player[NPC.target].height * 0.5f)) - vector8.Y) + Main.rand.Next(-20, 0x15);
-                            if (((speedX < 0f) && (NPC.velocity.X < 0f)) || ((speedX > 0f) && (NPC.velocity.X > 0f)))
-                            {
-                                float num51 = (float)Math.Sqrt((double)((speedX * speedX) + (speedY * speedY)));
-                                num51 = num48 / num51;
-                                speedX *= num51;
-                                speedY *= num51;
-                                int type = ModContent.ProjectileType<TetsujinLaser>();//44;//0x37; //14;
-                                if (Main.netMode != NetmodeID.MultiplayerClient)
-                                {
-                                    int num54 = Projectile.NewProjectile(NPC.GetSource_FromThis(), vector8.X, vector8.Y, speedX, speedY, type, blasterDamage, 0f, Main.myPlayer);
-                                    Main.projectile[num54].timeLeft = 650;
-                                    Main.projectile[num54].aiStyle = 23;
-                                }
-                                Terraria.Audio.SoundEngine.PlaySound(SoundID.Item12 with { Volume = 0.8f }, NPC.Center);
-                                //customAi1 = 1f;
-                            }
-                            NPC.netUpdate = true;
-                        }
-
-
+                        Vector2 spread = new Vector2(Main.rand.Next(-20, 21), Main.rand.Next(-20, 21));
+                        Vector2 shotVelocity = UsefulFunctions.Aim(NPC.Center, target.Center + spread, LaserShotSpeed);
+                        int shotIndex = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, shotVelocity, ModContent.ProjectileType<TetsujinLaser>(), ExpertDamage.Projectile(LaserShotExpertDamage), 0f, Main.myPlayer);
+                        Main.projectile[shotIndex].timeLeft = 650;
+                        Main.projectile[shotIndex].aiStyle = 23;
                     }
 
+                    SoundEngine.PlaySound(SoundID.Item12 with { Volume = 0.8f }, NPC.Center);
+                }
 
+                laserUseTimer--;
+                if (laserUseTimer == 0)
+                {
+                    laserCooldownTimer = LaserCooldownTicks;
                 }
             }
-            //IF HIT, SOMETIMES GET INTERRUPTED 
-            if (NPC.justHit && Main.rand.NextBool(2))
+            else if (laserCooldownTimer > 0)
             {
-                NPC.ai[2] = 0f;
+                laserCooldownTimer--;
             }
-            if (NPC.ai[2] >= 0f)
+            else if (isServer && clearShot)
             {
-                int num258 = 16;
-                bool flag26 = false;
-                bool flag27 = false;
-                if (NPC.position.X > NPC.ai[0] - (float)num258 && NPC.position.X < NPC.ai[0] + (float)num258)
-                {
-                    flag26 = true;
-                }
-                else
-                {
-                    if ((NPC.velocity.X < 0f && NPC.direction > 0) || (NPC.velocity.X > 0f && NPC.direction < 0))
-                    {
-                        flag26 = true;
-                    }
-                }
-                num258 += 24;
-                if (NPC.position.Y > NPC.ai[1] - (float)num258 && NPC.position.Y < NPC.ai[1] + (float)num258)
-                {
-                    flag27 = true;
-                }
-                if (flag26 && flag27)
-                {
-                    NPC.ai[2] += 1f;
-                    if (NPC.ai[2] >= 60f)
-                    {
-                        NPC.ai[2] = -200f;
-                        NPC.direction *= -1;
-                        NPC.velocity.X = NPC.velocity.X * -1f;
-                        NPC.collideX = false;
-                    }
-                }
-                else
-                {
-                    NPC.ai[0] = NPC.position.X;
-                    NPC.ai[1] = NPC.position.Y; //added -60
-                    NPC.ai[2] = 0f;
-                }
-                NPC.TargetClosest(true);
+                laserUseTimer = LaserUseTicks;
+                NPC.netUpdate = true;
             }
-            else
+
+            // Dragon's Breath
+            if (breathTimer > 0)
             {
-                NPC.ai[2] += 1f;
-                if (Main.player[NPC.target].position.X + (float)(Main.player[NPC.target].width / 2) > NPC.position.X + (float)(NPC.width / 2))
+                // First and last tick. The timer is synced at its full value, so clients hear the start too.
+                if (breathTimer == BreathTicks || breathTimer == 1)
                 {
-                    NPC.direction = -1;
+                    SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
                 }
-                else
+
+                if (isServer && lineOfSight)
                 {
-                    NPC.direction = 1;
+                    Vector2 breathVelocity = UsefulFunctions.Aim(NPC.Center, target.Center, BreathSpeed);
+                    int breathIndex = Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, breathVelocity, ModContent.ProjectileType<DragonsBreath>(), ExpertDamage.Projectile(BreathExpertDamage), 0f, Main.myPlayer);
+                    Main.projectile[breathIndex].timeLeft = 40;
                 }
+
+                breathTimer--;
             }
-            int num259 = (int)((NPC.position.X + (float)(NPC.width / 2)) / 16f) + NPC.direction * 2;
-            int num260 = (int)(((NPC.position.Y - 30) + (float)NPC.height) / 16f);
-            if (NPC.velocity.Y < 0)
+            else if (isServer && lineOfSight && Main.rand.NextBool(BreathChance))
             {
-                //npc.velocity.Y += .1f;
-                //if (npc.velocity.Y > +2)
-                //{
-                //	npc.velocity.Y = -2;
-                //}
+                breathTimer = BreathTicks;
+                NPC.netUpdate = true;
+            }
 
+            // Sweeping red beam: its own timer, separate from the laser shots.
+            if (isServer && inRange && Main.GameUpdateCount % SweepBeamInterval == 0)
+            {
+                Vector2 beamDirection = UsefulFunctions.Aim(NPC.Center, target.Center, 1f);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), NPC.Center, beamDirection, ModContent.ProjectileType<EnemyRedLaser>(), ExpertDamage.Projectile(SweepBeamExpertDamage), 0f, Main.myPlayer, NPC.target, NPC.whoAmI);
+            }
 
-                //int dust = Dust.NewDust(new Vector2((float) npc.position.X + (npc.width * 0.5f), (float) npc.position.Y+1), npc.width/8, npc.height/2, 15, npc.velocity.X, npc.velocity.Y+6f, 150, Color.Blue, 1f);
-                //Main.dust[dust].noGravity = false;
-
-                if (NPC.direction == -1)
-                {
-                    int dust = Dust.NewDust(NPC.Center + new Vector2(NPC.direction == 1 ? NPC.width * 0.5f : +15, -22), NPC.width / 8, NPC.height / 2, 15, NPC.velocity.X, NPC.velocity.Y + 6f, 150, Color.Blue, 1f);
-                    Main.dust[dust].noGravity = false;
-                }
+            // Thruster exhaust while climbing, on the side away from the way it faces.
+            if (!Main.dedServ && NPC.velocity.Y < 0f)
+            {
+                float exhaustX = 15f;
                 if (NPC.direction == 1)
                 {
-                    int dust = Dust.NewDust(NPC.Center + new Vector2(NPC.direction == -1 ? NPC.width * -0.5f : -26, -22), NPC.width / 8, NPC.height / 2, 15, NPC.velocity.X, NPC.velocity.Y + 6f, 150, Color.Blue, 1f);
-                    Main.dust[dust].noGravity = false;
-                }
-                //-26 was -21
-
-                NPC.velocity.Y -= 0.05f;
-                if (NPC.velocity.Y < -1)
-                {
-                    NPC.velocity.Y = -1;
+                    exhaustX = -26f;
                 }
 
-
-            }
-            if (NPC.position.Y < Main.player[NPC.target].position.Y)
-            {
-                NPC.velocity.Y += 0.05f;
-                if (NPC.velocity.Y > 1)
-                {
-                    NPC.velocity.Y = 1;
-                }
-
-                //npc.velocity.Y += .2f;
-                //if (npc.velocity.Y > 2)
-                //{
-                //	npc.velocity.Y = 2;
-                //}
-            }
-            if (NPC.collideX)
-            {
-                NPC.velocity.X = NPC.oldVelocity.X * -0.4f;
-                if (NPC.direction == -1 && NPC.velocity.X > 0f && NPC.velocity.X < 1f)
-                {
-                    NPC.velocity.X = 1f;
-                }
-                if (NPC.direction == 1 && NPC.velocity.X < 0f && NPC.velocity.X > -1f)
-                {
-                    NPC.velocity.X = -1f;
-                }
-            }
-            if (NPC.collideY)
-            {
-                NPC.velocity.Y = NPC.oldVelocity.Y * -0.25f;
-                if (NPC.velocity.Y > 0f && NPC.velocity.Y < 1f)
-                {
-                    NPC.velocity.Y = 1f;
-                }
-                if (NPC.velocity.Y < 0f && NPC.velocity.Y > -1f)
-                {
-                    NPC.velocity.Y = -1f;
-                }
-            }
-            float num270 = 2.5f;
-            if (NPC.direction == -1 && NPC.velocity.X > -num270)
-            {
-                NPC.velocity.X = NPC.velocity.X - 0.1f;
-                if (NPC.velocity.X > num270)
-                {
-                    NPC.velocity.X = NPC.velocity.X - 0.1f;
-                }
-                else
-                {
-                    if (NPC.velocity.X > 0f)
-                    {
-                        NPC.velocity.X = NPC.velocity.X + 0.05f;
-                    }
-                }
-                if (NPC.velocity.X < -num270)
-                {
-                    NPC.velocity.X = -num270;
-                }
-            }
-            else
-            {
-                if (NPC.direction == 1 && NPC.velocity.X < num270)
-                {
-                    NPC.velocity.X = NPC.velocity.X + 0.1f;
-                    if (NPC.velocity.X < -num270)
-                    {
-                        NPC.velocity.X = NPC.velocity.X + 0.1f;
-                    }
-                    else
-                    {
-                        if (NPC.velocity.X < 0f)
-                        {
-                            NPC.velocity.X = NPC.velocity.X - 0.05f;
-                        }
-                    }
-                    if (NPC.velocity.X > num270)
-                    {
-                        NPC.velocity.X = num270;
-                    }
-                }
-            }
-            if (NPC.directionY == -1 && (double)NPC.velocity.Y > -2.5)
-            {
-                NPC.velocity.Y = NPC.velocity.Y - 0.04f;
-                if ((double)NPC.velocity.Y > 2.5)
-                {
-                    NPC.velocity.Y = NPC.velocity.Y - 0.05f;
-                }
-                else
-                {
-                    if (NPC.velocity.Y > 0f)
-                    {
-                        NPC.velocity.Y = NPC.velocity.Y + 0.03f;
-                    }
-                }
-                if ((double)NPC.velocity.Y < -2.5)
-                {
-                    NPC.velocity.Y = -2.5f;
-                }
-            }
-            else
-            {
-                if (NPC.directionY == 1 && (double)NPC.velocity.Y < 2.5)
-                {
-                    NPC.velocity.Y = NPC.velocity.Y + 0.04f;
-                    if ((double)NPC.velocity.Y < -2.5)
-                    {
-                        NPC.velocity.Y = NPC.velocity.Y + 0.05f;
-                    }
-                    else
-                    {
-                        if (NPC.velocity.Y < 0f)
-                        {
-                            NPC.velocity.Y = NPC.velocity.Y - 0.03f;
-                        }
-                    }
-                    if ((double)NPC.velocity.Y > 2.5)
-                    {
-                        NPC.velocity.Y = 2.5f;
-                    }
-                }
+                Vector2 exhaustPosition = NPC.Center + new Vector2(exhaustX, -22f);
+                int dustIndex = Dust.NewDust(exhaustPosition, NPC.width / 8, NPC.height / 2, DustID.MagicMirror, NPC.velocity.X, NPC.velocity.Y + 6f, 150, Color.Blue, 1f);
+                Main.dust[dustIndex].noGravity = false;
             }
         }
 
@@ -351,14 +240,8 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 int frameSize = 1;
                 frameSize = TextureAssets.Npc[NPC.type].Value.Height / Main.npcFrameCount[NPC.type];
-                if (NPC.velocity.X < 0)
-                {
-                    NPC.spriteDirection = -1;
-                }
-                else
-                {
-                    NPC.spriteDirection = 1;
-                }
+                // Face the target, not the drift: it backs away and sidesteps while shooting.
+                NPC.spriteDirection = NPC.direction;
 
                 if (NPC.velocity.Y < 0)
                 {

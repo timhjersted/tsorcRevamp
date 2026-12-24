@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.ModLoader;
 using Terraria.UI;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.Systems.EstusFlask
 {
@@ -73,7 +74,8 @@ namespace tsorcRevamp.Systems.EstusFlask
                 int scaledHeight = (int)(textureFull.Height * spriteScale);
 
                 int cropAmount = (int)(textureFull.Height * (1 - chargesPercentage));
-                Main.spriteBatch.Draw(textureEmpty, new Rectangle(Main.screenWidth - ConfigInstance.EstusFlaskPosX + 4, Main.screenHeight - ConfigInstance.EstusFlaskPosY, scaledWidth, scaledHeight), Color.White);
+                Rectangle flaskBounds = new Rectangle(Main.screenWidth - ConfigInstance.EstusFlaskPosX + 4, Main.screenHeight - ConfigInstance.EstusFlaskPosY, scaledWidth, scaledHeight);
+                Main.spriteBatch.Draw(textureEmpty, flaskBounds, Color.White);
                 //Main.spriteBatch.Draw(textureCharges, new Vector2(Main.screenWidth - ConfigInstance.EstusFlaskPosX + 4, Main.screenHeight - ConfigInstance.EstusFlaskPosY - 40), sourceRectangle, numbercolor, 0, new Vector2(0, 0), 1.0f, SpriteEffects.None, 1);
                 //The line above displayed the original number of charges left but became a duplicate with the new draw code below
 
@@ -84,6 +86,15 @@ namespace tsorcRevamp.Systems.EstusFlask
                 // Draw the number next to the sprite (new)
                 Vector2 numberPosition = new Vector2(Main.screenWidth - ConfigInstance.EstusFlaskPosX + scaledWidth + 8, Main.screenHeight - ConfigInstance.EstusFlaskPosY + (scaledHeight / 2) - 10);
                 Utils.DrawBorderString(spriteBatch, estusPlayer.EstusChargesCurrent.ToString(), numberPosition, numbercolor, 1f);
+
+                // Hovering the flask names its key. Reads the live Quick Heal binding each frame, so a rebind shows at once.
+                bool hoveringFlask = flaskBounds.Contains(Main.MouseScreen.ToPoint());
+
+                if (hoveringFlask)
+                {
+                    string quickHealKey = tsorcRevampSystems.GetKeyboardBindingText("QuickHeal");
+                    Main.instance.MouseText(LangUtils.GetTextValue("UI.QuickHealHover", quickHealKey));
+                }
             }
             base.Draw(spriteBatch);
         }

@@ -74,6 +74,10 @@ namespace tsorcRevamp.NPCs.Enemies
         internal readonly Pose[] Layers;
         internal readonly Vector2[] Muzzles = new Vector2[3];
         internal readonly Vector2[] Claws = new Vector2[2];
+        // Centre line of each painted head, from the back of the skull to the snout. HeadThickness is its height.
+        internal readonly Vector2[] Skulls = new Vector2[3];
+        internal readonly Vector2[] Snouts = new Vector2[3];
+        internal const float HeadThickness = 48f;
 
         internal HydraRig(Definition definition)
         {
@@ -131,12 +135,14 @@ namespace tsorcRevamp.NPCs.Enemies
         // and clear of the floor while retaining the original 320 px travel cap.
         internal Vector2 BiteOffset(int facing, Vector2 target)
         {
-            target.X = facing * MathF.Max(224f, target.X * facing);
-            target.Y = MathF.Min(-58f, target.Y);
+            // Aim 24 px past the target, so the head itself reaches it and not only the snout.
+            // The neck can't fold closer than 165 px, and 24 px off the floor keeps the lower jaw above it.
+            target.X = facing * MathF.Max(165f, target.X * facing + 24f);
+            target.Y = MathF.Min(-24f, target.Y);
             Vector2 offset = target - Muzzles[1];
-            if (offset.LengthSquared() > 320f * 320f)
+            if (offset.LengthSquared() > 400f * 400f)
             {
-                offset = Vector2.Normalize(offset) * 320f;
+                offset = Vector2.Normalize(offset) * 400f;
             }
             return offset;
         }
@@ -163,7 +169,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 order.InsertRange(foreground, new[] { manes[0], jaws[0], heads[0] });
                 FallenOrder = order.ToArray();
 
-                Evaluate(facing, 0, -1, 0, new Vector2(facing * 560f, -48f), ClosedMouths, 0f, Vector2.Zero, false);
+                Evaluate(facing, 0, -1, 0, new Vector2(facing * 560f, -48f), ClosedMouths, 0f, Vector2.Zero, 0f);
                 standing = (Pose[])Layers.Clone();
             }
             else
@@ -326,7 +332,7 @@ namespace tsorcRevamp.NPCs.Enemies
         }
 
         internal void Evaluate(int facing, int walk, int turn, float clock, Vector2 target,
-            float[] mouths, float extension, Vector2 thrust, bool lockBite, float idle = 0f)
+            float[] mouths, float extension, Vector2 thrust, float biteLock, float idle = 0f, Vector2? breathDirection = null)
         {
             // Each channel stores x, y, degrees and horizontal sign. Blend from the
             // interrupted stride during the brace, before any facing changes.
@@ -442,20 +448,30 @@ namespace tsorcRevamp.NPCs.Enemies
                 int headSide = turn >= Change[i] ? -mirror : mirror;
                 float tangent = MathF.Atan2(delta.Y, delta.X * headSide);
                 Vector2 aim = target - joint;
+                float limit = MathHelper.ToRadians(70f);
+                if (i == 0 && breathDirection.HasValue)
+                {
+                    // The breathing head may turn further, so it stays in line with its flames to the end of the sweep.
+                    aim = breathDirection.Value;
+                    limit = MathHelper.ToRadians(110f);
+                }
                 float desired = MathF.Atan2(aim.Y, aim.X * headSide);
                 float difference = MathHelper.WrapAngle(desired - tangent);
-                float limit = MathHelper.ToRadians(70f);
-                float rotation = tangent + Math.Clamp(difference, -limit, limit) + MathHelper.Pi;
-                if (i == 1 && lockBite)
+                float gaze = Math.Clamp(difference, -limit, limit);
+                if (i == 1)
                 {
-                    rotation = tangent + MathHelper.Pi;
+                    // 0 watches the target, 1 points straight down the neck. Blended so a slow lunge never snaps the head.
+                    gaze *= 1f - biteLock;
                 }
+                float rotation = tangent + gaze + MathHelper.Pi;
 
                 ref Pose head = ref Layers[heads[i]];
                 head.Angle = -MathHelper.PiOver2 + MathHelper.WrapAngle(rotation + MathHelper.PiOver2) * (1f - tuck);
                 head.Offset = joint;
                 head.Mirror = headSide;
                 Muzzles[i] = head.Point(-56f, 10f);
+                Skulls[i] = head.Point(14f, 2f);
+                Snouts[i] = head.Point(-68f, 2f);
 
                 ref Pose fan = ref Layers[manes[i]];
                 fan.Offset = joint;

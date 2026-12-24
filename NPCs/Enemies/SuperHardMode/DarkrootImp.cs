@@ -27,7 +27,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
     // in SendExtraAI and both sides then run the same timeline. Projectiles spawn on the server only; dust/sound on clients only.
     // Was "Ephemeral Oolacile Demon" (OolacileDemon) until 2026-10. No LegacyName: the class name OolacileDemon now belongs
     // to the pre-HM boss (Bosses/OolacileDemon), and a legacy alias would collide with it at load.
-    class DarkrootImp : ModNPC, IStaggerable, IDebugAttackLabel
+    class DarkrootImp : ModNPC, IStaggerable, IDebugAttackLabel, ISmallTerrainBody
     {
         enum DemonAttack : byte
         {
@@ -38,11 +38,12 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             Swoop,
         }
 
-        // Damage is the raw spawn value, same convention as before the rework (breath kept at its old 35).
-        const int CursedBreathDamage = 35;
-        const int AcidSpitDamage = 36;
-        const int BileGlobDamage = 40;
-        const int AcidPoolDamage = 24;
+        // Real Expert hits, before defense and world progression.
+        const int ContactExpertDamage = 126;
+        const int CursedBreathExpertDamage = 140;
+        const int AcidSpitExpertDamage = 144;
+        const int BileGlobExpertDamage = 160;
+        const int AcidPoolExpertDamage = 96;
 
         // Hover band and speed for FloaterAI (px, px/tick).
         const float HoverMin = 220f;
@@ -175,7 +176,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.width = 70;
             NPC.height = 70;
             NPC.aiStyle = -1; // was 22: vanilla's wraith AI ran AND this AI(), so every movement step applied twice per tick
-            NPC.damage = 63;
+            ExpertDamage.Contact(NPC, ContactExpertDamage);
             NPC.HitSound = SoundID.NPCHit1;
             NPC.defense = 70;
             NPC.noTileCollide = false;
@@ -189,6 +190,12 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.value = 12000; // life / 2.5 : was 1875 with 4500 health
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.DarkrootImpBanner>();
+        }
+
+        // The flying A* treats platforms as open air, so the body has to pass through them too (dives included).
+        public override bool? CanFallThroughPlatforms()
+        {
+            return true;
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -262,7 +269,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             if (State == DemonAttack.None)
             {
                 // Neutral: hover in the band, face the target, and count down to the next pick.
-                FloaterAI.Run(NPC, target, floatState, HoverTopSpeed, HoverAcceleration, HoverMin, HoverMax);
+                FloaterAI.RunLargeBody(NPC, target, floatState, HoverTopSpeed, HoverAcceleration, HoverMin, HoverMax);
                 FaceTowards(target.Center.X);
 
                 if (AttackCooldown > 0)
@@ -447,7 +454,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 if (shotTick && Main.netMode != NetmodeID.MultiplayerClient)
                 {
                     Vector2 velocity = aim * BreathSpeed + Main.rand.NextVector2Circular(0.6f, 0.6f);
-                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, ModContent.ProjectileType<DarkrootImpBreath>(), CursedBreathDamage, 0f, Main.myPlayer);
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), Mouth, velocity, ModContent.ProjectileType<DarkrootImpBreath>(), ExpertDamage.Projectile(CursedBreathExpertDamage), 0f, Main.myPlayer);
                 }
 
                 return;
@@ -528,7 +535,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 float shotAngle = centerAngle - spread * 0.5f + step * (i + stepOffset);
                 Vector2 velocity = shotAngle.ToRotationVector2() * FanSpeed;
-                Projectile.NewProjectile(NPC.GetSource_FromAI(), orb, velocity, ModContent.ProjectileType<DarkrootImpAcid>(), AcidSpitDamage, 0f, Main.myPlayer, DarkrootImpAcid.ModeSpit);
+                Projectile.NewProjectile(NPC.GetSource_FromAI(), orb, velocity, ModContent.ProjectileType<DarkrootImpAcid>(), ExpertDamage.Projectile(AcidSpitExpertDamage), 0f, Main.myPlayer, DarkrootImpAcid.ModeSpit);
             }
         }
 
@@ -614,7 +621,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             velocity.X = (landing.X - orb.X) / flightTicks;
             velocity.Y = (landing.Y - orb.Y - gravityDrop) / flightTicks;
 
-            Projectile.NewProjectile(NPC.GetSource_FromAI(), orb, velocity, ModContent.ProjectileType<DarkrootImpAcid>(), BileGlobDamage, 0f, Main.myPlayer, DarkrootImpAcid.ModeGlob, AcidPoolDamage);
+            Projectile.NewProjectile(NPC.GetSource_FromAI(), orb, velocity, ModContent.ProjectileType<DarkrootImpAcid>(), ExpertDamage.Projectile(BileGlobExpertDamage), 0f, Main.myPlayer, DarkrootImpAcid.ModeGlob, ExpertDamage.Projectile(AcidPoolExpertDamage));
         }
 
         void TickSwoop(Player target)
@@ -689,11 +696,13 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         // Face a world X. The art faces left, and vanilla flips the sprite when spriteDirection == 1, so spriteDirection = facing.
         void FaceTowards(float worldX)
         {
-            if (worldX > NPC.Center.X)
+            // 12px deadzone: hovering straight above the target must not flip the sprite back and forth.
+            float offsetX = worldX - NPC.Center.X;
+            if (offsetX > 12f)
             {
                 NPC.direction = 1;
             }
-            else
+            else if (offsetX < -12f || NPC.direction == 0)
             {
                 NPC.direction = -1;
             }

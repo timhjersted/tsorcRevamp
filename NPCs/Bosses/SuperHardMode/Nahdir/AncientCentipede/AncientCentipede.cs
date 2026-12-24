@@ -15,7 +15,7 @@ using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
 using tsorcRevamp.Utilities;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede
 {
     public sealed class AncientCentipede : ModNPC, IStaggerable, IDebugAttackLabel
     {
@@ -208,7 +208,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 
         public override void ApplyDifficultyAndPlayerScaling(int numPlayers, float balance, float bossAdjustment)
         {
-            // This is a companion with an explicit health budget, independent of the Lich's boss scaling.
+            // This is a companion with an explicit health budget, independent of Nahdir's boss scaling.
             NPC.lifeMax = Health;
         }
 
@@ -217,15 +217,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
 
         public override void OnSpawn(IEntitySource source)
         {
-            // A natural spawn has no Lich: in the Primordial Age it roams the underworld as an ordinary enemy and pays souls.
-            // The Lich's own centipede keeps value 0. Only the spawning machine runs this, which is where souls drop.
+            // A natural spawn has no owner. In the Primordial Age it roams the underworld as an ordinary enemy and pays souls.
+            // Nahdir's own centipede keeps value 0. Only the spawning machine runs this, which is where souls drop.
             if (source is EntitySource_SpawnNPC && tsorcRevampWorld.PrimordialAge)
             {
                 NPC.value = WildSouls / DarkSoulPlayer.DefaultSoulMult;
             }
         }
 
-        public void Bind(EarthFiendLich lich, Vector2 groundHole, int direction)
+        public void Bind(Nahdir lich, Vector2 groundHole, int direction)
         {
             OwnerIndex = lich.NPC.whoAmI;
             OwnerEncounter = lich.EncounterSerial;
@@ -415,7 +415,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
         }
 
-        public EarthFiendLich Owner
+        public Nahdir Owner
         {
             get
             {
@@ -424,7 +424,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     return null;
                 }
                 NPC parent = Main.npc[OwnerIndex];
-                if (parent.active && parent.ModNPC is EarthFiendLich lich && lich.EncounterSerial == OwnerEncounter)
+                if (parent.active && parent.ModNPC is Nahdir lich && lich.EncounterSerial == OwnerEncounter)
                 {
                     return lich;
                 }
@@ -506,15 +506,15 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     NPC.netUpdate = true;
                 }
             }
-            EarthFiendLich owner = Owner;
+            Nahdir owner = Owner;
             if (authority && !IsCollapsed && OwnerIndex >= 0
-                && (owner == null || owner.EncounterEnding || owner.Action == EarthFiendLich.Move.Death))
+                && (owner == null || owner.EncounterEnding || owner.Action == Nahdir.Move.Death))
             {
                 Collapse();
             }
             if (IsCollapsed)
             {
-                bool ownerAlive = owner != null && !owner.EncounterEnding && owner.Action != EarthFiendLich.Move.Death;
+                bool ownerAlive = owner != null && !owner.EncounterEnding && owner.Action != Nahdir.Move.Death;
                 if (authority && rebuildAfterCollapse && !ownerAlive)
                 {
                     rebuildAfterCollapse = false;
@@ -767,7 +767,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             }
         }
 
-        void Navigate(Player target, EarthFiendLich owner, bool authority)
+        void Navigate(Player target, Nahdir owner, bool authority)
         {
             if (!authority)
             {
@@ -1892,8 +1892,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 Rig.Positions[limb.Upper + 2].Y -= FootDepth;
             }
             collapseStart = CaptureBones();
-            EarthFiendLich owner = Owner;
-            if (NPC.life <= 0 || owner != null && owner.Action == EarthFiendLich.Move.Death)
+            Nahdir owner = Owner;
+            if (NPC.life <= 0 || owner != null && owner.Action == Nahdir.Move.Death)
             {
                 // Scripted collapse bypasses the normal death hooks. Register once here; the tracker syncs server credit.
                 Main.BestiaryTracker.Kills.RegisterKill(NPC);
@@ -1906,7 +1906,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                     NPC.GetGlobalNPC<DarkSoulNPC>().OnKill(NPC);
                 }
             }
-            rebuildAfterCollapse = owner != null && !owner.EncounterEnding && owner.Action != EarthFiendLich.Move.Death;
+            rebuildAfterCollapse = owner != null && !owner.EncounterEnding && owner.Action != Nahdir.Move.Death;
             bonesAlreadySettled = false;
             boneVelocities = null;
             settledBones = null;
@@ -2055,8 +2055,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 {
                     SoundEngine.PlaySound(SoundID.NPCHit2 with { Volume = 0.65f, Pitch = 0.2f }, NPC.Center);
                 }
-                // Stream necromantic binding motes from Lich King's staff into the reassembling bone pile.
-                EarthFiendLich owner = Owner;
+                // Stream necromantic binding motes from Nahdir's staff into the reassembling bone pile.
+                Nahdir owner = Owner;
                 if (!Main.dedServ && owner != null)
                 {
                     Vector2 staffOrigin = owner.StaffHead;
@@ -2121,7 +2121,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             int tell = AttackTell;
             bool release = previousVisualClock < tell && Clock >= tell;
 
-            // Ambient necrotic binding motes from the ribcage and skull, tying the creature visually to Lich King.
+            // Ambient necrotic binding motes from the ribcage and skull, tying the creature visually to Nahdir.
             if (Action != Move.Emerging && !IsCollapsed)
             {
                 int ribPart = 1 + (int)(Main.GameUpdateCount / 3 % 18);
@@ -2773,7 +2773,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
             Rig.Draw(spriteBatch, NPC.Bottom, facing, drawColor, red, alpha, clip, partFlash, partGlow);
             if (IsCollapsed && rebuildAfterCollapse && Clock >= BoneRestTicks)
             {
-                EarthFiendLich owner = Owner;
+                Nahdir owner = Owner;
                 if (owner != null)
                 {
                     float tetherRamp = MathHelper.Clamp((Clock - BoneRestTicks) / 24f, 0f, 1f);
@@ -2875,7 +2875,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
         public override CommandType Type => CommandType.World;
         public override string Command => "centipede";
         public override string Usage => "/centipede list | spawn | summon | <npcIndex> <move>|status";
-        public override string Description => "Test Ancient Centipede or trigger the nearest Lich's half-health summon.";
+        public override string Description => "Test Ancient Centipede or trigger the nearest Nahdir's half-health summon.";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -2907,7 +2907,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 for (int index = 0; index < Main.maxNPCs; index++)
                 {
                     NPC candidate = Main.npc[index];
-                    if (candidate.active && candidate.ModNPC is EarthFiendLich
+                    if (candidate.active && candidate.ModNPC is Nahdir
                         && (closest == null || Vector2.DistanceSquared(candidate.Center, caller.Player.Center) < Vector2.DistanceSquared(closest.Center, caller.Player.Center)))
                     {
                         closest = candidate;
@@ -2917,11 +2917,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
                 {
                     closest.life = Math.Min(closest.life, closest.lifeMax / 2);
                     closest.netUpdate = true;
-                    caller.Reply("Lich at half health; summon begins at the next clear Neutral boundary.");
+                    caller.Reply("Nahdir is at half health. The summon begins at the next clear Neutral boundary.");
                 }
                 else
                 {
-                    caller.Reply("Spawn the new Lich first with /lichmove spawn new.");
+                    caller.Reply("Spawn Nahdir first with /lichmove spawn new.");
                 }
                 return;
             }

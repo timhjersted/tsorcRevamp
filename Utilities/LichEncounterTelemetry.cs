@@ -54,7 +54,7 @@ namespace tsorcRevamp.Utilities
         public override string Command => "lichlogs";
         public override CommandType Type => CommandType.World;
         public override string Usage => "/lichlogs [on|off|status]";
-        public override string Description => "Toggle Lich and Ancient Centipede movement reports in client.log/server.log.";
+        public override string Description => "Toggle Nahdir and Ancient Centipede movement reports in client.log/server.log.";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {

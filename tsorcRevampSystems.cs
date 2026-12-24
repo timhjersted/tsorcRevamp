@@ -831,7 +831,7 @@ namespace tsorcRevamp
         /// <summary>What GetKeyboardBindingText reports for a trigger with no keys assigned.</summary>
         internal const string UnboundText = "Unbound";
 
-        private static string GetKeyboardBindingText(string trigger)
+        internal static string GetKeyboardBindingText(string trigger)
         {
             if (PlayerInput.CurrentProfile == null
                 || !PlayerInput.CurrentProfile.InputModes.TryGetValue(InputMode.Keyboard, out KeyConfiguration keyboard)

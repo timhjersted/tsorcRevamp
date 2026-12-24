@@ -7,9 +7,10 @@ using Terraria.ModLoader;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Utilities;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir
 {
-    class LichKingDisciple : ModNPC
+    [LegacyName("LichKingDisciple")]
+    class NahdirDisciple : ModNPC
     {
         public override void SetStaticDefaults()
         {
@@ -56,7 +57,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             {
                 if (Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    OptionId = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, ModContent.NPCType<LichKingSerpentHead>(), NPC.whoAmI);
+                    OptionId = NPC.NewNPC(NPC.GetSource_FromAI(), (int)NPC.Center.X, (int)NPC.Center.Y, ModContent.NPCType<NahdirSerpentHead>(), NPC.whoAmI);
                     Main.npc[OptionId].velocity.Y = -10;
                 }
                 OptionSpawned = true;

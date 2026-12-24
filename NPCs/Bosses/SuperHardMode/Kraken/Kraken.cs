@@ -20,10 +20,11 @@ using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.Systems;
 using tsorcRevamp.Utilities;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken
 {
     [AutoloadBossHead]
-    class WaterFiendKraken : ModNPC, IStaggerable, IDebugAttackLabel
+    [LegacyName("WaterFiendKraken")]
+    class Kraken : ModNPC, IStaggerable, IDebugAttackLabel, IContactDefenseTraits
     {
         public override void SetStaticDefaults()
         {
@@ -52,7 +53,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.boss = true;
             NPC.value = 600000;
             NPC.rarity = 34;
-            despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.WaterFiendKraken.DespawnHandler"), Color.DeepSkyBlue, 180);
+            despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.Kraken.DespawnHandler"), Color.DeepSkyBlue, 180);
             InitializeMoves();
         }
 
@@ -65,12 +66,16 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         const int trueContactDamage = 120;
         const int chargeContactDamage = 200;
 
-        private const string ArrivalScene = "WaterFiendKraken.Arrival";
+        private const string ArrivalScene = "Kraken.Arrival";
         private const int ArrivalTicks = 180;
         private const int LastBreathTicks = 360;
         private const int BreathReleaseTick = 104;
         private const int ShotFrame = 40;
         private const int WaveInterval = 40;
+        private const int BarrageOpenFrame = 50;
+        private const int BarrageClosedFrame = 104;
+        private const int ChargeTellStart = 500;
+        private const int ChargeLaunch = 600;
 
         private enum Phase : byte
         {
@@ -91,7 +96,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             Plasma,
             Barrage,
             Arrival,
-            LastBreath
+            LastBreath,
+            BarrageLoop
         }
 
         private Phase phase;
@@ -118,7 +124,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 {
                     return "Charge";
                 }
-                if (MoveIndex == KrakenAttackID.CursedFireSpam && ChargeTimer >= 500)
+                if (MoveIndex == KrakenAttackID.CursedFireSpam && ChargeTimer >= ChargeTellStart)
                 {
                     return "Charge windup";
                 }
@@ -127,6 +133,19 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     return VolleyPose(projectileType, false).ToString();
                 }
                 return CurrentMove.Name;
+            }
+        }
+
+        public AttackDefenseTraits ContactDefenseTraits
+        {
+            get
+            {
+                // Only the server-confirmed dash bypasses shields. The blue windup still deals normal contact.
+                if (charging && phase == Phase.Fighting && !BossStagger.IsStaggered(NPC))
+                {
+                    return AttackDefenseTraits.BypassesActiveShield;
+                }
+                return AttackDefenseTraits.None;
             }
         }
 
@@ -150,7 +169,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 MoveCounter++;
                 ExpertDamage.Contact(NPC, trueContactDamage);
             }
-            else if (ChargeTimer >= 500)
+            else if (ChargeTimer >= ChargeTellStart)
             {
                 ChargeTimer = 300;
             }
@@ -315,7 +334,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             if (recoveryTick >= 0)
             {
                 recoveryTick++;
-                if (recoveryTick >= 90)
+                int endFrame = 90;
+                if (releasedCast == Pose.Barrage)
+                {
+                    endFrame = BarrageClosedFrame;
+                }
+                if (recoveryTick >= endFrame)
                 {
                     recoveryTick = -1;
                 }
@@ -356,11 +380,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         {
             bool authority = Main.netMode != NetmodeID.MultiplayerClient;
             ChargeTimer++;
-            if (ChargeTimer == 500 && authority)
+            if (ChargeTimer == ChargeTellStart && authority)
             {
                 NPC.netUpdate = true;
             }
-            if (ChargeTimer == 600 && authority)
+            if (ChargeTimer == ChargeLaunch && authority)
             {
                 chargeVelocity = UsefulFunctions.Aim(NPC.Center, Target.Center, 19);
                 charging = true;
@@ -455,7 +479,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                         Vector2 projCenter = Target.Center;
                         projCenter += Main.rand.NextVector2CircularEdge(500, 500);
 
-                        Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
+                        Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter, Vector2.Zero, ModContent.ProjectileType<InkGeyser>(),
+                            ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI, InkGeyser.KrakenInk);
                     }
 
                     chamberFlooded = !chamberFlooded;
@@ -712,6 +737,18 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         Vector2 ArenaCenter => ExpandedWorldTransform.MapWorld(new Vector2(1820 * 16, 1702 * 16));
 
         float cursedRadius = 1400;
+        private int BarrageInterval
+        {
+            get
+            {
+                if (chamberFlooded)
+                {
+                    return 80;
+                }
+                return 60;
+            }
+        }
+
         private void CursedBarrage()
         {
             MoveCounter++;
@@ -736,7 +773,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     Vector2 dir = Main.rand.NextVector2CircularEdge(cursedRadius, cursedRadius);
                     Vector2 dustPos = NPC.Center + dir;
                     Vector2 dustVel = new Vector2(10, 0).RotatedBy(dir.ToRotation() + MathHelper.Pi / 2);
-                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 2f);
+                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 1.4f);
                     thisDust.noGravity = true;
                     thisDust.shader = ink;
                 }
@@ -746,18 +783,13 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                     Vector2 dir = Main.rand.NextVector2CircularEdge(130, 130);
                     Vector2 dustPos = NPC.Center + dir;
                     Vector2 dustVel = new Vector2(3, 0).RotatedBy(dir.ToRotation());
-                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 2);
+                    Dust thisDust = Dust.NewDustPerfect(dustPos, DustID.Asphalt, dustVel, 0, default, 1.25f);
                     thisDust.noGravity = true;
                     thisDust.shader = ink;
                 }
             }
 
-            int cursedFlameCooldown = 60;
-            if (chamberFlooded)
-            {
-                cursedFlameCooldown = 80;
-            }
-            if (MoveCounter % cursedFlameCooldown == 0 && Main.netMode != NetmodeID.MultiplayerClient)
+            if (MoveCounter % BarrageInterval == 0 && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Vector2 projCenter = Main.rand.NextVector2CircularEdge(cursedRadius, cursedRadius) + NPC.Center;
                 Vector2 projVector = UsefulFunctions.Aim(projCenter, Main.player[NPC.target].Center, 10);
@@ -770,7 +802,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Vector2 projCenter = Target.Center;
                 projCenter += Main.rand.NextVector2CircularEdge(500, 500);
 
-                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter.X, projCenter.Y, 0, 0, ModContent.ProjectileType<InkGeyser>(), ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI);
+                Projectile.NewProjectile(NPC.GetSource_FromThis(), projCenter, Vector2.Zero, ModContent.ProjectileType<InkGeyser>(),
+                    ExpertDamage.Projectile(geyserDamage), 0f, Main.myPlayer, Target.whoAmI, InkGeyser.KrakenInk);
             }
 
             if (MoveCounter > 1200)
@@ -914,6 +947,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
 
             NPC.netUpdate = true;
+            // Close once after the last perimeter shot. The next move's pursuit can run during recovery.
+            recoveryTick = -1;
+            if (MoveIndex == KrakenAttackID.CursedBarrage)
+            {
+                releasedCast = Pose.Barrage;
+                recoveryTick = BarrageOpenFrame;
+            }
+
             MoveIndex++;
             if (MoveIndex >= MoveList.Count)
             {
@@ -923,7 +964,6 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             MoveCounter = 0;
             waveShotIn = -1;
             arrivalPoseTick = -1;
-            recoveryTick = -1;
         }
 
         private void InitializeMoves()
@@ -982,7 +1022,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 return;
             }
 
-            string path = UsefulFunctions.RefactorableFilepath(typeof(WaterFiendKraken));
+            string path = UsefulFunctions.RefactorableFilepath(typeof(Kraken));
             atlas = ModContent.Request<Texture2D>(path + "_Atlas", ReLogic.Content.AssetRequestMode.ImmediateLoad);
             string file = path.Substring(Mod.Name.Length + 1) + "_Poses.bin";
             using BinaryReader reader = new(new MemoryStream(Mod.GetFileBytes(file)));
@@ -1057,10 +1097,10 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             else if (MoveIndex == KrakenAttackID.CursedFireSpam)
             {
-                if (ChargeTimer >= 500)
+                if (ChargeTimer >= ChargeTellStart)
                 {
                     body = Pose.Charge;
-                    clock = Math.Min(ChargeTimer - 500, 118);
+                    clock = Math.Min(ChargeTimer - ChargeTellStart, 118);
                 }
 
                 if (projectileTimer >= -ShotFrame)
@@ -1100,30 +1140,25 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             else if (MoveIndex == KrakenAttackID.CursedBarrage)
             {
-                // A pulse crests on the actual perimeter spawn every 60 or 80 ticks.
-                int interval = 60;
-                if (chamberFlooded)
-                {
-                    interval = 80;
-                }
-                int sinceLast = MoveCounter % interval;
-                int settle = interval / 2;
-                cast = Pose.Barrage;
+                // The vortex matches the fully open cast at frame zero. Each turn peaks on a spawn.
+                int interval = BarrageInterval;
                 if (MoveCounter < interval)
                 {
-                    castTick = 50 * sinceLast / interval;
-                }
-                else if (sinceLast < settle)
-                {
-                    castTick = 50 + 70 * sinceLast / settle;
+                    cast = Pose.Barrage;
+                    castTick = MoveCounter * BarrageOpenFrame / interval;
                 }
                 else
                 {
-                    castTick = 50 * (sinceLast - settle) / settle;
+                    cast = Pose.BarrageLoop;
+                    int cycleTick = MoveCounter % interval;
+                    int loopLength = poses[(int)cast].Length;
+                    castTick = cycleTick * loopLength / interval;
                 }
             }
 
-            if (castTick >= 0 && body == Pose.Hover)
+            // Keep the mantle and arms on the uninterrupted hover clock for all three barrage stages.
+            bool barrageOverlay = cast == Pose.Barrage || cast == Pose.BarrageLoop;
+            if (castTick >= 0 && body == Pose.Hover && !barrageOverlay)
             {
                 body = cast;
                 clock = castTick;
@@ -1133,6 +1168,45 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             Color tint = Color.Lerp(drawColor, Color.White, 0.42f);
             bool overlay = castTick >= 0 && cast != body;
             PoseFrame frame = poses[(int)body][clock];
+            ReadOnlySpan<Piece> castPieces = default;
+            Vector2 castCenter = center;
+            if (overlay)
+            {
+                // Keep the casting beard and chest anchored to the moving mantle.
+                PoseFrame overlayFrame = poses[(int)cast][castTick];
+                castCenter.Y += (frame.AnchorY - overlayFrame.AnchorY) * NPC.scale;
+                castPieces = overlayFrame.Pieces;
+            }
+
+            if (body == Pose.Charge)
+            {
+                // Match Seath's blue Ram Dive tell behind the visible limbs, including the parted beard.
+                Span<AttackTelegraphDraw.AuraPiece> silhouette = stackalloc AttackTelegraphDraw.AuraPiece[frame.Pieces.Length + castPieces.Length];
+                int count = 0;
+                foreach (Piece piece in frame.Pieces)
+                {
+                    if (piece.Layer == Layer.Body || (piece.Layer == Layer.Beard && !overlay))
+                    {
+                        Vector2 position = center + piece.Offset * NPC.scale;
+                        silhouette[count] = new AttackTelegraphDraw.AuraPiece(piece.Source, position);
+                        count++;
+                    }
+                }
+                foreach (Piece piece in castPieces)
+                {
+                    if (piece.Layer == Layer.Beard)
+                    {
+                        Vector2 position = castCenter + piece.Offset * NPC.scale;
+                        silhouette[count] = new AttackTelegraphDraw.AuraPiece(piece.Source, position);
+                        count++;
+                    }
+                }
+
+                AttackTelegraphDraw.DrawUnblockableAtlasAura(spriteBatch, atlas.Value, silhouette[..count], NPC.scale,
+                    glowColor: new Vector3(0.08f, 0.52f, 1.0f),
+                    coreColor: new Vector3(0.76f, 0.95f, 1.0f));
+            }
+
             foreach (Piece piece in frame.Pieces)
             {
                 if (overlay && piece.Layer == Layer.Beard)
@@ -1141,17 +1215,11 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 }
                 DrawPiece(spriteBatch, piece, center, tint);
             }
-            if (overlay)
+            foreach (Piece piece in castPieces)
             {
-                // Register the two moving mantles before layering their beard and light.
-                PoseFrame overlayFrame = poses[(int)cast][castTick];
-                center.Y += (frame.AnchorY - overlayFrame.AnchorY) * NPC.scale;
-                foreach (Piece piece in overlayFrame.Pieces)
+                if (piece.Layer == Layer.Chest || piece.Layer == Layer.Beard)
                 {
-                    if (piece.Layer == Layer.Chest || piece.Layer == Layer.Beard)
-                    {
-                        DrawPiece(spriteBatch, piece, center, tint);
-                    }
+                    DrawPiece(spriteBatch, piece, castCenter, tint);
                 }
             }
             return false;
@@ -1364,7 +1432,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 return;
             }
 
-            bool krakenActive = NPC.AnyNPCs(ModContent.NPCType<WaterFiendKraken>());
+            bool krakenActive = NPC.AnyNPCs(ModContent.NPCType<Kraken>());
             bool anyPlayerAlive = false;
 
             for (int i = 0; i < Main.maxPlayers; i++)

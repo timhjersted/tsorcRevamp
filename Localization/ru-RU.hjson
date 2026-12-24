@@ -47,8 +47,8 @@ Mods: {
 			[c/22dd96:Electrocute: Whenever you hit an enemy with 3 unique ranged projectiles in a span of {0} seconds,]
 			[c/22dd96:shock that enemy for the combined damage of those 3 projectiles. ({$CommonItemTooltip.Cooldown@1})]
 			[c/22dd96:Damage and size scales up to {5}x based on your proximity to the enemy. Uses highest crit chance of the 3 projectiles.]
-			[c/22dd96:Ranged damage is reduced by {2}% while Electrocute is not on cooldown.]
-			[c/22dd96:Refunds {3}-{4}% ranged damage while Electrocute is on cooldown, based on the damage it dealt.]
+			[c/22dd96:Ranged damage is reduced by {2}%, but refunds {3}-{4}% ranged damage while Electrocute is on cooldown, based on the damage it dealt.]
+			[c/22dd96: ]
 			''' */
 		/* ArcaneSorceryExplanation:
 			'''
@@ -701,7 +701,7 @@ Mods: {
 			EoW: Пожиратель миров готов к трапезе!
 			EoL: Императрица Света пробуждается!
 			Lunatic: Ты не сможешь победить то, что тебя ждёт, Рэд.
-			LichKing: Король-лич пробуждается!
+			Nahdir: Нахдир пробуждается!
 			Hunter: Охота начинается...
 			Rage: Ярость пробуждается!
 			DefiledDemon: Что ты ожидал найти здесь, человек?... Твоя гордыня тебя погубит...
@@ -731,7 +731,7 @@ Mods: {
 			Serris: Тройняшки Серриса в ярости!
 			Marilith: TheMachine:
 			// TheMachine: default
-			WaterFiendKraken: Водяной Дьявол восстаёт!
+			Kraken: Кракен восстаёт!
 			GwynTombVisions: AbyssPortal:
 			// AbyssPortal: default
 			Gwyn: Гвин пробудился, чтобы закончить ваше путешествие...
@@ -1028,8 +1028,8 @@ Mods: {
 			RealAttraidiesDesc: Используйте реликвию Иллюзии истязателя разума, выпавшую из иллюзии Аттрайдиса.
 			HellkiteDragonDesc: В суперхардмоде охотится на открытой местности к востоку от деревни.
 			// OptionalMysteryDesc: Some mysteries can only be discovered through exploration.
-			WaterFiendKrakenDesc: Ищите врата яхщеров в Великой пропасти.
-			EarthFiendLichDesc: Ищите древний храм к западу от Пепельной пещеры.
+			KrakenDesc: Ищите врата яхщеров в Великой пропасти.
+			NahdirDesc: Ищите древний храм к западу от Пепельной пещеры.
 			WitchkingDesc: Ищите древний корабль, спрятанный в храме огня
 			ArtoriasDesc: Бездна пронизывает туннели к востоку от Забытого города.
 			SeathTheScalelessDesc: Ищите врата яхщеров под Восточным океаном.
@@ -4134,12 +4134,12 @@ Mods: {
 			}
 
 			KrakenBag: {
-				DisplayName: Мешок с сокровищами (Исчадие воды — Кракен)
+				DisplayName: Мешок с сокровищами (Кракен)
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			LichBag: {
-				DisplayName: Мешок с сокровищами (Исчадие земли — Лич)
+				DisplayName: Мешок с сокровищами (Нахдир)
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
@@ -4314,10 +4314,10 @@ Mods: {
 				Tooltip:
 					'''
 					Угасающий кристалл Земли. 
-					Призывает Лича.
+					Призывает Нахдира.
 					Не расходуется
 					'''
-				Summon: Исчадие земли — Лич поднимается из-под земли
+				Summon: Нахдир поднимается из-под земли
 			}
 
 			DyingFireCrystal: {
@@ -4339,7 +4339,7 @@ Mods: {
 					Призывает Кракена.
 					Не расходуется
 					'''
-				Summon: Исчадие воды — Кракен появляется из глубин
+				Summon: Кракен появляется из глубин
 			}
 
 			DyingDarkCrystal: {
@@ -4510,7 +4510,7 @@ Mods: {
 					'''
 					Используется для вызова Гвина, повелителя Пепла. 
 					Победить Гвина может оказаться невозможным, если вы не победите 7 стражей Бездны:
-					Арториаса, Сита, Короля-лича, Кракена, Марилит, Мора и Тень Мага виверн. 
+					Арториаса, Сита, Нахдира, Кракена, Марилит, Мора и Тень Мага виверн.
 					Только истинный воин эпохи выживет в этой битве. 
 					'''
 				Summon: "Победи меня, и ты унаследуешь огонь этого мира... "
@@ -4692,8 +4692,8 @@ Mods: {
 				//   31  [SHM] Hellkite Drake         (Bosses/SuperHardMode/HellkiteDrake/HellkiteDrake) — modded
 				//   32  [SHM] Witchking              (Bosses/SuperHardMode/Witchking)     — modded
 				//   33  [SHM] Moon Lord              (VanillaChanges.cs, MoonLordFreeEye) — vanilla
-				//   34  [SHM] Water Fiend Kraken     (Bosses/SuperHardMode/Fiends/WaterFiendKraken)   — modded
-				//   35  [SHM] Earth Fiend Lich       (Bosses/SuperHardMode/Fiends/EarthFiendLich)     — modded
+				//   34  [SHM] Kraken     (Bosses/SuperHardMode/Kraken/Kraken)   — modded
+				//   35  [SHM] Nahdir       (Bosses/SuperHardMode/Nahdir/Nahdir)     — modded
 				//   36  [SHM] Fire Fiend Marilith    (Bosses/SuperHardMode/Fiends/FireFiendMarilith)  — modded
 				//   37  [SHM] Blight                 (Bosses/SuperHardMode/Blight)        — modded
 				//   38  [SHM] Abysmal Oolacile Sorc. (Bosses/SuperHardMode/AbysmalOolacileSorcerer)   — modded
@@ -4745,8 +4745,8 @@ Mods: {
 				31: "{$BossChecklist.HellkiteDragonDesc}"
 				32: "{$BossChecklist.WitchkingDesc}"
 				33: Разгадайте загадку Трех каменных столбов на западной стороне Пепельной пещеры.
-				34: "{$BossChecklist.WaterFiendKrakenDesc}"
-				35: "{$BossChecklist.EarthFiendLichDesc}"
+				34: "{$BossChecklist.KrakenDesc}"
+				35: "{$BossChecklist.NahdirDesc}"
 				36: "{$BossChecklist.FireFiendMarilithDesc}"
 				37: "{$BossChecklist.BlightDesc}"
 				38: "{$BossChecklist.AbysmalOolacileSorcererDesc}"
@@ -12005,7 +12005,7 @@ Mods: {
 			EnemyLingeringLaser.DisplayName: Имя лазера по умолчанию
 			EnemyMeteor.DisplayName: Вражеский метеор
 			EnemyPlasmaOrb.DisplayName: Омега-взрыв
-			EnemyRedirectingShark.DisplayName: Pulsing Water Fiend Virus
+			EnemyRedirectingShark.DisplayName: Pulsing Kraken Virus
 			EnemyRedLaser.DisplayName: Имя лазера по умолчанию
 			EnemySmokebomb.DisplayName: Вражеская дымовая шашка
 			EnemySpellAbyssPoisonStrike.DisplayName: Вражеское заклинание "Ядовитый удар бездны"
@@ -13246,22 +13246,22 @@ Mods: {
 
 			MarilithDeath.DisplayName: Исчадие огня — Марилит
 			MarilithIntro.DisplayName: ?????
-			EarthFiendLichOld.DisplayName: Earth king Lich OLD
+			NahdirOld.DisplayName: Нахдир (старая версия)
 			// AncientCentipede.DisplayName: Ancient Centipede
 			// AncientCentipedeHurtbox.DisplayName: Ancient Centipede
 
-			EarthFiendLich: {
-				DisplayName: Исчадие земли — Лич
-				DespawnHandler: Исчадие земли — Лич возвращается к истокам...
+			Nahdir: {
+				DisplayName: Нахдир
+				DespawnHandler: Нахдир возвращается к истокам...
 			}
 
-			LichKingSerpentBody.DisplayName: Змей Короля-лича
-			LichKingSerpentHead.DisplayName: Змей Короля-лича
-			LichKingSerpentTail.DisplayName: Змей Короля-лича
+			NahdirSerpentBody.DisplayName: Змей Нахдира
+			NahdirSerpentHead.DisplayName: Змей Нахдира
+			NahdirSerpentTail.DisplayName: Змей Нахдира
 
-			WaterFiendKraken: {
-				DisplayName: Исчадие воды — Кракен
-				DespawnHandler: Исчадие воды — Кракен погружается в глубины...
+			Kraken: {
+				DisplayName: Кракен
+				DespawnHandler: Кракен погружается в глубины...
 			}
 
 			Gaibon: {
@@ -14354,16 +14354,16 @@ Mods: {
 					{0}, древнее зло вторгается в этот мир. Убив Аттрайдиса, ты освободишь Бездну.
 					Отправляйся на западную окраину мира и найди старейшину-шамана. Он должен знать, как запечатать бездну.
 					'''
-				WaterFiendKrakenHint:
+				KrakenHint:
 					'''
 					Сначала мы должны нырнуть в Великую пропасть и найти врата яхщеров, которые преграждают путь к Древу Старейшины.
-					По словам старшего шамана, именно здесь обосновалось исчадие воды — Кракен.
+					По словам старшего шамана, именно здесь обосновался Кракен.
 					Это первое из существ, которых нам нужно убить, прежде чем мы сможем сразиться с Гвином, хранителем пламени.
 					'''
-				/* RemixWaterFiendKrakenHint:
+				/* RemixKrakenHint:
 					'''
 					West of the Mycelium Forest near the Shadow Temple lies a path to the Dreamlike Caverns. 
-					According to the Shaman Elder, this is where the Water Fiend Kraken has made its dwelling.
+					According to the Shaman Elder, this is where Kraken has made its dwelling.
 					It is the first of the beings we need to slay before we can fight Gwyn, Keeper of the Flame.
 					''' */
 				FireFiendMarilithHint:
@@ -14378,23 +14378,23 @@ Mods: {
 					There lies the Herald of Chaos, Fire Fiend Marilith. 
 					It is the second of the beings we must slay.
 					''' */
-				EarthFiendLichHint1:
+				NahdirHint1:
 					'''
 					Наша судьба зовёт нас на западный край света, вглубь Ада. Я чувствую, что к нашей цели ведут два пути.
 					Первый — мы углубляемся в западный океан и ныряем сквозь магму, которая преграждает нам путь.
 					Пройдя через паучью пещеру и скрытую завесу прошлого человечества, он находится там.
 					'''
-				EarthFiendLichHint2:
+				NahdirHint2:
 					'''
 					Второй путь начинается в аду, под Забытым городом. Духи рассказали мне о забытом проходе, погребённом в расплавленной скале.
 					Воспользуйся этим проходом и направляйся далеко на запад от него, пока не достигнешь скрытой завесы прошлого человечества.
-					Исчадие земли, Лич будет рядом.
+					Нахдир будет рядом.
 					'''
-				/* RemixEarthFiendLichHint1:
+				/* RemixNahdirHint1:
 					'''
 					We must dive into the Great Chasm and find the Lihzahrd Gate that blocks the path to the Catacombs.
 					Despite the horror of this place, we have no choice but to venture there and face what is there.
-					The Earth Fiend Lich is here, deep in the Catacombs.
+					Nahdir is here, deep in the Catacombs.
 					''' */
 				SeathTheScalelessHint:
 					'''
@@ -14826,7 +14826,7 @@ Mods: {
 			AbyssFracture.DisplayName: Разлом бездны
 			AbyssCataclysm.DisplayName: Катаклизм бездны
 			AttraidiesShield.DisplayName: Щит Аттрайдиса
-			LichKingDisciple.DisplayName: Ученик Короля-лича
+			NahdirDisciple.DisplayName: Ученик Нахдира
 			LeonhardRemix.DisplayName: Леонард
 			TrueDeath.DisplayName: Абсолютная смерть
 			// DarkCloudShadow.DisplayName: Dark Cloud Shadow
@@ -15733,12 +15733,12 @@ Mods: {
 
 			SlayerKraken: {
 				// FriendlyName: Water Master
-				// Description: Defeat Water Fiend Kraken, the water god resting in fungal caverns.
+				// Description: Defeat Kraken, the water god resting in fungal caverns.
 			}
 
 			SlayerLich: {
 				// FriendlyName: Earth Master
-				// Description: Defeat Earth Fiend Lich, the god of earth and necromancy, in his terrifying lair.
+				// Description: Defeat Nahdir, the god of earth and necromancy, in his terrifying lair.
 			}
 
 			SlayerMarilith: {

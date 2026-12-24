@@ -3828,6 +3828,8 @@ namespace tsorcRevamp.NPCs
                     || npc.type == NPCID.Crimslime
                     || npc.type == NPCID.FloatyGross
                     || npc.type == NPCID.AngryNimbus
+                    || npc.type == NPCID.Gastropod
+                    || npc.type == NPCID.ArmoredSkeleton // Also covers its bigger Heavy Skeleton variant, which shares this type
                     || npc.type == NPCID.ArmoredViking)
                 {
                     npc.active = false;

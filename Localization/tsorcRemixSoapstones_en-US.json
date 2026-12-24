@@ -39,7 +39,7 @@
   "locationName": "ETERNAL REEF"
 }
 {
-  "text": "Here lived a group of merfolks, a mythical, forgotten aquatic race. They coexisted with the Great Duke in the reef, more or less peacefully. Long ago, when the fiends roamed the lands, the Water Fiend Kraken settled in the Eternal Reef, gradually disrupting and destroying it. It was driven back and fled east deep into the dreamlike caves, but at the cost of their territory, which has long since been in ruins.",
+  "text": "Here lived a group of merfolks, a mythical, forgotten aquatic race. They coexisted with the Great Duke in the reef, more or less peacefully. Long ago, when the fiends roamed the lands, Kraken settled in the Eternal Reef, gradually disrupting and destroying it. It was driven back and fled east deep into the dreamlike caves, but at the cost of their territory, which has long since been in ruins.",
   "tileX": 203,
   "tileY": 1032,
   "textWidth": 320,
@@ -264,7 +264,7 @@
   "retired": true
 }
 {
-  "text": "- You have found the Tomb of Gwyn, Lord of Cinder - --NEWLINE  --NEWLINE To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, Water Fiend Kraken, Fire Fiend Marilith, Earth Fiend Lich, The Blight, The Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
+  "text": "- You have found the Tomb of Gwyn, Lord of Cinder - --NEWLINE  --NEWLINE To defeat Gwyn, you\u0027ll need the power obtained from defeating 7 ancient beings. They are known as Artorias, Kraken, Fire Fiend Marilith, Nahdir, The Blight, The Ghost Wyvern Mage, and Seath the Scaleless. To fight Gwyn before this will surely result in death...",
   "tileX": 759,
   "tileY": 1245,
   "textWidth": 320,
@@ -369,13 +369,13 @@
   "style": 1
 }
 {
-  "text": "You have discovered the realm of the Water Fiend. --NEWLINE  --NEWLINE Miakoda: \u0022Red. I can sense a powerful being close by... Stay alert. You will need every skill at hand to survive.\u0022",
+  "text": "You have discovered the realm of Kraken. --NEWLINE  --NEWLINE Miakoda: \u0022Red. I can sense a powerful being close by... Stay alert. You will need every skill at hand to survive.\u0022",
   "tileX": 1554,
   "tileY": 1709,
   "textWidth": 320,
   "style": 1,
   "category": "hint,location",
-  "locationName": "REALM OF THE WATER FIEND"
+  "locationName": "REALM OF KRAKEN"
 }
 {
   "text": "The ancient inhabitants of these ruins were called the Noranians, a tropical people who worshipped the sea-god Nora, about whom you have heard many myths. No one truly knows how this civilization fell, but it became a place overflowing with treasure, where pirates from across the sea come to land and plunder the ruins...",
@@ -546,7 +546,7 @@
   "locationName": "TEMPLE OF THE DESTROYER"
 }
 {
-  "text": "- This gate guards the Path to the Dreamlike Caverns, home of the Water Fiend Kraken - --NEWLINE  --NEWLINE You get out your map journal and write a note: \u0022Lizard Gate at the very west of the Mycelium Forest.\u0022",
+  "text": "- This gate guards the Path to the Dreamlike Caverns, home of Kraken - --NEWLINE  --NEWLINE You get out your map journal and write a note: \u0022Lizard Gate at the very west of the Mycelium Forest.\u0022",
   "tileX": 2238,
   "tileY": 857,
   "textWidth": 320,
@@ -646,7 +646,7 @@
   "locationName": "THE CATACOMBS"
 }
 {
-  "text": "These greyish galleries weren't like this before. It was once a vast swamp, tainted by the necromancy of the Earth Fiend Lich. All that remains of this former great swamp are dead roots and a significant amount of water.",
+  "text": "These greyish galleries weren't like this before. It was once a vast swamp, tainted by the necromancy of Nahdir. All that remains of this former great swamp are dead roots and a significant amount of water.",
   "tileX": 3120,
   "tileY": 1269,
   "textWidth": 320,
@@ -785,7 +785,7 @@
   "style": 1
 }
 {
-  "text": "- This gate guards the Path to the Catacombs, Home of the Earth Fiend Lich - --NEWLINE  --NEWLINE You get out your journal and write a note: --NEWLINE \u0022Lizard Gate at the bottom of the Great Chasm.  Key to open unknown...\u0022",
+  "text": "- This gate guards the Path to the Catacombs, Home of Nahdir - --NEWLINE  --NEWLINE You get out your journal and write a note: --NEWLINE \u0022Lizard Gate at the bottom of the Great Chasm.  Key to open unknown...\u0022",
   "tileX": 3364,
   "tileY": 1412,
   "textWidth": 320,

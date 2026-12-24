@@ -10,10 +10,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
 {
     class HypnoticDisrupter : ModProjectile
     {
+        // BasiliskHypnoticDisrupter still draws the original six-frame sheet by its class path.
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(HypnoticDisrupter)) + "_Kraken";
 
         public override void SetDefaults()
         {
-            //projectile.aiStyle = 18;
             Projectile.width = 16;
             Projectile.height = 16;
             Projectile.penetrate = 1;
@@ -22,82 +23,67 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             Projectile.DamageType = DamageClass.Magic;
             Projectile.scale = 1f;
             Projectile.tileCollide = false;
-            Projectile.light = 1;
         }
 
         public override void SetStaticDefaults()
         {
-            // DisplayName.SetDefault("Hypnotic Disrupter");
-            Main.projFrames[Type] = 6;
+            Main.projFrames[Type] = 12;
         }
 
         public override void AI()
         {
-
-
-
-
             if (Projectile.ai[1] > 0 && Projectile.timeLeft > 300)
             {
                 Projectile.timeLeft = 300;
                 Projectile.tileCollide = true;
             }
-            Animate();
 
             Vector2 targetPosition = GetTargetPosition();
 
-            if (targetPosition.X < Projectile.position.X)
+            if (targetPosition.X < Projectile.position.X && Projectile.velocity.X > -10f)
             {
-                if (Projectile.velocity.X > -10) Projectile.velocity.X -= 0.1f;
+                Projectile.velocity.X -= 0.1f;
             }
 
-            if (targetPosition.X > Projectile.position.X)
+            if (targetPosition.X > Projectile.position.X && Projectile.velocity.X < 10f)
             {
-                if (Projectile.velocity.X < 10) Projectile.velocity.X += 0.2f;
+                Projectile.velocity.X += 0.2f;
             }
 
-            if (targetPosition.Y < Projectile.position.Y)
+            if (targetPosition.Y < Projectile.position.Y && Projectile.velocity.Y > -10f)
             {
-                if (Projectile.velocity.Y > -10) Projectile.velocity.Y -= 0.1f;
+                Projectile.velocity.Y -= 0.1f;
             }
 
-            if (targetPosition.Y > Projectile.position.Y)
+            if (targetPosition.Y > Projectile.position.Y && Projectile.velocity.Y < 10f)
             {
-                if (Projectile.velocity.Y < 10) Projectile.velocity.Y += 0.1f;
+                Projectile.velocity.Y += 0.1f;
             }
 
-            FaceVelocity();
-
-
-            Color color = new Color();
-            int dust = Dust.NewDust(new Vector2((float)Projectile.position.X, (float)Projectile.position.Y - 10), Projectile.width, Projectile.height, DustID.Shadowflame, 0, 0, 50, color, 2.0f);
-            Main.dust[dust].noGravity = true;
-
-            if (Main.rand.NextBool(2))
+            if (Main.dedServ)
             {
-                Lighting.AddLight((int)(Projectile.position.X / 16f), (int)(Projectile.position.Y / 16f), 0.7f, 0.2f, 0.2f);
+                return;
             }
-        }
 
-        private void Animate()
-        {
             Projectile.frameCounter++;
             if (Projectile.frameCounter >= 3)
             {
                 Projectile.frameCounter = 0;
-                Projectile.frame++;
-                if (Projectile.frame >= Main.projFrames[Type])
-                {
-                    Projectile.frame = 0;
-                }
+                Projectile.frame = (Projectile.frame + 1) % Main.projFrames[Type];
             }
-        }
 
-        private void FaceVelocity()
-        {
-            if (Projectile.velocity.LengthSquared() > 0.01f)
+            // Keep the four-point star upright like the chest cast. Its wake shows which way it is turning.
+            Lighting.AddLight(Projectile.Center, 0.48f, 0.16f, 0.78f);
+            Vector2 direction = Projectile.velocity.SafeNormalize(Vector2.UnitY);
+            Vector2 tail = Projectile.Center - direction * 12f;
+            int samples = System.Math.Max(1, (int)System.Math.Ceiling(Projectile.velocity.Length() / 6f));
+            for (int i = 0; i < samples; i++)
             {
-                Projectile.rotation = Projectile.velocity.ToRotation() + MathHelper.PiOver4;
+                Vector2 position = tail - Projectile.velocity * (i / (float)samples);
+                Vector2 drift = Main.rand.NextVector2Circular(0.7f, 0.7f);
+                Dust spark = Dust.NewDustPerfect(position, DustID.Shadowflame, drift, 50, default, 1.05f);
+                spark.noGravity = true;
+                spark.noLight = true;
             }
         }
 
@@ -123,7 +109,8 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             Rectangle sourceRectangle = new Rectangle(0, Projectile.frame * frameHeight, texture.Width, frameHeight);
             Vector2 origin = sourceRectangle.Size() / 2f;
 
-            Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, sourceRectangle, lightColor, Projectile.rotation, origin, Projectile.scale, SpriteEffects.None, 0);
+            Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, sourceRectangle, Color.White,
+                0f, origin, Projectile.scale, SpriteEffects.None, 0f);
             return false;
         }
 

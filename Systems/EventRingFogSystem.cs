@@ -29,7 +29,8 @@ namespace tsorcRevamp.Systems
         private const float QueuedPulseOpacity = 0.22f;
         private const float FadeInPerTick = 1f / 25f;
         private const float FadeOutPerTick = 1f / 40f;
-        private const float PixelBlockSize = 2f;
+        // World pixels per block. Rings are usually ~1200px across and the fog is soft, so 2px blocks are invisible.
+        private const float PixelBlockSize = 6f;
         private const float OuterSpinPerTick = 0.0035f;
         private const float InnerSpinPerTick = -0.0055f;
         private const float DriftPerTick = 0.0007f;
@@ -364,8 +365,7 @@ namespace tsorcRevamp.Systems
             float bodyScale = MathHelper.Clamp(diameter / 900f, 0.3f, 2.5f);
             effect.Parameters["Extra"]?.SetValue(new Vector4(bodyScale, ring.Seeds.X, (ring.Seeds.Z + drift) % 1f, ring.Seeds.Y));
 
-            float blocks = Math.Max(diameter / PixelBlockSize, 1f);
-            effect.Parameters["PixelGrid"]?.SetValue(new Vector4(blocks, blocks, 1f / blocks, 1f / blocks));
+            effect.Parameters["PixelGrid"]?.SetValue(UsefulFunctions.PixelGrid(new Vector2(diameter), PixelBlockSize));
 
             // Quad coords (0..1 across the diameter) -> mask uv (0..1 across the mask's tile rectangle).
             Vector2 maskOrigin = new Vector2(ring.MaskTiles.X, ring.MaskTiles.Y) * 16f;

@@ -529,7 +529,7 @@
     "VisibleRing": true,
     "SpawnBurst": true,
     "SaveOnCompletion": true,
-    "TextToDisplay": "The Lich King awakens!",
+    "TextToDisplay": "Nahdir awakens!",
     "TextColorHex": "FFD700FF",
     "WorldCondition": "OnlyAdventureMapCondition",
     "MapCondition": "",
@@ -537,7 +537,7 @@
     "SingleNpcMarker": false,
     "Npcs": [
       {
-        "NpcName": "tsorcRevamp/EarthFiendLich",
+        "NpcName": "tsorcRevamp/Nahdir",
         "SpawnX": 364.0,
         "SpawnY": 1911.0,
         "CustomHealth": null,
@@ -556,7 +556,7 @@
     "TriggerDust": 228,
     "VisibleRing": true,
     "SaveOnCompletion": true,
-    "TextToDisplay": "The Lich King awakens!",
+    "TextToDisplay": "Nahdir awakens!",
     "TextColorHex": "FFD700FF",
     "WorldCondition": null,
     "MapCondition": "RemixMapCondition",
@@ -564,7 +564,7 @@
     "SingleNpcMarker": false,
     "Npcs": [
       {
-        "NpcName": "tsorcRevamp/EarthFiendLich",
+        "NpcName": "tsorcRevamp/Nahdir",
         "SpawnX": 3152.0,
         "SpawnY": 1685.0,
         "CustomHealth": null,
@@ -1229,7 +1229,7 @@
     "TriggerDust": 15,
     "VisibleRing": true,
     "SaveOnCompletion": true,
-    "TextToDisplay": "The Water Fiend rises!",
+    "TextToDisplay": "Kraken rises!",
     "TextColorHex": "0000FFFF",
     "WorldCondition": null,
     "MapCondition": "SuperHardModeCustomCondition",
@@ -1237,7 +1237,7 @@
     "SingleNpcMarker": false,
     "Npcs": [
       {
-        "NpcName": "tsorcRevamp/WaterFiendKraken",
+        "NpcName": "tsorcRevamp/Kraken",
         "SpawnX": 1821.0,
         "SpawnY": 1702.0,
         "CustomHealth": null,
@@ -9301,6 +9301,35 @@
         "NpcName": "tsorcRevamp/FirebombHollow",
         "SpawnX": 4197.0,
         "SpawnY": 1077.0,
+        "CustomHealth": null,
+        "CustomDamage": null,
+        "CustomDefense": null,
+        "CustomSouls": null
+      }
+    ]
+  },
+  {
+    "EventID": "97bdf855-4f2f-4673-9ef2-ee35aa2e28ac",
+    "CenterX": 903.0,
+    "CenterY": 1857.0,
+    "Radius": 313600.0,
+    "Square": false,
+    "TriggerDust": 228,
+    "VisibleRing": true,
+    "SpawnBurst": true,
+    "SaveOnCompletion": true,
+    "TextToDisplay": null,
+    "TextColorHex": null,
+    "WorldCondition": "OnlyAdventureMapCondition",
+    "MapCondition": "",
+    "CustomAction": null,
+    "SingleNpcMarker": false,
+    "ReplacedScriptedEvents": [],
+    "Npcs": [
+      {
+        "NpcName": "tsorcRevamp/Massacre",
+        "SpawnX": 904.0,
+        "SpawnY": 1850.0,
         "CustomHealth": null,
         "CustomDamage": null,
         "CustomDefense": null,

@@ -15,13 +15,14 @@ using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Projectiles;
 using tsorcRevamp.Content.Projectiles.Enemy;
+using tsorcRevamp.Content.Projectiles.Enemy.DemonFamily;
 using tsorcRevamp.Content.Projectiles.Enemy.Golem;
 using tsorcRevamp.Content.Projectiles.VFX;
 
 namespace tsorcRevamp.NPCs.Enemies
 {
     [AutoloadBossHead]
-    public class Hydra : ModNPC, IDebugAttackLabel
+    public class Hydra : ModNPC, IDebugAttackLabel, IStaggerable
     {
         private static HydraRig.Definition definition;
         private static readonly Dictionary<string, (int Width, int Height, Color[] Pixels)> sources = new();
@@ -44,6 +45,20 @@ namespace tsorcRevamp.NPCs.Enemies
         private Vector2 lastAim;
         private readonly float[] headGround = new float[3];
         private bool Exiting => phase == Phase.Dying || phase == Phase.Retreat;
+
+        // The heads can be hit whenever the shield is down.
+        internal bool HeadsVulnerable => !Exiting && rig != null && !magicShieldActive;
+
+        // World-space centre line of a head sprite: 0 = back, 1 = middle, 2 = front.
+        internal void GetHeadLine(int head, out Vector2 skull, out Vector2 snout)
+        {
+            Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+            skull = root + rig.Skulls[head];
+            snout = root + rig.Snouts[head];
+        }
+
+        internal bool HasRig => rig != null;
+        internal readonly int[] HeadHurtboxes = { -1, -1, -1 };
 
         public float DebugLabelRise => turnTick >= 0 ? 460f : 270f;
 
@@ -74,6 +89,18 @@ namespace tsorcRevamp.NPCs.Enemies
                 if (middleAttackTimer > 0)
                 {
                     label += " / " + DebugLabels.Humanize(currentMiddleAttack.ToString());
+                    if (currentMiddleAttack == AttackID.LungeBite && middleAttackTimer > LungeBiteFirstTick)
+                    {
+                        int bitesLeft = lungeFollowUps - (middleAttackTimer - LungeBiteFirstTick) / LungeBiteIntervalTicks;
+                        if (bitesLeft > 0)
+                        {
+                            label += " (Follow-up)";
+                        }
+                        else
+                        {
+                            label += " (Recovery)";
+                        }
+                    }
                 }
 
                 return label;
@@ -127,6 +154,7 @@ namespace tsorcRevamp.NPCs.Enemies
             SmiteMark,
             SmiteInterval,
             FireballCharge,
+            FlameBreath,
             BiteLunge,
             Retreat,
             Dying,
@@ -138,14 +166,16 @@ namespace tsorcRevamp.NPCs.Enemies
             SmiteMark,
             FireballBarrage,
             HydraScream,
-            LungeBite
+            LungeBite,
+            FlameBreath
         }
 
         private static readonly AttackID[] AvailableAttacks = new AttackID[]
         {
             AttackID.ConsecratedLight,
             AttackID.SmiteMark,
-            AttackID.FireballBarrage
+            AttackID.FireballBarrage,
+            AttackID.FlameBreath
         };
 
         const int AimLockTicks = 45;
@@ -156,6 +186,22 @@ namespace tsorcRevamp.NPCs.Enemies
         const int SmiteIntervalTicks = 15;
         const int MaxSmiteMarks = 5;
         const int SmiteDamage = 180;
+        const int SmiteCloseExtraCooldown = 120; // Added on top of the normal recovery while the player is inside ShieldRange
+
+        // The magic shield is up while the player is farther away than this.
+        const float ShieldRange = 500f;
+
+        // Flame breath from the back head, with the Oolacile Demon's timings, sweep and puffs.
+        const int BreathTellTicks = 70;
+        const int BreathCommitTick = 46; // A stagger can interrupt the tell until here
+        const int BreathBurnTicks = 45;
+        const int BreathRecoveryTicks = 45;
+        const int BreathShotInterval = 3;
+        const float BreathDegreesPerTick = 1.2f;
+        const float BreathHighestAim = -50f; // Degrees below level
+        const float BreathLowestAim = 78f;
+        const float BreathMaxRange = 420f;
+        const int BreathExpertDamage = 100;
 
         // HydraScream Attack (Witchking purple vacuum pull + shockwave blast)
         const int ScreamTelegraphTicks = 90;
@@ -165,19 +211,37 @@ namespace tsorcRevamp.NPCs.Enemies
         const int ScreamDuration = ScreamTelegraphTicks + ScreamReleaseTicks + ScreamHoldTicks + ScreamRetractTicks; // 220 ticks total
         const int ScreamDamage = 65;
 
-        // LungeBite Attack (3x range physical snapping bite, no scream)
+        // LungeBite Attack: rear back, creep forward, accelerate into a bite. The head then stays out for one or two
+        // follow-up bites and a long recovery, and can be hit the whole time it is out.
         const int LungeBiteTelegraphTicks = 40;
-        const int LungeBiteAttackTicks = 20;
-        const int LungeBiteHoldTicks = 45;
+        const int LungeBiteTravelTicks = 30; // Forward motion before the first bite, most of the distance in the last third
+        const int LungeBiteFirstTick = LungeBiteTelegraphTicks + LungeBiteTravelTicks;
+        const int LungeBiteIntervalTicks = 120; // From one bite to the next
+        const int LungeBitePullbackTicks = 30; // Follow-up tell
+        const int LungeBiteStrikeTicks = 20; // Follow-up strike
+        const int LungeBiteAimLockTicks = 14; // Aim stops following the player this long before every bite
+        const int LungeBiteFlashTicks = 30; // White flash this long before every bite
+        const int LungeBiteRecoveryTicks = 120; // After the last bite, head still out
         const int LungeBiteRetractTicks = 50;
-        const int LungeBiteDuration = LungeBiteTelegraphTicks + LungeBiteAttackTicks + LungeBiteHoldTicks + LungeBiteRetractTicks; // 155 ticks total
-        const int LungeBiteDamage = 75;
+        const int LungeBiteCooldown = 105; // Counted from the end of the retract
+        const int MaxLungeFollowUps = 2;
+        const float LungeBiteAimSpeed = 12f; // Pixels per tick the aim may slide while following the player
+        const float LungeBiteHangExtension = 0.9f;
+        const float LungeBitePullbackExtension = 0.62f;
+        const float LungeBiteMinRange = 110f; // Horizontal px from the body's centre
+        const int LungeBiteLiveLead = 12; // The head can hurt from this long before the bite...
+        const int LungeBiteLiveTicks = 18; // ...for this long in total. Shorter than a roll's 22 i-frames.
+        const int LungeFollowUpDamage = 160;
+        const int LungeBiteDamage = 160;
 
         Phase phase = Phase.Chase;
         int phaseTimer;
         AttackID currentAttack;
         int attackCooldown;
         int holyBeamCooldown;
+        int smiteCloseCooldown; // Only the server picks attacks, so this isn't synced
+        float breathCenterAngle; // Middle of the sweep, degrees below level
+        int breathSide = 1; // 1 sweeps downward, -1 upward
         int holyBeamActiveTimer;
         int lockedDirection = 1;
 
@@ -193,6 +257,9 @@ namespace tsorcRevamp.NPCs.Enemies
         private float middleAttackProgress = 0f;
         private Vector2 middleLockedDir = Vector2.Zero;
         private Vector2 biteOffset;
+        private int lungeFollowUps;
+        private float middleHeadLock; // 1 = head points down the neck, 0 = head watches the player
+        private float lungeJaw; // Jaw target during a LungeBite, 0 shut to 1 wide open
         private int screamState = 0;
         private int screamSubTimer = 0;
 
@@ -234,13 +301,12 @@ namespace tsorcRevamp.NPCs.Enemies
 
             tsorcRevampGlobalNPC navigation = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
             navigation.UsesOwnDespawnHandler = true;
+            navigation.SegmentPoiseShare = 1f; // Hits on HydraHeadHurtbox build stagger like body hits
             despawnHandler = new NPCDespawnHandler(DustID.MagicMirror);
             navigation.NavSearchRadius = 24;
             navigation.MaxJumpPower = 0f; // No jumping for navigation/evasion
             navigation.MaxJumpBoost = 0f;
             navigation.BeastSinkMaxTiles = 2;
-            navigation.KiteRangeMin = 12f;
-            navigation.KiteRangeMax = 30f;
             navigation.PatrolMode = NPCs.PatrolMode.Wander;
 
             attackCooldown = 90;
@@ -266,6 +332,14 @@ namespace tsorcRevamp.NPCs.Enemies
             foreach (AttackID atk in AvailableAttacks)
             {
                 if (atk == AttackID.ConsecratedLight && holyBeamCooldown > 0)
+                {
+                    continue;
+                }
+                if (atk == AttackID.SmiteMark && smiteCloseCooldown > 0 && NPC.Distance(player.Center) <= ShieldRange)
+                {
+                    continue;
+                }
+                if (atk == AttackID.FlameBreath && !CanBreathe(player))
                 {
                     continue;
                 }
@@ -297,6 +371,15 @@ namespace tsorcRevamp.NPCs.Enemies
                     phase = Phase.FireballCharge;
                     phaseTimer = 0;
                     break;
+                case AttackID.FlameBreath:
+                    phase = Phase.FlameBreath;
+                    phaseTimer = 0;
+                    breathSide = 1;
+                    if (Main.rand.NextBool())
+                    {
+                        breathSide = -1;
+                    }
+                    break;
             }
         }
 
@@ -311,14 +394,19 @@ namespace tsorcRevamp.NPCs.Enemies
             bool playerInFront = (player.Center.X - NPC.Center.X) * facing >= -32f;
 
             // Trigger middle head attack when off cooldown (HydraScream at close range, LungeBite up to 550px long range)
-            if (middleAttackTimer == 0 && middleAttackCooldown == 0 && playerInFront && Main.netMode != NetmodeID.MultiplayerClient)
+            if (middleAttackTimer == 0 && middleAttackCooldown == 0 && playerInFront && phase != Phase.FlameBreath && Main.netMode != NetmodeID.MultiplayerClient)
             {
                 if (distToPlayer < 550f)
                 {
                     middleAttackTimer = 1;
                     middleAttackCooldown = 260; // ~4.3s cooldown
 
-                    if (distToPlayer < 250f)
+                    if (MathF.Abs(player.Center.X - NPC.Center.X) < LungeBiteMinRange)
+                    {
+                        // The neck can't fold back this far, so only the scream can hit
+                        currentMiddleAttack = AttackID.HydraScream;
+                    }
+                    else if (distToPlayer < 250f)
                     {
                         // In close range (< 250px): 50% HydraScream, 50% LungeBite
                         currentMiddleAttack = Main.rand.NextBool(2) ? AttackID.HydraScream : AttackID.LungeBite;
@@ -327,6 +415,11 @@ namespace tsorcRevamp.NPCs.Enemies
                     {
                         // In long range (250px..550px): 100% LungeBite (3x range physical bite!)
                         currentMiddleAttack = AttackID.LungeBite;
+                    }
+
+                    if (currentMiddleAttack == AttackID.LungeBite)
+                    {
+                        lungeFollowUps = Main.rand.Next(1, MaxLungeFollowUps + 1);
                     }
                     NPC.netUpdate = true;
                 }
@@ -506,76 +599,346 @@ namespace tsorcRevamp.NPCs.Enemies
 
         void TickLungeBite(Player player, Vector2 headPos)
         {
-            if (middleAttackTimer <= LungeBiteTelegraphTicks)
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            int retractStart = LungeBiteFirstTick + lungeFollowUps * LungeBiteIntervalTicks + LungeBiteRecoveryTicks;
+
+            if (middleAttackTimer > retractStart)
             {
-                // 1. 40-Tick Windup Telegraph Phase
-                float progress = middleAttackTimer / (float)LungeBiteTelegraphTicks;
-                float smoothEase = MathF.Sin(progress * MathHelper.PiOver2);
-                middleAttackProgress = MathHelper.Lerp(0f, -0.25f, smoothEase);
+                float retract = (middleAttackTimer - retractStart) / (float)LungeBiteRetractTicks;
+                middleAttackProgress = MathHelper.SmoothStep(LungeBiteHangExtension, 0f, retract);
+                middleHeadLock = 0f;
+                lungeJaw = 0f;
 
-                if (middleAttackTimer == 1)
+                if (retract >= 1f)
                 {
-                    SoundEngine.PlaySound(SoundID.Zombie7 with { Volume = 0.8f, Pitch = -0.1f }, headPos);
+                    middleAttackTimer = 0;
+                    middleAttackProgress = 0f;
+                    middleAttackCooldown = LungeBiteCooldown;
                 }
-                else if (middleAttackTimer == 10)
-                {
-                    // Standard white telegraph flash 30 ticks before lunge!
-                    tsorcRevampAIs.SpawnTelegraphFlash(NPC, Color.White, headPos);
-                }
-
-                if (middleAttackTimer == LungeBiteTelegraphTicks && Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    // Solve the locked reach from the new head's strike pose. Measuring
-                    // from the reared head would put the bite above a grounded player.
-                    Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
-                    Vector2 target = player.Center - root;
-                    rig.Evaluate(facing, (int)stride, -1, poseClock, target, mouthOpenProgress, 1f, Vector2.Zero, true);
-                    biteOffset = rig.BiteOffset(facing, target);
-                }
+                return;
             }
-            else if (middleAttackTimer <= LungeBiteTelegraphTicks + LungeBiteAttackTicks)
-            {
-                // The hit resolves five ticks after lock. Reach the mark on that tick,
-                // then hold through the remainder of the original strike interval.
-                float lungeProg = Math.Min(1f, (middleAttackTimer - LungeBiteTelegraphTicks) / 5f);
-                middleAttackProgress = MathHelper.SmoothStep(-0.25f, 1f, lungeProg);
 
-                if (middleAttackTimer == LungeBiteTelegraphTicks + 5)
+            // Bite 0 is the lunge. An index past lungeFollowUps means no bite is left, only the recovery.
+            int biteIndex = 0;
+            if (middleAttackTimer > LungeBiteFirstTick)
+            {
+                biteIndex = 1 + (middleAttackTimer - LungeBiteFirstTick - 1) / LungeBiteIntervalTicks;
+            }
+            int untilBite = LungeBiteFirstTick + biteIndex * LungeBiteIntervalTicks - middleAttackTimer;
+            int followUpTell = LungeBitePullbackTicks + LungeBiteStrikeTicks;
+
+            // The body can't turn while the head is out. Give up the remaining bites once the player is behind it.
+            if (authority && biteIndex > 0 && biteIndex <= lungeFollowUps && untilBite == followUpTell
+                && (player.Center.X - NPC.Center.X) * facing < -32f)
+            {
+                lungeFollowUps = biteIndex - 1;
+                NPC.netUpdate = true;
+            }
+            bool biting = biteIndex <= lungeFollowUps;
+
+            if (biteIndex == 0)
+            {
+                lungeJaw = 1f;
+                if (middleAttackTimer <= LungeBiteTelegraphTicks)
                 {
-                    UpdatePose(player.Center);
-                    headPos = MiddleHeadWorldPosition;
-                    // Physical heavy bite sound (no scream)
-                    SoundEngine.PlaySound(SoundID.Item14 with { Volume = 0.8f, Pitch = 0.2f }, headPos);
-                    SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.9f, Pitch = -0.3f }, headPos);
-                    UsefulFunctions.ScreenShake(headPos, 3.5f, 10, 8f, 500f);
-
-                    // Serpent Cloak: the attack is aimed at the decoy spot, but it hits whoever is really standing in it.
-                    using var realPositions = Content.Items.Accessories.Mobility.CloakingSerpentScale.SerpentCloakDecoySystem.UseRealPositions();
-
-                    // Physical bite damage (75 damage) on player if within range of extended head
-                    if (Vector2.Distance(player.Center, headPos) < 180f && Main.netMode != NetmodeID.MultiplayerClient)
-                    {
-                        int dir = player.Center.X >= NPC.Center.X ? 1 : -1;
-                        player.Hurt(Terraria.DataStructures.PlayerDeathReason.ByNPC(NPC.whoAmI), LungeBiteDamage, dir);
-                    }
+                    // Rear back.
+                    float rear = MathF.Sin(middleAttackTimer / (float)LungeBiteTelegraphTicks * MathHelper.PiOver2);
+                    middleAttackProgress = MathHelper.Lerp(0f, -0.25f, rear);
+                    middleHeadLock = 0f;
                 }
-            }
-            else if (middleAttackTimer <= LungeBiteTelegraphTicks + LungeBiteAttackTicks + LungeBiteHoldTicks)
-            {
-                // Keep the locked extension during the peak hold.
-                middleAttackProgress = 1.0f;
-            }
-            else if (middleAttackTimer <= LungeBiteDuration)
-            {
-                // 4. Slow Cosine Retraction (Ticks 106-155)
-                float retractProg = (middleAttackTimer - (LungeBiteTelegraphTicks + LungeBiteAttackTicks + LungeBiteHoldTicks)) / (float)LungeBiteRetractTicks;
-                float ease = 0.5f * (1f + MathF.Cos(retractProg * MathHelper.Pi));
-                middleAttackProgress = MathHelper.Lerp(0.0f, 1.0f, ease);
+                else
+                {
+                    // Creep toward the player, then accelerate. The fourth power keeps most of the speed for the end.
+                    float travel = (middleAttackTimer - LungeBiteTelegraphTicks) / (float)LungeBiteTravelTicks;
+                    float eased = 0.35f * travel + 0.65f * MathF.Pow(travel, 4f);
+                    middleAttackProgress = MathHelper.Lerp(-0.25f, 1f, eased);
+                    middleHeadLock = MathHelper.SmoothStep(0f, 1f, travel * 2f);
+                }
             }
             else
             {
-                middleAttackTimer = 0;
-                middleAttackProgress = 0f;
+                // Hang loosely in the air after a bite. The jaw stays shut a moment, then sags open.
+                int sinceBite = LungeBiteIntervalTicks - untilBite;
+                middleAttackProgress = MathHelper.SmoothStep(1f, LungeBiteHangExtension, sinceBite / 30f);
+                middleHeadLock = 1f - MathHelper.SmoothStep(0f, 1f, (sinceBite - 15) / 30f);
+                lungeJaw = 0.25f;
+                if (sinceBite <= 12)
+                {
+                    lungeJaw = 0f;
+                }
+
+                if (biting && untilBite <= followUpTell)
+                {
+                    lungeJaw = 1f;
+                    if (untilBite >= LungeBiteStrikeTicks)
+                    {
+                        // Follow-up tell: draw the head back with the jaw opening.
+                        float pullback = (followUpTell - untilBite) / (float)LungeBitePullbackTicks;
+                        middleAttackProgress = MathHelper.SmoothStep(LungeBiteHangExtension, LungeBitePullbackExtension, pullback);
+                    }
+                    else
+                    {
+                        float strike = 1f - untilBite / (float)LungeBiteStrikeTicks;
+                        float eased = 0.35f * strike + 0.65f * MathF.Pow(strike, 4f);
+                        middleAttackProgress = MathHelper.Lerp(LungeBitePullbackExtension, 1f, eased);
+                        middleHeadLock = MathHelper.SmoothStep(0f, 1f, strike * 2f);
+                    }
+                }
+            }
+
+            if (!biting)
+            {
+                return;
+            }
+
+            bool telling = biteIndex == 0 || untilBite <= followUpTell;
+            if (telling && untilBite >= LungeBiteAimLockTicks)
+            {
+                // Measure the reach from the strike pose. Measuring from the reared head
+                // would put the bite above a grounded player.
+                Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
+                Vector2 target = player.Center - root;
+                rig.Evaluate(facing, (int)stride, -1, poseClock, target, mouthOpenProgress, 1f, Vector2.Zero, 1f);
+                Vector2 wanted = rig.BiteOffset(facing, target);
+                if (middleAttackTimer <= LungeBiteTelegraphTicks)
+                {
+                    // Nothing is extended yet, so the aim can jump.
+                    biteOffset = wanted;
+                }
+                else
+                {
+                    Vector2 correction = wanted - biteOffset;
+                    if (correction.Length() > LungeBiteAimSpeed)
+                    {
+                        correction = Vector2.Normalize(correction) * LungeBiteAimSpeed;
+                    }
+                    biteOffset += correction;
+                }
+
+                if (authority && untilBite == LungeBiteAimLockTicks)
+                {
+                    NPC.netUpdate = true;
+                }
+            }
+
+            // Snarl as each tell begins. Tick 5 for the first, so a client that joins the attack a tick late still hears it.
+            if (middleAttackTimer == 5 || (biteIndex > 0 && untilBite == followUpTell))
+            {
+                SoundEngine.PlaySound(SoundID.Zombie7 with { Volume = 0.8f, Pitch = -0.1f }, headPos);
+            }
+
+            if (untilBite == LungeBiteFlashTicks)
+            {
+                tsorcRevampAIs.SpawnTelegraphFlash(NPC, Color.White, headPos);
+            }
+
+            if (untilBite <= 2)
+            {
+                // The jaw needs these ticks to close, so it shuts as the hit lands.
+                lungeJaw = 0f;
+            }
+
+            if (untilBite == 0)
+            {
+                UpdatePose(player.Center);
+                headPos = MiddleHeadWorldPosition;
+                SoundEngine.PlaySound(SoundID.Item1 with { Volume = 0.9f, Pitch = -0.3f }, headPos);
+                UsefulFunctions.ScreenShake(headPos, 3.5f, 10, 8f, 500f);
+            }
+
+            if (authority && untilBite == LungeBiteLiveLead)
+            {
+                int damage = LungeBiteDamage;
+                if (biteIndex > 0)
+                {
+                    damage = LungeFollowUpDamage;
+                }
+
+                int bite = Projectile.NewProjectile(NPC.GetSource_FromAI(), headPos, Vector2.Zero,
+                    ModContent.ProjectileType<HydraBiteHitbox>(), ExpertDamage.Projectile(damage), 0f, Main.myPlayer, NPC.whoAmI);
+                if (bite < Main.maxProjectiles)
+                {
+                    Main.projectile[bite].timeLeft = LungeBiteLiveTicks;
+                }
+            }
+        }
+
+        // The stream has to reach a player who isn't right under the mouth, and the scream's pull must never drag them into it.
+        bool CanBreathe(Player player)
+        {
+            bool screaming = middleAttackTimer > 0 && currentMiddleAttack == AttackID.HydraScream;
+            bool repeating = currentAttack == AttackID.FlameBreath;
+            Vector2 toPlayer = player.Center - BackHeadWorldPosition;
+            float degrees = MathHelper.ToDegrees(MathF.Atan2(toPlayer.Y, toPlayer.X * facing));
+            bool inArc = degrees >= BreathHighestAim && degrees <= BreathLowestAim;
+            return !screaming && !repeating && inArc && Vector2.Distance(BackHeadWorldPosition, player.Center) <= BreathMaxRange
+                && Collision.CanHitLine(BackHeadWorldPosition, 1, 1, player.position, player.width, player.height);
+        }
+
+        // Degrees below level from the back mouth to the player, in front of the body. A player under or behind the mouth
+        // reads as nearly straight down.
+        float BreathAngleTo(Player player)
+        {
+            Vector2 toPlayer = player.Center - BackHeadWorldPosition;
+            float forward = Math.Max(8f, toPlayer.X * facing);
+            float degrees = MathHelper.ToDegrees(MathF.Atan2(toPlayer.Y, forward));
+            return MathHelper.Clamp(degrees, BreathHighestAim, BreathLowestAim);
+        }
+
+        // Where the back head points this tick. It drifts to the start of the sweep during the tell, follows the stream while
+        // burning, then returns to watching the player.
+        Vector2 BreathDirection(Player player)
+        {
+            int burnTick = Math.Clamp(phaseTimer - BreathTellTicks - 1, 0, BreathBurnTicks - 1);
+            float stream = breathCenterAngle + BreathDegreesPerTick * (burnTick - BreathBurnTicks * 0.5f) * breathSide;
+            int burnEnd = BreathTellTicks + BreathBurnTicks;
+            float weight = MathHelper.SmoothStep(0f, 1f, phaseTimer / (float)BreathTellTicks);
+            if (phaseTimer > burnEnd)
+            {
+                weight = 1f - MathHelper.SmoothStep(0f, 1f, (phaseTimer - burnEnd) / 25f);
+            }
+
+            float degrees = MathHelper.Lerp(BreathAngleTo(player), stream, weight);
+            float radians = MathHelper.ToRadians(degrees);
+            return new Vector2(MathF.Cos(radians) * facing, MathF.Sin(radians));
+        }
+
+        void TickFlameBreath(Player player)
+        {
+            phaseTimer++;
+            bool authority = Main.netMode != NetmodeID.MultiplayerClient;
+            Vector2 mouth = BackHeadWorldPosition;
+            int burnEnd = BreathTellTicks + BreathBurnTicks;
+
+            if (phaseTimer <= BreathTellTicks)
+            {
+                // The whole arc has to stay in front, so its middle gives way near the limits.
+                float halfArc = BreathDegreesPerTick * BreathBurnTicks * 0.5f;
+                breathCenterAngle = MathHelper.Clamp(BreathAngleTo(player), BreathHighestAim + halfArc, BreathLowestAim - halfArc);
+
+                // Tick 3, so a client that joins the attack a tick late still hears it.
+                if (phaseTimer == 3)
+                {
+                    SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/low-dragon-growl") with { Volume = 0.5f }, mouth);
+                }
+
+                if (phaseTimer == BreathCommitTick)
+                {
+                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.6f, Pitch = 0.5f }, mouth);
+                    tsorcRevampAIs.SpawnTelegraphFlash(NPC, DemonElement.TintColor(DemonTier.Oolacile), mouth);
+                }
+
+                if (authority && phaseTimer == BreathTellTicks)
+                {
+                    NPC.netUpdate = true;
+                }
+
+                BreathEmber(mouth, phaseTimer / (float)BreathTellTicks);
+                return;
+            }
+
+            if (phaseTimer <= burnEnd)
+            {
+                int burnTick = phaseTimer - BreathTellTicks - 1;
+                if (burnTick % 12 == 0)
+                {
+                    SoundEngine.PlaySound(SoundID.Item34 with { Volume = 0.6f }, mouth);
+                }
+                Lighting.AddLight(mouth, DemonElement.BreathLightColor(DemonTier.Oolacile));
+
+                if (authority && burnTick % BreathShotInterval == 0)
+                {
+                    Vector2 velocity = BreathDirection(player) * DemonBreath.Speed + Main.rand.NextVector2Circular(0.6f, 0.6f);
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), mouth, velocity, ModContent.ProjectileType<DemonBreath>(),
+                        ExpertDamage.Projectile(BreathExpertDamage), 0f, Main.myPlayer, (float)DemonTier.Oolacile);
+                }
+                return;
+            }
+
+            // Recovery: the head pants smoke.
+            if (phaseTimer == burnEnd + 1)
+            {
+                SoundEngine.PlaySound(new SoundStyle("tsorcRevamp/Sounds/DarkSouls/breath1") with { Volume = 0.5f }, mouth);
+            }
+
+            for (int i = 0; !Main.dedServ && i < 2; i++)
+            {
+                Vector2 spot = mouth + Main.rand.NextVector2Circular(14f, 10f);
+                Vector2 drift = new Vector2(Main.rand.NextFloat(-0.4f, 0.4f), 0.6f);
+                Dust.NewDustPerfect(spot, DustID.Smoke, drift, 120, Color.DimGray, 1.3f);
+            }
+
+            if (phaseTimer >= burnEnd + BreathRecoveryTicks)
+            {
+                attackCooldown = RecoveryTicks;
+                phase = Phase.Chase;
+                phaseTimer = 0;
+            }
+        }
+
+        // Smoulders at the mouth for the first 40% of the tell, then swells until the flames come out.
+        void BreathEmber(Vector2 mouth, float progress)
+        {
+            if (Main.dedServ)
+            {
+                return;
+            }
+
+            float swell = MathHelper.Clamp((progress - 0.4f) / 0.6f, 0f, 1f);
+            float scale = MathHelper.Lerp(0.8f, 1.6f, swell);
+            int count = 2 + (int)(swell * 2f);
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 spot = mouth + Main.rand.NextVector2Circular(5f, 5f);
+                Dust ember = Dust.NewDustPerfect(spot, DustID.Torch, Main.rand.NextVector2Circular(0.8f, 0.8f), 0, default, scale);
+                ember.noGravity = true;
+            }
+
+            // Sparks drawn into the mouth, so the charge reads from a distance.
+            Vector2 offset = Main.rand.NextVector2CircularEdge(34f, 34f);
+            Dust spark = Dust.NewDustPerfect(mouth + offset, DustID.OrangeTorch, offset * -0.07f, 20, default, Main.rand.NextFloat(0.7f, 0.95f));
+            spark.noGravity = true;
+            Lighting.AddLight(mouth, DemonElement.BreathLightColor(DemonTier.Oolacile) * (0.3f + scale * 0.4f));
+        }
+
+        // Only the breath tell can be interrupted. Every other attack plays on, as before.
+        public void OnStagger(NPC npc)
+        {
+            if (phase == Phase.FlameBreath)
+            {
+                attackCooldown = RecoveryTicks;
+                phase = Phase.Chase;
+                phaseTimer = 0;
+                NPC.netUpdate = true;
+            }
+        }
+
+        // Keeps one hittable target on every head for the whole fight.
+        void EnsureHeadHurtboxes()
+        {
+            int type = ModContent.NPCType<HydraHeadHurtbox>();
+            for (int head = 0; head < HeadHurtboxes.Length; head++)
+            {
+                int index = HeadHurtboxes[head];
+                if (index >= 0)
+                {
+                    NPC current = Main.npc[index];
+                    if (current.active && current.type == type && (int)current.ai[0] == NPC.whoAmI && (int)current.ai[1] == head)
+                    {
+                        continue;
+                    }
+                }
+
+                HeadHurtboxes[head] = -1;
+                GetHeadLine(head, out Vector2 skull, out Vector2 snout);
+                Vector2 middle = (skull + snout) * 0.5f;
+                int spawned = NPC.NewNPC(NPC.GetSource_FromAI(), (int)middle.X, (int)middle.Y, type, ai0: NPC.whoAmI, ai1: head);
+                if (spawned < Main.maxNPCs)
+                {
+                    HeadHurtboxes[head] = spawned;
+                    Main.npc[spawned].realLife = NPC.whoAmI;
+                    Main.npc[spawned].netUpdate = true;
+                }
             }
         }
 
@@ -768,6 +1131,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 else
                 {
                     attackCooldown = RecoveryTicks;
+                    smiteCloseCooldown = RecoveryTicks + SmiteCloseExtraCooldown;
                     phase = Phase.Chase;
                     phaseTimer = 0;
                 }
@@ -887,6 +1251,10 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 holyBeamCooldown--;
             }
+            if (smiteCloseCooldown > 0)
+            {
+                smiteCloseCooldown--;
+            }
             if (holyBeamActiveTimer > 0)
             {
                 holyBeamActiveTimer--;
@@ -986,7 +1354,9 @@ namespace tsorcRevamp.NPCs.Enemies
             float topSpeed = enraged ? npcEnrSPD : npcSPD;
             moveStateTimer++;
 
-            if (behind)
+            // Plant the feet while the middle head is out, so the locked aim holds and the punish window stays put.
+            bool lunging = currentMiddleAttack == AttackID.LungeBite && middleAttackTimer >= LungeBiteTelegraphTicks;
+            if (behind || lunging)
             {
                 NPC.velocity.X *= 0.8f;
             }
@@ -995,10 +1365,11 @@ namespace tsorcRevamp.NPCs.Enemies
                 tsorcRevampAIs.FighterAI(NPC, topSpeed: topSpeed, acceleration: accel, canTeleport: true,
                     doorBreakingDamage: 2, minSurfaceWidth: 4, canWalkBackwards: false, canPounce: false);
 
-                if (distToPlayer < 250f && moveStateTimer > 120 && authority)
+                // Closing in is the default. Only after a long chase that ends next to the player does it pause or step back.
+                if (distToPlayer < 200f && moveStateTimer > 240 && authority)
                 {
                     moveStateTimer = 0;
-                    bool backUp = Main.rand.NextBool(3);
+                    bool backUp = Main.rand.NextBool(4);
                     moveState = backUp ? MoveState.BackwardPace : MoveState.Pause;
                     NPC.netUpdate = true;
                 }
@@ -1011,7 +1382,7 @@ namespace tsorcRevamp.NPCs.Enemies
                     NPC.velocity.X = 0f;
                 }
 
-                if (authority && (distToPlayer > 350f || moveStateTimer >= 240))
+                if (authority && (distToPlayer > 260f || moveStateTimer >= 45))
                 {
                     moveState = MoveState.Pursue;
                     moveStateTimer = 0;
@@ -1021,7 +1392,7 @@ namespace tsorcRevamp.NPCs.Enemies
             else if (moveState == MoveState.BackwardPace)
             {
                 NPC.velocity.X = -facing * topSpeed * 0.45f;
-                if (authority && (NPC.collideX || moveStateTimer >= 180 || distToPlayer > 380f))
+                if (authority && (NPC.collideX || moveStateTimer >= 75 || distToPlayer > 320f))
                 {
                     moveState = MoveState.Pursue;
                     moveStateTimer = 0;
@@ -1092,35 +1463,65 @@ namespace tsorcRevamp.NPCs.Enemies
                 case Phase.FireballCharge:
                     TickFireballCharge(player);
                     break;
+                case Phase.FlameBreath:
+                    TickFlameBreath(player);
+                    break;
             }
+
+            // Poise can break the breath only before its commit flash.
+            tsorcRevampGlobalNPC poise = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
+            bool breathing = phase == Phase.FlameBreath;
+            poise.AttackTelegraphing = breathing && phaseTimer <= BreathCommitTick;
+            poise.AttackCommitted = breathing && phaseTimer > BreathCommitTick && phaseTimer <= BreathTellTicks + BreathBurnTicks;
 
             TickIndependentBite(player);
             bool middleChanged = (middleAttackTimer > 0) != (previousMiddle > 0);
             if (authority && (phase != previousPhase || screamState != previousScream || middleChanged ||
-                smiteMarkLocked != previousLock || middleAttackTimer == LungeBiteTelegraphTicks))
+                smiteMarkLocked != previousLock))
             {
                 NPC.netUpdate = true;
             }
 
-            float backMouth = phase == Phase.FireballCharge ? 1f : 0f;
+            float backMouth = 0f;
+            bool flamesOut = breathing && phaseTimer <= BreathTellTicks + BreathBurnTicks;
+            if (phase == Phase.FireballCharge || flamesOut)
+            {
+                backMouth = 1f;
+            }
+            else if (breathing)
+            {
+                backMouth = 0.5f;
+            }
             float middleMouth = middleAttackTimer > 0 ? 1f : 0f;
+            float middleMouthSpeed = 0.25f;
+            if (middleAttackTimer > 0 && currentMiddleAttack == AttackID.LungeBite)
+            {
+                middleMouth = lungeJaw;
+                if (lungeJaw < mouthOpenProgress[1])
+                {
+                    middleMouthSpeed = 0.6f; // Shut in about three ticks
+                }
+            }
             bool casting = phase == Phase.AimLock || phase == Phase.SmiteMark || phase == Phase.SmiteInterval;
             float frontMouth = casting || holyBeamActiveTimer > 0 ? 1f : 0f;
             mouthOpenProgress[0] = MathHelper.Lerp(mouthOpenProgress[0], backMouth, 0.25f);
-            mouthOpenProgress[1] = MathHelper.Lerp(mouthOpenProgress[1], middleMouth, 0.25f);
+            mouthOpenProgress[1] = MathHelper.Lerp(mouthOpenProgress[1], middleMouth, middleMouthSpeed);
             mouthOpenProgress[2] = MathHelper.Lerp(mouthOpenProgress[2], frontMouth, 0.25f);
 
             NPC.direction = facing;
             NPC.spriteDirection = facing;
             UpdatePose(player.Center);
             UpdateMagicShield(player);
+            if (authority)
+            {
+                EnsureHeadHurtboxes();
+            }
         }
 
         private void UpdatePose(Vector2 gaze)
         {
             rig ??= new HydraRig(definition);
             Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
-            int threshold = currentMiddleAttack == AttackID.HydraScream ? ScreamTelegraphTicks : LungeBiteTelegraphTicks;
             Vector2 direction = middleLockedDir;
             if (direction == Vector2.Zero)
             {
@@ -1132,8 +1533,24 @@ namespace tsorcRevamp.NPCs.Enemies
             {
                 thrust = biteOffset;
             }
+
+            Vector2? breathDirection = null;
+            if (phase == Phase.FlameBreath && NPC.HasValidTarget)
+            {
+                breathDirection = BreathDirection(Main.player[NPC.target]);
+            }
+
+            float headLock = 0f;
+            if (middleAttackTimer > 0 && currentMiddleAttack == AttackID.LungeBite)
+            {
+                headLock = middleHeadLock;
+            }
+            else if (middleAttackTimer > ScreamTelegraphTicks)
+            {
+                headLock = 1f;
+            }
             rig.Evaluate(facing, (int)stride, turnTick, poseClock, gaze - root, mouthOpenProgress,
-                middleAttackProgress, thrust, middleAttackTimer > threshold, idle);
+                middleAttackProgress, thrust, headLock, idle, breathDirection);
             BackHeadWorldPosition = root + rig.Muzzles[0];
             MiddleHeadWorldPosition = root + rig.Muzzles[1];
             FrontHeadWorldPosition = root + rig.Muzzles[2];
@@ -1293,6 +1710,9 @@ namespace tsorcRevamp.NPCs.Enemies
             writer.Write(middleAttackProgress);
             writer.WriteVector2(middleLockedDir);
             writer.WriteVector2(biteOffset);
+            writer.Write(lungeFollowUps);
+            writer.Write(breathCenterAngle);
+            writer.Write(breathSide);
             writer.Write(screamState);
             writer.Write(screamSubTimer);
             writer.Write(mouthOpenProgress[0]);
@@ -1336,6 +1756,9 @@ namespace tsorcRevamp.NPCs.Enemies
             middleAttackProgress = reader.ReadSingle();
             middleLockedDir = reader.ReadVector2();
             biteOffset = reader.ReadVector2();
+            lungeFollowUps = reader.ReadInt32();
+            breathCenterAngle = reader.ReadSingle();
+            breathSide = reader.ReadInt32();
             screamState = reader.ReadInt32();
             screamSubTimer = reader.ReadInt32();
             mouthOpenProgress[0] = reader.ReadSingle();
@@ -1359,16 +1782,11 @@ namespace tsorcRevamp.NPCs.Enemies
             }
 
             float distToPlayer = Vector2.Distance(player.Center, NPC.Center);
-            bool shouldShield = distToPlayer > 500f;
+            bool shouldShield = distToPlayer > ShieldRange;
 
             if (shouldShield)
             {
-                if (!magicShieldActive)
-                {
-                    magicShieldActive = true;
-                    SoundEngine.PlaySound(SoundID.Item29 with { Volume = 0.8f, Pitch = 0.2f }, NPC.Center);
-                }
-
+                magicShieldActive = true;
                 NPC.defense = 200; // 200 defense while MagicShield is active!
 
                 // Update oldBodyPos trail history
@@ -1626,7 +2044,7 @@ namespace tsorcRevamp.NPCs.Enemies
                 }
                 rig ??= new HydraRig(definition);
                 Vector2 gaze = new Vector2(facing * 560f, -100f);
-                rig.Evaluate(facing, (int)stride, turnTick, poseClock, gaze, mouthOpenProgress, 0f, Vector2.Zero, false, 1f);
+                rig.Evaluate(facing, (int)stride, turnTick, poseClock, gaze, mouthOpenProgress, 0f, Vector2.Zero, 0f, 1f);
             }
 
             if (phaseTimer < fadeStart)
@@ -1676,7 +2094,7 @@ namespace tsorcRevamp.NPCs.Enemies
             if (rig == null || NPC.IsABestiaryIconDummy)
             {
                 rig ??= new HydraRig(definition);
-                rig.Evaluate(-1, 0, -1, Main.GameUpdateCount, new Vector2(-560f, -48f), mouthOpenProgress, 0f, Vector2.Zero, false);
+                rig.Evaluate(-1, 0, -1, Main.GameUpdateCount, new Vector2(-560f, -48f), mouthOpenProgress, 0f, Vector2.Zero, 0f);
             }
 
             Vector2 root = NPC.Bottom + Vector2.UnitY * NPC.gfxOffY;
@@ -1808,6 +2226,257 @@ namespace tsorcRevamp.NPCs.Enemies
             Texture2D raster = new Texture2D(Main.instance.GraphicsDevice, columns, rows);
             raster.SetData(result);
             return (raster, new Vector2(left * 2, top * 2));
+        }
+    }
+
+    // Hittable target on one head (ai[1]), open whenever the magic shield is down. realLife forwards the damage to the Hydra.
+    // The invisible texture is intentional: the Hydra already draws the head. Same approach as DemonHeadHurtbox.
+    internal sealed class HydraHeadHurtbox : ModNPC
+    {
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetStaticDefaults()
+        {
+            NPCID.Sets.NPCBestiaryDrawOffset.Add(Type, new NPCID.Sets.NPCBestiaryDrawModifiers { Hide = true });
+        }
+
+        public override void SetDefaults()
+        {
+            NPC.width = 90;
+            NPC.height = 90;
+            NPC.lifeMax = 100000;
+            NPC.damage = 0;
+            NPC.npcSlots = 0f;
+            NPC.value = 0f;
+            NPC.aiStyle = -1;
+            NPC.noGravity = true;
+            NPC.noTileCollide = true;
+            NPC.knockBackResist = 0f;
+            NPC.hide = true;
+            NPC.ShowNameOnHover = false;
+            NPC.dontCountMe = true;
+            NPC.netAlways = true;
+            NPC.HitSound = SoundID.NPCHit1;
+            NPC.DeathSound = null;
+        }
+
+        private Hydra Owner
+        {
+            get
+            {
+                int index = (int)NPC.ai[0];
+                if (index < 0 || index >= Main.maxNPCs || !Main.npc[index].active)
+                {
+                    return null;
+                }
+                return Main.npc[index].ModNPC as Hydra;
+            }
+        }
+
+        public override void AI()
+        {
+            Hydra owner = Owner;
+            if (owner == null || owner.NPC.dontTakeDamage)
+            {
+                NPC.dontTakeDamage = true;
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    NPC.active = false;
+                    if (Main.netMode == NetmodeID.Server)
+                    {
+                        NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, NPC.whoAmI);
+                    }
+                }
+                return;
+            }
+
+            NPC parent = owner.NPC;
+            if (owner.HasRig)
+            {
+                owner.GetHeadLine((int)NPC.ai[1], out Vector2 skull, out Vector2 snout);
+                Vector2 span = skull - snout;
+                NPC.width = (int)(MathF.Abs(span.X) + HydraRig.HeadThickness);
+                NPC.height = (int)(MathF.Abs(span.Y) + HydraRig.HeadThickness);
+                NPC.Center = (skull + snout) * 0.5f;
+            }
+            NPC.velocity = Vector2.Zero;
+            NPC.realLife = parent.whoAmI;
+            NPC.lifeMax = parent.lifeMax;
+            NPC.life = Math.Max(1, parent.life);
+            NPC.defense = parent.defense;
+            NPC.dontTakeDamage = !owner.HeadsVulnerable;
+            NPC.timeLeft = 750;
+
+            // Debuffs belong to the body. Move them over so they don't tick twice.
+            for (int i = 0; i < NPC.buffType.Length; i++)
+            {
+                if (NPC.buffType[i] > 0 && NPC.buffTime[i] > 0)
+                {
+                    parent.AddBuff(NPC.buffType[i], NPC.buffTime[i]);
+                    NPC.buffType[i] = 0;
+                    NPC.buffTime[i] = 0;
+                }
+            }
+            Array.Copy(parent.buffImmune, NPC.buffImmune, parent.buffImmune.Length);
+        }
+
+        // A swing or shot that already hit the body can't hit the head as well, and the reverse.
+        public override bool? CanBeHitByProjectile(Projectile projectile)
+        {
+            Hydra owner = Owner;
+            if (owner == null || !owner.HeadsVulnerable)
+            {
+                return false;
+            }
+
+            int parent = owner.NPC.whoAmI;
+            bool immune;
+            if (projectile.usesLocalNPCImmunity)
+            {
+                immune = projectile.localNPCImmunity[parent] != 0;
+            }
+            else if (projectile.usesIDStaticNPCImmunity)
+            {
+                immune = Projectile.perIDStaticNPCImmunity[projectile.type][parent] > Main.GameUpdateCount;
+            }
+            else
+            {
+                immune = projectile.owner < Main.maxPlayers && owner.NPC.immune[projectile.owner] > 0;
+            }
+
+            if (immune)
+            {
+                return false;
+            }
+            return null;
+        }
+
+        public override bool? CanBeHitByItem(Player player, Item item)
+        {
+            Hydra owner = Owner;
+            if (owner == null || !owner.HeadsVulnerable || owner.NPC.immune[player.whoAmI] > 0)
+            {
+                return false;
+            }
+            return null;
+        }
+
+        public override void OnHitByProjectile(Projectile projectile, NPC.HitInfo hit, int damageDone)
+        {
+            Hydra owner = Owner;
+            if (owner == null)
+            {
+                return;
+            }
+
+            int parent = owner.NPC.whoAmI;
+            if (projectile.usesLocalNPCImmunity)
+            {
+                projectile.localNPCImmunity[parent] = projectile.localNPCImmunity[NPC.whoAmI];
+            }
+            else if (projectile.usesIDStaticNPCImmunity)
+            {
+                Projectile.perIDStaticNPCImmunity[projectile.type][parent] = Projectile.perIDStaticNPCImmunity[projectile.type][NPC.whoAmI];
+            }
+            else if (projectile.owner < Main.maxPlayers)
+            {
+                owner.NPC.immune[projectile.owner] = Math.Max(owner.NPC.immune[projectile.owner], NPC.immune[projectile.owner]);
+            }
+        }
+
+        public override void OnHitByItem(Player player, Item item, NPC.HitInfo hit, int damageDone)
+        {
+            Hydra owner = Owner;
+            if (owner != null)
+            {
+                owner.NPC.immune[player.whoAmI] = Math.Max(owner.NPC.immune[player.whoAmI], NPC.immune[player.whoAmI]);
+            }
+        }
+
+        public override bool CheckDead()
+        {
+            NPC.life = 1;
+            return false;
+        }
+
+        public override bool CheckActive()
+        {
+            return false;
+        }
+
+        public override bool CanHitPlayer(Player target, ref int cooldownSlot)
+        {
+            return false;
+        }
+
+        public override bool? DrawHealthBar(byte position, ref float scale, ref Vector2 center)
+        {
+            return false;
+        }
+
+        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            return false;
+        }
+    }
+
+    // The bite. Follows the middle head and matches its sprite, not a circle around the mouth. The invisible texture is
+    // intentional: the Hydra draws the head. Never hits twice per bite, since it lives shorter than post-hit immunity.
+    internal sealed class HydraBiteHitbox : ModProjectile
+    {
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(InvisibleNothingProj));
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 48;
+            Projectile.height = 48;
+            Projectile.hostile = true;
+            Projectile.penetrate = -1;
+            Projectile.tileCollide = false;
+            Projectile.ignoreWater = true;
+            Projectile.timeLeft = 18;
+        }
+
+        private Hydra Owner
+        {
+            get
+            {
+                NPC npc = Main.npc[(int)Projectile.ai[0]];
+                if (!npc.active)
+                {
+                    return null;
+                }
+                return npc.ModNPC as Hydra;
+            }
+        }
+
+        public override void AI()
+        {
+            Hydra owner = Owner;
+            if (owner == null || owner.NPC.dontTakeDamage)
+            {
+                Projectile.Kill();
+                return;
+            }
+            Projectile.Center = owner.MiddleHeadWorldPosition;
+        }
+
+        public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
+        {
+            Hydra owner = Owner;
+            if (owner == null || !owner.HasRig)
+            {
+                return false;
+            }
+
+            owner.GetHeadLine(1, out Vector2 skull, out Vector2 snout);
+            float hitDistance = 0f;
+            return Collision.CheckAABBvLineCollision(targetHitbox.TopLeft(), targetHitbox.Size(), skull, snout, HydraRig.HeadThickness, ref hitDistance);
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            return false;
         }
     }
 }

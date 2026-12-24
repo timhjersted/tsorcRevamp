@@ -26,6 +26,8 @@ using tsorcRevamp.Utilities;
 using tsorcRevamp.NPCs;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDragon;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake;
@@ -103,9 +105,9 @@ namespace tsorcRevamp
             get 
             { 
                 return SuperHardMode && !(
-                    BossDefeated(ModContent.NPCType<WaterFiendKraken>()) || 
+                    BossDefeated(ModContent.NPCType<Kraken>()) ||
                     BossDefeated(ModContent.NPCType<FireFiendMarilith>()) ||
-                    BossDefeated(ModContent.NPCType<EarthFiendLich>())
+                    BossDefeated(ModContent.NPCType<Nahdir>())
                     ); 
             }
         }
@@ -354,7 +356,16 @@ namespace tsorcRevamp
                 List<string> locValues = (List<string>)tag.GetList<string>("DiscoveredLocationValues");
                 for (int i = 0; i < locKeys.Count; i++)
                 {
-                    DiscoveredLocations[locKeys[i]] = locValues[i];
+                    string locationName = locValues[i];
+                    if (locationName == "REALM OF THE WATER FIEND")
+                    {
+                        locationName = "REALM OF KRAKEN";
+                    }
+                    else if (locationName == "LAIR OF THE LICH KING")
+                    {
+                        locationName = "LAIR OF NAHDIR";
+                    }
+                    DiscoveredLocations[locKeys[i]] = locationName;
                 }
             }
             DwarvenContractsGiven = tag.GetInt("DwarvenContractsGiven");
@@ -451,6 +462,39 @@ namespace tsorcRevamp
                         NewSlain.Add(list[i], list2[i]);
                     }
                 }
+            }
+
+            // Old worlds track kills by NPC name. Preserve the higher count if both names were saved.
+            (string savedName, int npcType)[] nahdirNames =
+            {
+                ("EarthFiendLich", ModContent.NPCType<Nahdir>()),
+                ("EarthFiendLichOld", ModContent.NPCType<NahdirOld>()),
+                ("LichKingDisciple", ModContent.NPCType<NahdirDisciple>()),
+                ("LichKingSerpentHead", ModContent.NPCType<NahdirSerpentHead>()),
+                ("LichKingSerpentBody", ModContent.NPCType<NahdirSerpentBody>()),
+                ("LichKingSerpentTail", ModContent.NPCType<NahdirSerpentTail>())
+            };
+
+            foreach (var entry in nahdirNames)
+            {
+                NPCDefinition previousKey = new NPCDefinition("tsorcRevamp", entry.savedName);
+                if (NewSlain.TryGetValue(previousKey, out int previousCount))
+                {
+                    NewSlain.Remove(previousKey);
+                    NPCDefinition currentKey = new NPCDefinition(entry.npcType);
+                    NewSlain.TryGetValue(currentKey, out int currentCount);
+                    NewSlain[currentKey] = Math.Max(currentCount, previousCount);
+                }
+            }
+
+            // Keep existing boss progress when a world has the old name or both names.
+            NPCDefinition oldKrakenKey = new NPCDefinition("tsorcRevamp", "WaterFiendKraken");
+            if (NewSlain.TryGetValue(oldKrakenKey, out int oldKrakenCount))
+            {
+                NewSlain.Remove(oldKrakenKey);
+                NPCDefinition krakenKey = new NPCDefinition(ModContent.NPCType<Kraken>());
+                NewSlain.TryGetValue(krakenKey, out int krakenCount);
+                NewSlain[krakenKey] = Math.Max(krakenCount, oldKrakenCount);
             }
 
             // The Grand Occultist was saved under its old class name; carry that kill over to the renamed NPC so
@@ -2749,7 +2793,7 @@ namespace tsorcRevamp
         //8 Mandatory:
         //Kraken
         //Marilith
-        //Lich
+        //Nahdir
         //Seath
         //Blight
         //Wyvern Mage Shadow
@@ -2926,8 +2970,8 @@ namespace tsorcRevamp
             { ModContent.NPCType<HellkiteDrake>(), new Vector2(4360, 656) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Witchking>(), new Vector2(2483, 1796) },
             { NPCID.MoonLordCore, new Vector2(5408, 584) },
-            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.WaterFiendKraken>(), new Vector2(1814, 1711) },
-            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.EarthFiendLich>(), new Vector2(318, 1909) },
+            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Kraken.Kraken>(), new Vector2(1814, 1711) },
+            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.Nahdir>(), new Vector2(318, 1909) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.FireFiendMarilith>(), new Vector2(3233, 1741) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Blight>(), new Vector2(8174, 867) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.GrandOccultist.GrandOccultist>(), new Vector2(6722, 1906) },
@@ -2956,7 +3000,7 @@ namespace tsorcRevamp
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.GrandOccultist.GrandOccultist>(), new Vector2(8234, 1875) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Witchking>(), new Vector2(2490, 1804) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.FireFiendMarilith>(), new Vector2(305, 1923) },
-            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.EarthFiendLich>(), new Vector2(3152, 1696) },
+            { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.Nahdir>(), new Vector2(3152, 1696) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.Chaos>(), new Vector2(7034, 985) },
             { ModContent.NPCType<NPCs.Bosses.SuperHardMode.DarkCloud>(), new Vector2(6500, 1875) },
         };

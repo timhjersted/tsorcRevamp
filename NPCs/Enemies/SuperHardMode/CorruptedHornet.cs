@@ -21,7 +21,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
     // The sprite only flaps, so every tell is dust + sound + doubled flap tempo + a body shudder. Art faces LEFT.
     // MP: the server picks attacks and locks the dive velocity; state/timers/dive are synced in SendExtraAI and both sides run
     // the same timeline. Projectiles spawn on the server only; dust/sound on clients only. Reference: DarkrootImp.
-    class CorruptedHornet : ModNPC, IStaggerable, IDebugAttackLabel
+    class CorruptedHornet : ModNPC, IStaggerable, IDebugAttackLabel, ISmallTerrainBody
     {
         enum HornetAttack : byte
         {
@@ -30,9 +30,9 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             StingerDive,
         }
 
-        // Raw spawn damage, same convention as before the rework.
-        const int ContactDamage = 48;
-        const int AbyssFlameDamage = 50;
+        // Real Expert hits, before defense and world progression. The dive hits for DiveDamageMultiplier x contact.
+        const int ContactExpertDamage = 96;
+        const int AbyssFlameExpertDamage = 200;
 
         // Hover band and speed for FloaterAI (px, px/tick).
         const float HoverMin = 160f;
@@ -131,7 +131,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.aiStyle = -1; // was vanilla Hornet AI (5) plus a bolted-on shot timer
             NPC.knockBackResist = 0.5f; // PoiseProfiles overrides this; kept in step with it
             NPC.value = 4000; // life / 2.5 : was 113
-            NPC.damage = ContactDamage;
+            ExpertDamage.Contact(NPC, ContactExpertDamage);
             NPC.defense = 45;
             NPC.lavaImmune = true;
             NPC.HitSound = SoundID.NPCHit1;
@@ -140,6 +140,12 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.lifeMax = 2000;
             Banner = NPC.type;
             BannerItem = ModContent.ItemType<Banners.CorruptedHornetBanner>();
+        }
+
+        // The flying A* treats platforms as open air, so the body has to pass through them too (dives included).
+        public override bool? CanFallThroughPlatforms()
+        {
+            return true;
         }
 
         public override void SendExtraAI(BinaryWriter writer)
@@ -218,7 +224,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 // Neutral: buzz around in the band, face the target, tilt into the drift, and count down to the next pick.
                 // Big drift (40px) so it reads as a restless insect rather than a parked turret.
-                FloaterAI.Run(NPC, target, floatState, HoverTopSpeed, HoverAcceleration, HoverMin, HoverMax, driftAmount: 40f);
+                FloaterAI.RunLargeBody(NPC, target, floatState, HoverTopSpeed, HoverAcceleration, HoverMin, HoverMax, driftAmount: 40f);
                 FaceTowards(target.Center.X);
                 NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.05f, -0.3f, 0.3f);
 
@@ -380,7 +386,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                         float step = i / (float)(VolleyShots - 1);
                         float angle = centerAngle - spread * 0.5f + spread * step;
                         Vector2 velocity = angle.ToRotationVector2() * VolleySpeed;
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), stinger, velocity, ModContent.ProjectileType<AbyssFlames>(), AbyssFlameDamage, 0f, Main.myPlayer, 0f, 1f);
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), stinger, velocity, ModContent.ProjectileType<AbyssFlames>(), ExpertDamage.Projectile(AbyssFlameExpertDamage), 0f, Main.myPlayer, 0f, 1f);
                     }
                 }
             }
@@ -482,11 +488,13 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         // Face a world X. The art faces left, and vanilla flips the sprite when spriteDirection == 1, so spriteDirection = facing.
         void FaceTowards(float worldX)
         {
-            if (worldX > NPC.Center.X)
+            // 12px deadzone: hovering straight above the target must not flip the sprite back and forth.
+            float offsetX = worldX - NPC.Center.X;
+            if (offsetX > 12f)
             {
                 NPC.direction = 1;
             }
-            else
+            else if (offsetX < -12f || NPC.direction == 0)
             {
                 NPC.direction = -1;
             }

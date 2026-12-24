@@ -1,6 +1,7 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 
@@ -8,17 +9,19 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
 {
     class EnemyRedirectingShark : ModProjectile
     {
+        private const int FrameCount = 20;
+        private const int TicksPerFrame = 3;
+
         public override void SetStaticDefaults()
         {
-            Main.projFrames[Projectile.type] = 4;
+            Main.projFrames[Projectile.type] = FrameCount;
         }
+
         public override void SetDefaults()
         {
             Projectile.width = 16;
             Projectile.height = 16;
-            Projectile.aiStyle = 8;
             Projectile.timeLeft = 600;
-            Projectile.damage = 70;
             Projectile.light = 0.8f;
             Projectile.penetrate = 1;
             Projectile.hostile = true;
@@ -26,9 +29,15 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             Projectile.aiStyle = -1;
         }
 
-        public override bool PreKill(int timeLeft)
+        public override void AI()
         {
-            return true;
+            // The one-second pulse keeps going while the organism holds position and aims.
+            Projectile.frameCounter++;
+            if (Projectile.frameCounter >= TicksPerFrame)
+            {
+                Projectile.frameCounter = 0;
+                Projectile.frame = (Projectile.frame + 1) % FrameCount;
+            }
         }
 
         int timer = 0;
@@ -83,44 +92,16 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
             }
         }
 
-        public static Texture2D texture;
         public override bool PreDraw(ref Color lightColor)
         {
-            if (texture == null || texture.IsDisposed)
-            {
-                texture = (Texture2D)ModContent.Request<Texture2D>(Texture, ReLogic.Content.AssetRequestMode.ImmediateLoad);
-            }
-
-            Projectile.frameCounter++;
-
-            if (Projectile.frameCounter > 4)
-            {
-                Projectile.frame++;
-                if (Projectile.frame >= Main.projFrames[Projectile.type])
-                {
-                    Projectile.frame = 0;
-                }
-
-                Projectile.frameCounter = 0;
-            }
-
-
-            SpriteEffects spriteEffects = SpriteEffects.None;
-            if (Projectile.velocity.X < 0)
-            {
-                spriteEffects = SpriteEffects.FlipVertically;
-            }
-
-            //Get the premultiplied, properly transparent texture
-            int frameHeight = texture.Height / Main.projFrames[Projectile.type];
-            int startY = frameHeight * Projectile.frame;
-            Rectangle sourceRectangle = new Rectangle(0, startY, texture.Width, frameHeight);
-            Vector2 origin = sourceRectangle.Size() / 2f;
-            //origin.X = (float)(projectile.spriteDirection == 1 ? sourceRectangle.Width - 20 : 20);
-            Main.EntitySpriteDraw(texture,
-                Projectile.Center - Main.screenPosition + new Vector2(0f, Projectile.gfxOffY),
-                sourceRectangle, Color.White, Projectile.rotation, origin, Projectile.scale, spriteEffects, 0);
-
+            Texture2D texture = TextureAssets.Projectile[Type].Value;
+            Rectangle source = texture.Frame(1, FrameCount, 0, Projectile.frame);
+            // The nucleus sits four pixels forward of center on the 72 x 40 frame. Rotate around the hitbox.
+            Vector2 origin = new Vector2(40f, 20f);
+            Vector2 position = Projectile.Center - Main.screenPosition;
+            position.Y += Projectile.gfxOffY;
+            Main.EntitySpriteDraw(texture, position, source, Color.White, Projectile.rotation, origin,
+                Projectile.scale, SpriteEffects.None, 0f);
 
             return false;
         }

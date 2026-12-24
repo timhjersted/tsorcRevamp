@@ -38,6 +38,8 @@ using tsorcRevamp.NPCs.Bosses.PrimeV2;
 using tsorcRevamp.NPCs.Bosses.Serris;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDragon;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.HellkiteDrake;
@@ -226,7 +228,7 @@ namespace tsorcRevamp
         public static List<int> GhostDragonSegments;
         public static List<int> HellkiteDragonSegments;
         public static List<int> GreatSerpentSegments;
-        public static List<int> LichKingSerpentSegments;
+        public static List<int> NahdirSerpentSegments;
         public static List<int> SeathSegments;
         // NPCs that intentionally set active=false mid-AI to transform into a different NPC (boss intros) or
         // vanish (portals/visions) — NOT a despawn bug. The dynamic-event anti-despawn revival in GlobalNPC.PostAI
@@ -1340,9 +1342,9 @@ namespace tsorcRevamp
                 {   ModContent.ItemType<DeathBag>()                 , ModContent.NPCType<Death>()                                                       },
                 {   ModContent.ItemType<MindflayerIllusionBag>()    , ModContent.NPCType<BrokenOkiku>()                                                 },
                 {   ModContent.ItemType<AttraidiesBag>()            , ModContent.NPCType<Attraidies>()                                                  },
-                {   ModContent.ItemType<KrakenBag>()                , ModContent.NPCType<WaterFiendKraken>()                                            },
+                {   ModContent.ItemType<KrakenBag>()                , ModContent.NPCType<Kraken>()                                            },
                 {   ModContent.ItemType<MarilithBag>()              , ModContent.NPCType<FireFiendMarilith>()                                           },
-                {   ModContent.ItemType<LichBag>()                  , ModContent.NPCType<EarthFiendLich>()                                              },
+                {   ModContent.ItemType<LichBag>()                  , ModContent.NPCType<Nahdir>()                                              },
                 {   ModContent.ItemType<BlightBag>()                , ModContent.NPCType<Blight>()                                                      },
                 {   ModContent.ItemType<ChaosBag>()                 , ModContent.NPCType<Chaos>()                                                       },
                 {   ModContent.ItemType<WyvernMageShadowBag>()      , ModContent.NPCType<WyvernMageShadow>()                                            },
@@ -1776,11 +1778,11 @@ namespace tsorcRevamp
             ModContent.NPCType<GreatSerpentTail>()
         };
 
-            LichKingSerpentSegments = new List<int>()
+            NahdirSerpentSegments = new List<int>()
         {
-            ModContent.NPCType<LichKingSerpentHead>(),
-            ModContent.NPCType<LichKingSerpentBody>(),
-            ModContent.NPCType<LichKingSerpentTail>()
+            ModContent.NPCType<NahdirSerpentHead>(),
+            ModContent.NPCType<NahdirSerpentBody>(),
+            ModContent.NPCType<NahdirSerpentTail>()
         };
 
             SeathSegments = new List<int>()
@@ -2017,8 +2019,8 @@ namespace tsorcRevamp
             #region Undead NPC list
             UndeadNPCs = new List<int>()
             {
-                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>(),
-                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox>(),
+                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede>(),
+                ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipedeHurtbox>(),
                 NPCID.Zombie,
                 NPCID.Skeleton,
                 NPCID.BaldZombie,
@@ -2137,9 +2139,9 @@ namespace tsorcRevamp
                 WormNPCs.AddRange(GhostDragonSegments);
                 WormNPCs.AddRange(HellkiteDragonSegments);
                 WormNPCs.AddRange(GreatSerpentSegments);
-                WormNPCs.AddRange(LichKingSerpentSegments);
-                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>());
-                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox>());
+                WormNPCs.AddRange(NahdirSerpentSegments);
+                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede>());
+                WormNPCs.Add(ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipedeHurtbox>());
                 WormNPCs.AddRange(SeathSegments);
             }
             #endregion
@@ -4014,14 +4016,14 @@ namespace tsorcRevamp
                 bossChecklist.Call(
                     "LogBoss", // Name of the call
                     this,
-                    nameof(EarthFiendLich),
+                    nameof(Nahdir),
                     20.3f, // Tier (look above)
-                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<EarthFiendLich>())), // Downed variable (the one keeping track the boss has been defeated once)
-                    ModContent.NPCType<EarthFiendLich>(),
+                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Nahdir>())), // Downed variable (the one keeping track the boss has been defeated once)
+                    ModContent.NPCType<Nahdir>(),
                     new Dictionary<string, object>()
                     {
-                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<EarthFiendLich>(), Language.GetText("Mods.tsorcRevamp.NPCs.EarthFiendLich.DisplayName")),
-                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.EarthFiendLichDesc"),
+                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<Nahdir>(), Language.GetText("Mods.tsorcRevamp.NPCs.Nahdir.DisplayName")),
+                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.NahdirDesc"),
                         ["spawnItems"] = ModContent.ItemType<DyingEarthCrystal>()
                     }
                     );
@@ -4062,14 +4064,14 @@ namespace tsorcRevamp
                 bossChecklist.Call(
                     "LogBoss", // Name of the call
                     this,
-                    nameof(WaterFiendKraken),
+                    nameof(Kraken),
                     20.6f, // Tier (look above)
-                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<WaterFiendKraken>())), // Downed variable (the one keeping track the boss has been defeated once)
-                    ModContent.NPCType<WaterFiendKraken>(),
+                    () => tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Kraken>())), // Downed variable (the one keeping track the boss has been defeated once)
+                    ModContent.NPCType<Kraken>(),
                     new Dictionary<string, object>()
                     {
-                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<WaterFiendKraken>(), Language.GetText("Mods.tsorcRevamp.NPCs.WaterFiendKraken.DisplayName")),
-                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.WaterFiendKrakenDesc"),
+                        ["displayName"] = EncounterPresentationRegistry.GetClassifiedDisplayName(ModContent.NPCType<Kraken>(), Language.GetText("Mods.tsorcRevamp.NPCs.Kraken.DisplayName")),
+                        ["spawnInfo"] = Language.GetText("Mods.tsorcRevamp.BossChecklist.KrakenDesc"),
                         ["spawnItems"] = ModContent.ItemType<DyingWaterCrystal>()
                     }
                     );

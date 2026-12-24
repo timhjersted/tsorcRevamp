@@ -18,6 +18,14 @@ namespace tsorcRevamp.Backgrounds.AncientSpires
         private const int DrawScale = 2;
         private const int WaterlineRow = 346;
         private const int RippleBandHeight = 6;
+        // Waterline height on screen, 0 = top and 1 = bottom. Just above center, so the ground under a standing
+        // player never hides the water.
+        private const float HorizonScreenRatio = 0.45f;
+        // Water below the close sheet darkens from the sheet's bottom row to DeepWaterColor in this many stepped bands.
+        private const int DeepWaterBandHeight = 12;
+        private const int DeepWaterBandCount = 10;
+        private static readonly Color SheetBottomColor = new Color(7, 44, 64);
+        private static readonly Color DeepWaterColor = new Color(4, 24, 38);
         // Abyss vista shade: tiles of open air over which the vista fades from black at a dark wall/block edge up
         // to full art, and the light multiplier that lets real light (0.4 of 1 = full) override that fade.
         private const float EdgeFadeTiles = 4f;
@@ -129,10 +137,14 @@ namespace tsorcRevamp.Backgrounds.AncientSpires
 
             float visualTime = Main.GlobalTimeWrappedHourly;
             Color layerColor = Color.White * opacity;
+
+            // Hold the horizon at eye level whatever the camera's height. The caverns are stacked over hundreds of
+            // tiles, so no single world height could anchor it. All three sheets share the same top row.
+            int horizon = (int)(viewHeight * HorizonScreenRatio);
+            int top = horizon - WaterlineRow;
             foreach (var (asset, parallax, hasWater) in layers)
             {
                 Texture2D texture = asset.Value;
-                int top = viewHeight - texture.Height;
                 int cameraOffset = (int)Math.Floor(Main.screenPosition.X * parallax / DrawScale);
                 int staticHeight = texture.Height;
                 if (hasWater)
@@ -164,7 +176,31 @@ namespace tsorcRevamp.Backgrounds.AncientSpires
                     DrawTiledStrip(spriteBatch, texture, waterStrip, top, cameraOffset + rippleOffset, viewWidth, layerColor);
                 }
 
-                DrawFog(spriteBatch, viewWidth, texture.Width, top + WaterlineRow, visualTime, opacity);
+                // Continue the water from the sheet's last row to the bottom of the screen, clipped to the open regions.
+                Rectangle pixelSource = new Rectangle(0, 0, 1, 1);
+                int bandIndex = 0;
+                for (int bandTop = top + texture.Height; bandTop < viewHeight; bandTop += DeepWaterBandHeight)
+                {
+                    bandIndex++;
+                    float darkening = Math.Min(1f, bandIndex / (float)DeepWaterBandCount);
+                    Color bandColor = Color.Lerp(SheetBottomColor, DeepWaterColor, darkening) * opacity;
+                    Rectangle band = new Rectangle(0, bandTop, viewWidth, DeepWaterBandHeight);
+
+                    foreach (Rectangle region in openRegions)
+                    {
+                        Rectangle clipped = Rectangle.Intersect(region, band);
+                        if (clipped.IsEmpty)
+                        {
+                            continue;
+                        }
+
+                        Rectangle destination = new Rectangle(clipped.X * DrawScale, clipped.Y * DrawScale,
+                            clipped.Width * DrawScale, clipped.Height * DrawScale);
+                        spriteBatch.Draw(TextureAssets.MagicPixel.Value, destination, pixelSource, bandColor);
+                    }
+                }
+
+                DrawFog(spriteBatch, viewWidth, texture.Width, horizon, visualTime, opacity);
             }
 
             spriteBatch.End();

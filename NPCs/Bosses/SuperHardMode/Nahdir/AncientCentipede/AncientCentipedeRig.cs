@@ -6,7 +6,7 @@ using System.Text.Json;
 using Terraria;
 using Terraria.ModLoader;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede
 {
     // The same native pose evaluator is consumed by the enemy and the offline attack renderer.
     internal sealed class AncientCentipedeRig

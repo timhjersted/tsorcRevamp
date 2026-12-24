@@ -6,10 +6,10 @@ using System.Text.Json;
 using Terraria;
 using Terraria.ModLoader;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir
 {
     // Pure pose evaluation also serves the offline harness; graphics are created only by Draw.
-    internal sealed class EarthFiendLichRig
+    internal sealed class NahdirRig
     {
         public sealed class Part
         {
@@ -84,7 +84,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         // Not reset by Evaluate: the owner sets it every tick.
         internal float GripSlide = CastGripSlide;
 
-        internal EarthFiendLichRig(Mod mod, Definition input = null)
+        internal NahdirRig(Mod mod, Definition input = null)
         {
             if (input != null)
             {
@@ -92,12 +92,12 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             }
             if (definition == null)
             {
-                string assetPath = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig));
+                string assetPath = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig));
                 string path = assetPath.Substring(mod.Name.Length + 1) + "/Rig.json";
                 definition = JsonSerializer.Deserialize<Definition>(mod.GetFileBytes(path));
                 if (definition == null || definition.Format != "lich-native-1")
                 {
-                    throw new InvalidOperationException("Invalid Earth King Lich rig metadata.");
+                    throw new InvalidOperationException("Invalid Nahdir rig metadata.");
                 }
             }
 
@@ -112,7 +112,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 Part part = data.Parts[index];
                 if (part.Parent >= index)
                 {
-                    throw new InvalidOperationException("Lich rig parents must precede their children.");
+                    throw new InvalidOperationException("Nahdir rig parents must precede their children.");
                 }
                 indices.Add(part.Name, index);
                 order[index] = index;
@@ -571,14 +571,14 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             Part part = data.Parts[index];
             if (!sourcePixels.TryGetValue(index, out Color[] pixels))
             {
-                string path = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/" + part.Name;
+                string path = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/" + part.Name;
                 // Read the real sprite before caching pixels; AsyncLoad initially exposes a transparent 1x1 texture.
                 Texture2D source = ModContent.Request<Texture2D>(path, ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
 
                 int expectedHeight = part.Height * part.Frames;
                 if (source.Width != part.Width || source.Height != expectedHeight)
                 {
-                    throw new InvalidOperationException($"Lich rig texture '{path}' is {source.Width}x{source.Height}; expected {part.Width}x{expectedHeight}.");
+                    throw new InvalidOperationException($"Nahdir rig texture '{path}' is {source.Width}x{source.Height}; expected {part.Width}x{expectedHeight}.");
                 }
 
                 pixels = new Color[source.Width * source.Height];

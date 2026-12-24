@@ -47,8 +47,8 @@ Mods: {
 			[c/22dd96:Electrocute: Whenever you hit an enemy with 3 unique ranged projectiles in a span of {0} seconds,]
 			[c/22dd96:shock that enemy for the combined damage of those 3 projectiles. ({$CommonItemTooltip.Cooldown@1})]
 			[c/22dd96:Damage and size scales up to {5}x based on your proximity to the enemy. Uses highest crit chance of the 3 projectiles.]
-			[c/22dd96:Ranged damage is reduced by {2}% while Electrocute is not on cooldown.]
-			[c/22dd96:Refunds {3}-{4}% ranged damage while Electrocute is on cooldown, based on the damage it dealt.]
+			[c/22dd96:Ranged damage is reduced by {2}%, but refunds {3}-{4}% ranged damage while Electrocute is on cooldown, based on the damage it dealt.]
+			[c/22dd96: ]
 			''' */
 		/* ArcaneSorceryExplanation:
 			'''
@@ -701,7 +701,7 @@ Mods: {
 			EoW: 世界吞噬者已经准备好饱餐一顿！
 			EoL: 光之女皇已苏醒！
 			Lunatic: 瑞德，你无法击败接下来的敌人
-			LichKing: 大地恶魔巫妖王已苏醒！
+			Nahdir: 纳迪尔已苏醒！
 			Hunter: 狩猎开始了...
 			Rage: 愤怒已苏醒！
 			DefiledDemon: 你期望在这里找到什么，人类？...你 的 傲 慢 将 是 你 的 死 因...
@@ -731,7 +731,7 @@ Mods: {
 			Serris: 赛里斯被激怒了！
 			Marilith: default
 			TheMachine: default
-			WaterFiendKraken: 水之恶魔克拉肯已苏醒！
+			Kraken: 克拉肯已苏醒！
 			GwynTombVisions: default
 			AbyssPortal: default
 			Gwyn: 葛温已苏醒，将你的旅程推向终焉...
@@ -1028,12 +1028,12 @@ Mods: {
 			RealAttraidiesDesc: 使用幻象掉落的噬魂怪遗物以迎接这挑战吧！
 			HellkiteDragonDesc: 在超困难模式下，它会在村庄东边的开阔地猎食。
 			// OptionalMysteryDesc: Some mysteries can only be discovered through exploration.
-			WaterFiendKrakenDesc:
+			KrakenDesc:
 				'''
 				双峰之间大裂谷底部的丛林蜥蜴砖大门隐藏着秘密...
 				重构版地图: 探索菌丝林园西边的丛林蜥蜴砖大门...
 				'''
-			EarthFiendLichDesc:
+			NahdirDesc:
 				'''
 				探索灰烬洞穴西边的古老神庙...
 				重构版地图: 双峰之间大裂谷底部的丛林蜥蜴砖大门隐藏着秘密...
@@ -4171,12 +4171,12 @@ Mods: {
 			}
 
 			KrakenBag: {
-				DisplayName: 宝藏袋（水之恶魔-克拉肯）
+				DisplayName: 宝藏袋（克拉肯）
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			LichBag: {
-				DisplayName: 宝藏袋（大地恶魔-巫妖王）
+				DisplayName: 宝藏袋（纳迪尔）
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
@@ -4351,10 +4351,10 @@ Mods: {
 				Tooltip:
 					'''
 					逐渐消逝的大地水晶
-					召唤大地恶魔—巫妖王 
+					召唤纳迪尔
 					物品不被消耗
 					'''
-				Summon: 大地恶魔—巫妖王从地面上出现！
+				Summon: 纳迪尔从地面上出现！
 			}
 
 			DyingFireCrystal: {
@@ -4373,10 +4373,10 @@ Mods: {
 				Tooltip:
 					'''
 					逐渐消逝的涓流之晶 
-					召唤水之恶魔—克拉肯
+					召唤克拉肯
 					物品不被消耗
 					'''
-				Summon: 水之恶魔—克拉肯从深处出现！
+				Summon: 克拉肯从深处出现！
 			}
 
 			DyingDarkCrystal: {
@@ -4547,7 +4547,7 @@ Mods: {
 					'''
 					用于召唤葛温—灰烬帝王 
 					葛温在你击败七名深渊守护者之前几乎是不可能战胜的，他们是：
-					亚尔特留斯，无鳞冰龙希斯，巫妖王, 克拉肯，马瑞丽斯，枯萎与堕渊飞龙法师之影 
+					亚尔特留斯，无鳞冰龙希斯，纳迪尔, 克拉肯，马瑞丽斯，枯萎与堕渊飞龙法师之影
 					只有真正NB的战士，才能屹立不倒
 					'''
 				Summon: 打败我，你将继承这个世界的火焰...
@@ -4729,8 +4729,8 @@ Mods: {
 				//   31  [SHM] Hellkite Drake         (Bosses/SuperHardMode/HellkiteDrake/HellkiteDrake) — modded
 				//   32  [SHM] Witchking              (Bosses/SuperHardMode/Witchking)     — modded
 				//   33  [SHM] Moon Lord              (VanillaChanges.cs, MoonLordFreeEye) — vanilla
-				//   34  [SHM] Water Fiend Kraken     (Bosses/SuperHardMode/Fiends/WaterFiendKraken)   — modded
-				//   35  [SHM] Earth Fiend Lich       (Bosses/SuperHardMode/Fiends/EarthFiendLich)     — modded
+				//   34  [SHM] Kraken     (Bosses/SuperHardMode/Kraken/Kraken)   — modded
+				//   35  [SHM] Nahdir       (Bosses/SuperHardMode/Nahdir/Nahdir)     — modded
 				//   36  [SHM] Fire Fiend Marilith    (Bosses/SuperHardMode/Fiends/FireFiendMarilith)  — modded
 				//   37  [SHM] Blight                 (Bosses/SuperHardMode/Blight)        — modded
 				//   38  [SHM] Abysmal Oolacile Sorc. (Bosses/SuperHardMode/AbysmalOolacileSorcerer)   — modded
@@ -4794,8 +4794,8 @@ Mods: {
 					解开熔岩空域神庙东边三座附魔石柱的谜题
 					重构版地图: 对抗四根天界柱，并在天空寻找一处古老的外星建筑...
 					'''
-				34: "{$BossChecklist.WaterFiendKrakenDesc}"
-				35: "{$BossChecklist.EarthFiendLichDesc}"
+				34: "{$BossChecklist.KrakenDesc}"
+				35: "{$BossChecklist.NahdirDesc}"
 				36: "{$BossChecklist.FireFiendMarilithDesc}"
 				37: "{$BossChecklist.BlightDesc}"
 				38: "{$BossChecklist.AbysmalOolacileSorcererDesc}"
@@ -12045,7 +12045,7 @@ Mods: {
 			EnemyLingeringLaser.DisplayName: 激光
 			EnemyMeteor.DisplayName: 敌方陨石
 			EnemyPlasmaOrb.DisplayName: Ω爆破
-			EnemyRedirectingShark.DisplayName: Pulsing Water Fiend Virus
+			EnemyRedirectingShark.DisplayName: Pulsing Kraken Virus
 			EnemyRedLaser.DisplayName: 激光
 			EnemySmokebomb.DisplayName: 高能烟气喷发
 			EnemySpellAbyssPoisonStrike.DisplayName: 深渊毒击
@@ -13286,21 +13286,21 @@ Mods: {
 
 			MarilithDeath.DisplayName: 火焰恶魔马瑞丽斯
 			MarilithIntro.DisplayName: ?????
-			EarthFiendLichOld.DisplayName: Earth king Lich OLD
+			NahdirOld.DisplayName: 纳迪尔（旧版）
 			// AncientCentipede.DisplayName: Ancient Centipede
 			// AncientCentipedeHurtbox.DisplayName: Ancient Centipede
 
-			EarthFiendLich: {
-				DisplayName: 大地恶魔巫妖王
-				DespawnHandler: 大地恶魔巫妖王让你消散于这片土地...
+			Nahdir: {
+				DisplayName: 纳迪尔
+				DespawnHandler: 纳迪尔让你消散于这片土地...
 			}
 
-			LichKingSerpentBody.DisplayName: 巫妖狂蟒
-			LichKingSerpentHead.DisplayName: 巫妖狂蟒
-			LichKingSerpentTail.DisplayName: 巫妖狂蟒
+			NahdirSerpentBody.DisplayName: 纳迪尔的狂蟒
+			NahdirSerpentHead.DisplayName: 纳迪尔的狂蟒
+			NahdirSerpentTail.DisplayName: 纳迪尔的狂蟒
 
-			WaterFiendKraken: {
-				DisplayName: 水之恶魔克拉肯
+			Kraken: {
+				DisplayName: 克拉肯
 				DespawnHandler: 克拉肯将你沉入了深渊...
 			}
 
@@ -14396,16 +14396,16 @@ Mods: {
 					{0}，上古之恶正在入侵这个世界。杀死阿特拉迪斯释放了深渊
 					前往世界西陲寻找萨满长老，他知晓重封深渊之法
 					'''
-				WaterFiendKrakenHint:
+				KrakenHint:
 					'''
 					我们需先潜入大裂谷，找到阻挡通往旧日之树的神庙砖门
-					据萨满长老所言，这正是水之恶魔克拉肯的巢穴所在
+					据萨满长老所言，这正是克拉肯的巢穴所在
 					它是我们迎战灰烬帝王葛温前，必须斩杀的首个目标
 					'''
-				RemixWaterFiendKrakenHint:
+				RemixKrakenHint:
 					'''
 					菌丝林园的西侧，暗影神庙旁隐匿着通往梦幻洞窟的小径
-					据萨满长老说，此地是水之恶魔克拉肯的巢穴
+					据萨满长老说，此地是克拉肯的巢穴
 					唯有先击败它，我们才能挑战灰烬帝王葛温
 					'''
 				FireFiendMarilithHint:
@@ -14420,23 +14420,23 @@ Mods: {
 					混沌先驱火焰恶魔马瑞丽斯便蛰伏于此
 					这是我们必须击败的第二位恶魔
 					'''
-				EarthFiendLichHint1:
+				NahdirHint1:
 					'''
 					命运召唤我们前往世界西极的地狱深处，我感知到两条通往目的地的路径
 					其一需深入诺拉海，穿越岩浆屏障
 					经过蜘蛛洞穴，穿越人性幻魔阻隔的隐秘帷幕，方能抵达
 					'''
-				EarthFiendLichHint2:
+				NahdirHint2:
 					'''
 					第二条路径始于遗忘之城下方的地狱，精灵们告诉我，熔岩中封存着被遗忘的通道
 					沿此通道西行，直至人性幻魔阻隔的隐秘帷幕
-					大地恶魔巫妖王就在彼处
+					纳迪尔就在彼处
 					'''
-				RemixEarthFiendLichHint1:
+				RemixNahdirHint1:
 					'''
 					我们必须潜入大裂谷，找到阻隔灰色陵寝通路的丛林蜥蜴砖大门
 					即使此地诡谲可怖，我们亦当深入幽邃，直面蛰伏之物
-					大地恶魔巫妖王便栖身于此，盘踞于苍灰陵寝的幽暗深处
+					纳迪尔便栖身于此，盘踞于苍灰陵寝的幽暗深处
 					'''
 				SeathTheScalelessHint:
 					'''
@@ -14866,7 +14866,7 @@ Mods: {
 			AbyssFracture.DisplayName: 破碎深渊
 			AbyssCataclysm.DisplayName: 深渊风暴
 			AttraidiesShield.DisplayName: 阿卓迪斯护盾
-			LichKingDisciple.DisplayName: 巫妖王信徒
+			NahdirDisciple.DisplayName: 纳迪尔的信徒
 			LeonhardRemix.DisplayName: 李奥纳德
 			TrueDeath.DisplayName: 绝对死神
 			// DarkCloudShadow.DisplayName: Dark Cloud Shadow
@@ -15773,12 +15773,12 @@ Mods: {
 
 			SlayerKraken: {
 				// FriendlyName: Water Master
-				// Description: Defeat Water Fiend Kraken, the water god resting in fungal caverns.
+				// Description: Defeat Kraken, the water god resting in fungal caverns.
 			}
 
 			SlayerLich: {
 				// FriendlyName: Earth Master
-				// Description: Defeat Earth Fiend Lich, the god of earth and necromancy, in his terrifying lair.
+				// Description: Defeat Nahdir, the god of earth and necromancy, in his terrifying lair.
 			}
 
 			SlayerMarilith: {

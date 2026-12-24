@@ -444,7 +444,7 @@ namespace tsorcRevamp.NPCs.Enemies.Dworc
                 sinceRelease++;
                 if (Kind == CasterKind.Abysswalker && !lichSlain)
                 {
-                    lichSlain = tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Bosses.SuperHardMode.Fiends.EarthFiendLich>()));
+                    lichSlain = tsorcRevampWorld.NewSlain.ContainsKey(new NPCDefinition(ModContent.NPCType<Bosses.SuperHardMode.Nahdir.Nahdir>()));
                     if (lichSlain)
                     {
                         NPC.netUpdate = true;

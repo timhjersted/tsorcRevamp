@@ -9,6 +9,8 @@ using Terraria.ModLoader.IO;
 using tsorcRevamp.Buffs.Debuffs;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.GhostWyvernMage;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Seath;
 using tsorcRevamp.Utilities;
@@ -97,8 +99,8 @@ namespace tsorcRevamp.Systems
             // Resolve content IDs only after all NPC content has loaded, never in a static initializer.
             requiredBossTypes = new[]
             {
-                ModContent.NPCType<WaterFiendKraken>(), ModContent.NPCType<FireFiendMarilith>(),
-                ModContent.NPCType<EarthFiendLich>(), ModContent.NPCType<WyvernMageShadow>(),
+                ModContent.NPCType<Kraken>(), ModContent.NPCType<FireFiendMarilith>(),
+                ModContent.NPCType<Nahdir>(), ModContent.NPCType<WyvernMageShadow>(),
                 ModContent.NPCType<Artorias>(), ModContent.NPCType<SeathTheScalelessHead>()
             };
             ResetState();

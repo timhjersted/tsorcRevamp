@@ -702,7 +702,7 @@ Mods: {
 			EoW: The Eater of Worlds is ready to feed!
 			EoL: The Empress of Light awakens!
 			Lunatic: You can't beat what's coming, Red.
-			LichKing: The Lich King awakens!
+			Nahdir: Nahdir awakens!
 			Hunter: The hunt begins...
 			Rage: The Rage awakens!
 			DefiledDemon: What did you expect to find here human?... Your hubris will be your undoing...
@@ -732,7 +732,7 @@ Mods: {
 			Serris: The Serris Triplets have been enraged!
 			Marilith: default
 			TheMachine: default
-			WaterFiendKraken: The Water Fiend rises!
+			Kraken: Kraken rises!
 			GwynTombVisions: default
 			AbyssPortal: default
 			Gwyn: Gwyn has awoken to bring your journey to its final end...
@@ -775,6 +775,8 @@ Mods: {
 			SecondSlot: 2nd
 			SecondSlotHover: Press {0} to use items or shields in your 2nd Slot. Rebind in controls.
 			SecondSlotEjected: Your 2nd Slot is Souls Mode only - {0} was returned to you
+			QuickHealHover: "Quick Heal: {0}"
+			QuickManaHover: "Quick Mana: {0}"
 			LeftMouseClick: Left mouse click
 			RightMouseClick: Right mouse click
 			MiddleMouseClick: Middle mouse click
@@ -1029,12 +1031,12 @@ Mods: {
 			RealAttraidiesDesc: Use the Mindflayer Illusion Relic dropped by Attraidies' illusion.
 			HellkiteDragonDesc: Hunts on the open ground east of the Village in Super Hardmode.
 			OptionalMysteryDesc: Some mysteries can only be discovered through exploration.
-			WaterFiendKrakenDesc:
+			KrakenDesc:
 				'''
 				Seek out the lihzahrd gate in the Great Chasm.
 				Remix Map: Seek out the lihzahrd gate in the Mycelium Forest.
 				'''
-			EarthFiendLichDesc:
+			NahdirDesc:
 				'''
 				Find the ancient Temple west side of the Ashen Cave.
 				Remix Map: Seek out the lihzahrd gate in the Great Chasm.
@@ -1713,7 +1715,7 @@ Mods: {
 				Tooltip:
 					'''
 					To close the seal to the Abyss, you must defeat 6 lords of The Abyss:
-					Water Fiend Kraken, Earth Fiend Lich, Fire Fiend Marilith, Artorias, The Wyvern Mage Shadow, and Seath the Scaleless.
+					Kraken, Nahdir, Fire Fiend Marilith, Artorias, The Wyvern Mage Shadow, and Seath the Scaleless.
 					Combine 1 Kraken Flesh, 1 Lich Bone, 1 Fiery Scale, 1 Soul of the Ghost Wyvern,
 					1 Soul of Artorias, and 1 Bequeathed Lord Soul Shard at a Demon Altar to craft the Lost Scroll of Gwyn.
 					Use the scroll to summon Gwyn, Lord of the First Dawn.
@@ -4164,12 +4166,12 @@ Mods: {
 			}
 
 			KrakenBag: {
-				DisplayName: Treasure Bag (Water Fiend Kraken)
+				DisplayName: Treasure Bag (Kraken)
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
 			LichBag: {
-				DisplayName: Treasure Bag (Earth Fiend Lich)
+				DisplayName: Treasure Bag (Nahdir)
 				Tooltip: "{$CommonItemTooltip.RightClickToOpen}"
 			}
 
@@ -4343,10 +4345,10 @@ Mods: {
 				Tooltip:
 					'''
 					The fading Crystal of Earth. 
-					Will summon Lich. 
+					Will summon Nahdir.
 					Item is non-consumable
 					'''
-				Summon: Earth Fiend Lich ascends from the ground!
+				Summon: Nahdir ascends from the ground!
 			}
 
 			DyingFireCrystal: {
@@ -4368,7 +4370,7 @@ Mods: {
 					Will summon Kraken. 
 					Item is non-consumable
 					'''
-				Summon: Water Fiend Kraken emerges from the depths!
+				Summon: Kraken emerges from the depths!
 			}
 
 			DyingDarkCrystal: {
@@ -4539,7 +4541,7 @@ Mods: {
 					'''
 					Used to summon Gwyn, Lord of the First Dawn.
 					Gwyn may prove impossible to defeat unless you have defeated 6 guardians of the Abyss:
-					Water Fiend Kraken, Earth Fiend Lich, Fire Fiend Marilith, Artorias, the Wyvern Mage Shadow, and Seath the Scaleless.
+					Kraken, Nahdir, Fire Fiend Marilith, Artorias, the Wyvern Mage Shadow, and Seath the Scaleless.
 					Only the true warrior of the age will survive this fight. 
 					'''
 				Summon: "Defeat me, and you shall inherit the fire of this world... "
@@ -4722,8 +4724,8 @@ Mods: {
 				//   31  [SHM] Hellkite Drake         (Bosses/SuperHardMode/HellkiteDrake/HellkiteDrake) — modded
 				//   32  [SHM] Witchking              (Bosses/SuperHardMode/Witchking)     — modded
 				//   33  [SHM] Moon Lord              (VanillaChanges.cs, MoonLordFreeEye) — vanilla
-				//   34  [SHM] Water Fiend Kraken     (Bosses/SuperHardMode/Fiends/WaterFiendKraken)   — modded
-				//   35  [SHM] Earth Fiend Lich       (Bosses/SuperHardMode/Fiends/EarthFiendLich)     — modded
+				//   34  [SHM] Kraken     (Bosses/SuperHardMode/Kraken/Kraken)   — modded
+				//   35  [SHM] Nahdir       (Bosses/SuperHardMode/Nahdir/Nahdir)     — modded
 				//   36  [SHM] Fire Fiend Marilith    (Bosses/SuperHardMode/Fiends/FireFiendMarilith)  — modded
 				//   37  [SHM] Blight                 (Bosses/SuperHardMode/Blight)        — modded
 				//   38  [SHM] Abysmal Oolacile Sorc. (Bosses/SuperHardMode/AbysmalOolacileSorcerer)   — modded
@@ -4787,8 +4789,8 @@ Mods: {
 					Solve the puzzle of Three stone pillars on the West side of the Ashen Cave.
 					Remix Map: Confront the four celestial pillars and search for an ancient alien structure in the sky.
 					'''
-				34: "{$BossChecklist.WaterFiendKrakenDesc}"
-				35: "{$BossChecklist.EarthFiendLichDesc}"
+				34: "{$BossChecklist.KrakenDesc}"
+				35: "{$BossChecklist.NahdirDesc}"
 				36: "{$BossChecklist.FireFiendMarilithDesc}"
 				37: "{$BossChecklist.BlightDesc}"
 				38: "{$BossChecklist.AbysmalOolacileSorcererDesc}"
@@ -12063,7 +12065,7 @@ Mods: {
 			EnemyLingeringLaser.DisplayName: DefaultLaserName
 			EnemyMeteor.DisplayName: Enemy Meteor
 			EnemyPlasmaOrb.DisplayName: Omega Blast
-			EnemyRedirectingShark.DisplayName: Pulsing Water Fiend Virus
+			EnemyRedirectingShark.DisplayName: Pulsing Kraken Virus
 			EnemyRedLaser.DisplayName: DefaultLaserName
 			EnemySmokebomb.DisplayName: Enemy Smokebomb
 			EnemySpellAbyssPoisonStrike.DisplayName: Enemy Spell Abyss Poison Strike
@@ -13062,6 +13064,7 @@ Mods: {
 			DarkrootImpAcidPool.DisplayName: Darkroot Imp Acid Pool
 			DarkrootImpBreath.DisplayName: Darkroot Imp Breath
 			DemonBreath.DisplayName: Demon Breath
+			HydraBiteHitbox.DisplayName: Hydra Bite
 			DemonFireball.DisplayName: Demon Fireball
 			DemonSpiritSkull.DisplayName: Demon Spirit Skull
 			DemonThrownWeapon.DisplayName: Demon Thrown Weapon
@@ -13304,22 +13307,22 @@ Mods: {
 
 			MarilithDeath.DisplayName: Fire Fiend Marilith
 			MarilithIntro.DisplayName: ?????
-			EarthFiendLichOld.DisplayName: Earth king Lich OLD
+			NahdirOld.DisplayName: Nahdir (Legacy)
 			AncientCentipede.DisplayName: Ancient Centipede
 			AncientCentipedeHurtbox.DisplayName: Ancient Centipede
 
-			EarthFiendLich: {
-				DisplayName: Earth Fiend Lich
-				DespawnHandler: Earth Fiend Lich returns to the ground...
+			Nahdir: {
+				DisplayName: Nahdir
+				DespawnHandler: Nahdir returns to the ground...
 			}
 
-			LichKingSerpentBody.DisplayName: Lich King Serpent
-			LichKingSerpentHead.DisplayName: Lich King Serpent
-			LichKingSerpentTail.DisplayName: Lich King Serpent
+			NahdirSerpentBody.DisplayName: Nahdir's Serpent
+			NahdirSerpentHead.DisplayName: Nahdir's Serpent
+			NahdirSerpentTail.DisplayName: Nahdir's Serpent
 
-			WaterFiendKraken: {
-				DisplayName: Water Fiend Kraken
-				DespawnHandler: Water Fiend Kraken submerges into the depths...
+			Kraken: {
+				DisplayName: Kraken
+				DespawnHandler: Kraken submerges into the depths...
 			}
 
 			Gaibon: {
@@ -14412,16 +14415,16 @@ Mods: {
 					{0}, an ancient evil invades this world. Killing Attraides has now unleashed the Abyss.
 					Go to the western edge of the world and find the Shaman elder. He should know how to reseal the abyss.
 					'''
-				WaterFiendKrakenHint:
+				KrakenHint:
 					'''
 					We must first dive into the Great Chasm and find the Lizhard Gate that blocks the path to the Old One's Tree.
-					According to the Shaman Elder, this is where the Water Fiend Kraken has made its dwelling.
+					According to the Shaman Elder, this is where Kraken has made its dwelling.
 					It is the first of the beings we need to slay before we can fight Gwyn, Keeper of the Flame.
 					'''
-				RemixWaterFiendKrakenHint:
+				RemixKrakenHint:
 					'''
 					West of the Mycelium Forest near the Shadow Temple lies a path to the Dreamlike Caverns. 
-					According to the Shaman Elder, this is where the Water Fiend Kraken has made its dwelling.
+					According to the Shaman Elder, this is where Kraken has made its dwelling.
 					It is the first of the beings we need to slay before we can fight Gwyn, Keeper of the Flame.
 					'''
 				FireFiendMarilithHint:
@@ -14436,23 +14439,23 @@ Mods: {
 					There lies the Herald of Chaos, Fire Fiend Marilith. 
 					It is the second of the beings we must slay.
 					'''
-				EarthFiendLichHint1:
+				NahdirHint1:
 					'''
 					Our fate calls us to the Western Edge of the World, deep into Hell. I can sense two paths leading to our destination.
 					The first has us delving deep into the Western Ocean and diving through the magma that blocks our path.
 					Past the spider's cave and through the hidden veil of Humanity's past, it is there.
 					'''
-				EarthFiendLichHint2:
+				NahdirHint2:
 					'''
 					The second path starts from inside hell below the Forgotten City. The spirits tell me of a forgotten passage entombed in molten rock.
 					Take that passage and travel a long ways west from it, until you reach the hidden veil of humanity's past.
-					The Earth Fiend Lich will be near.
+					Nahdir will be near.
 					'''
-				RemixEarthFiendLichHint1:
+				RemixNahdirHint1:
 					'''
 					We must dive into the Great Chasm and find the Lihzahrd Gate that blocks the path to the Catacombs.
 					Despite the horror of this place, we have no choice but to venture there and face what is there.
-					The Earth Fiend Lich is here, deep in the Catacombs.
+					Nahdir is here, deep in the Catacombs.
 					'''
 				SeathTheScalelessHint:
 					'''
@@ -14632,7 +14635,7 @@ Mods: {
 				SandboxSHMQuote1:
 					'''
 					To close the seal to the Abyss, you must defeat the 6 lords of The Abyss:
-					[c/2f8ee0:Water Fiend Kraken], [c/fcff00:Earth Fiend Lich], [c/f53d0a:Fire Fiend Marilith],
+					[c/2f8ee0:Kraken], [c/fcff00:Nahdir], [c/f53d0a:Fire Fiend Marilith],
 					[c/ffbf00:Artorias], [c/aa00ff:The Wyvern Mage Shadow], and [c/18ffe2:Seath the Scaleless].
 					Combine 1 Kraken Flesh, 1 Lich Bone, 1 Fiery Scale, 1 Soul of the Ghost Wyvern,
 					1 Soul of Artorias, and 1 Bequeathed Lord Soul Shard at a Demon Altar to craft the [c/ffbf00:Lost Scroll of Gwyn].
@@ -14888,7 +14891,7 @@ Mods: {
 			AbyssFracture.DisplayName: Abyss Fracture
 			AbyssCataclysm.DisplayName: Abyss Cataclysm
 			AttraidiesShield.DisplayName: Attraidies Shield
-			LichKingDisciple.DisplayName: Lich King Disciple
+			NahdirDisciple.DisplayName: Nahdir's Disciple
 			LeonhardRemix.DisplayName: Leonhard
 			TrueDeath.DisplayName: Absolute Death
 			DarkCloudShadow.DisplayName: Dark Cloud Shadow
@@ -14917,6 +14920,7 @@ Mods: {
 
 			VesselWatcher.DisplayName: Strange Eye
 			Hydra.DisplayName: Hydra
+			HydraHeadHurtbox.DisplayName: Hydra Head
 
 			IceGigas: {
 				DisplayName: Ice Gigas
@@ -15795,12 +15799,12 @@ Mods: {
 
 			SlayerKraken: {
 				FriendlyName: Water Master
-				Description: Defeat Water Fiend Kraken, the water god resting in fungal caverns.
+				Description: Defeat Kraken, the water god resting in fungal caverns.
 			}
 
 			SlayerLich: {
 				FriendlyName: Earth Master
-				Description: Defeat Earth Fiend Lich, the god of earth and necromancy, in his terrifying lair.
+				Description: Defeat Nahdir, the god of earth and necromancy, in his terrifying lair.
 			}
 
 			SlayerMarilith: {

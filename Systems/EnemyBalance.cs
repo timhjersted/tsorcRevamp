@@ -420,10 +420,10 @@ namespace tsorcRevamp.Systems
 
             // ---- Super Hardmode (health shown is before SHM boss-count scaling, which still applies) ----
             RegisterMod("GreatRedKnight", 30000, 350000);
-            RegisterMod("EarthFiendLich", 350000, 460000);
+            RegisterMod("Nahdir", 350000, 460000);
             RegisterMod("Witchking", 170000, 200000);
             RegisterMod("FireFiendMarilith", 400000, 525000);
-            RegisterMod("WaterFiendKraken", 325000, 450000);
+            RegisterMod("Kraken", 325000, 450000);
             RegisterMod("SeathTheScalelessHead", 475000, 600000);
             RegisterMod("Blight", 300000, 450000);
             RegisterMod("AncientDemon", 300000, 300000); // a boss since 2026-12-02; base already set in AncientDemon.cs, so no multiplier

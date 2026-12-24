@@ -6,7 +6,7 @@ using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Items.Materials.Titanite;
-using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.Content.Items.BossItems
@@ -33,13 +33,13 @@ namespace tsorcRevamp.Content.Items.BossItems
         public override bool? UseItem(Player player)
         {
             UsefulFunctions.BroadcastText(LangUtils.GetTextValue("Items.DyingEarthCrystal.Summon"), Color.Yellow);
-            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<EarthFiendLich>());
+            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<Nahdir>());
             return true;
         }
         public override bool CanUseItem(Player player)
         {
 
-            return (!NPC.AnyNPCs(ModContent.NPCType<EarthFiendLich>()));
+            return (!NPC.AnyNPCs(ModContent.NPCType<Nahdir>()));
         }
 
 

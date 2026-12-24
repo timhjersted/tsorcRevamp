@@ -23,6 +23,8 @@ using tsorcRevamp.Content.Items.Potions;
 using tsorcRevamp.Content.Items.Potions.RadiantLifegem;
 using tsorcRevamp.Content.Projectiles.Enemy;
 using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.NPCs.Runeterra;
 using tsorcRevamp.Utilities;
 
@@ -158,6 +160,7 @@ namespace tsorcRevamp
             EoC,
             EoW1,
             DefiledDemon,
+            // These identifiers are persisted in worlds and map event overrides for Nahdir.
             LichKing,
             LichKingRemix,
             TheHunter,
@@ -368,11 +371,11 @@ namespace tsorcRevamp
 
             ScriptedEvent Lunatic = new ScriptedEvent(new Vector2(171, 210), 40, NPCID.CultistBoss, 15, false, true, true, LangUtils.GetTextValue("Events.Lunatic"), Color.Cyan, false, RemixMapCondition);
             Lunatic.SetCustomDrops(new List<int>() { ItemID.CelestialSigil }, new List<int>() {1});
-            //LICH KING
-            ScriptedEvent LichKing = new ScriptedEvent(new Vector2(364, 1897), 40, ModContent.NPCType<EarthFiendLich>(), DustID.GoldFlame, true, true, true, LangUtils.GetTextValue("Events.LichKing"), Color.Gold, false, OnlyAdventureMapCondition);
+            // Nahdir
+            ScriptedEvent nahdirEvent = new ScriptedEvent(new Vector2(364, 1897), 40, ModContent.NPCType<Nahdir>(), DustID.GoldFlame, true, true, true, LangUtils.GetTextValue("Events.Nahdir"), Color.Gold, false, OnlyAdventureMapCondition);
 
-            //LICH KING REMIX !!
-            ScriptedEvent LichKingRemix = new ScriptedEvent(new Vector2(3152, 1685), 40, ModContent.NPCType<EarthFiendLich>(), DustID.GoldFlame, true, true, true, LangUtils.GetTextValue("Events.LichKing"), Color.Gold, false, RemixMapCondition);
+            // Nahdir on the Remix map
+            ScriptedEvent nahdirRemixEvent = new ScriptedEvent(new Vector2(3152, 1685), 40, ModContent.NPCType<Nahdir>(), DustID.GoldFlame, true, true, true, LangUtils.GetTextValue("Events.Nahdir"), Color.Gold, false, RemixMapCondition);
 
             //THE HUNTER
             ScriptedEvent TheHunter = new ScriptedEvent(new Vector2(296, 1560), 36, ModContent.NPCType<NPCs.Bosses.Birds.TheHunter>(), DustID.GoldFlame, true, true, true, LangUtils.GetTextValue("Events.Hunter"), Color.DarkGreen, false);
@@ -457,7 +460,7 @@ namespace tsorcRevamp
             ScriptedEvent PrimeEvent = new ScriptedEvent(new Vector2(5090, 1103), 75, ModContent.NPCType<NPCs.Bosses.PrimeV2.PrimeIntro>(), DustID.RedTorch, false, false, true, LangUtils.GetTextValue("Events.TheMachine"), Color.Gray, false, PrimeCustomCondition);
 
             //KRAKEN
-            ScriptedEvent KrakenEvent = new ScriptedEvent(new Vector2(1821, 1702), 30, ModContent.NPCType<WaterFiendKraken>(), DustID.MagicMirror, true, true, true, LangUtils.GetTextValue("Events.WaterFiendKraken"), Color.Blue, false, SuperHardModeCustomCondition);
+            ScriptedEvent KrakenEvent = new ScriptedEvent(new Vector2(1821, 1702), 30, ModContent.NPCType<Kraken>(), DustID.MagicMirror, true, true, true, LangUtils.GetTextValue("Events.Kraken"), Color.Blue, false, SuperHardModeCustomCondition);
 
             //GWYN's TOMB VISIONS
             ScriptedEvent GwynsTombEvent = new ScriptedEvent(new Vector2(670, 1164), 150, ModContent.NPCType<NPCs.Special.GwynBossVision>(), DustID.RedTorch, false, true, true, LangUtils.GetTextValue("Events.GwynTombVisions"), default, false, GwynsTombVisionCustomCondition);
@@ -828,8 +831,8 @@ namespace tsorcRevamp
                 {ScriptedEventType.EoC, EoCEvent},
                 {ScriptedEventType.EoW1, EoW1Event},
                 {ScriptedEventType.DefiledDemon, DefiledDemon},
-                {ScriptedEventType.LichKing, LichKing},
-                {ScriptedEventType.LichKingRemix, LichKingRemix},
+                {ScriptedEventType.LichKing, nahdirEvent},
+                {ScriptedEventType.LichKingRemix, nahdirRemixEvent},
                 {ScriptedEventType.TheHunter, TheHunter},
                 {ScriptedEventType.TheRage, TheRage},
                 {ScriptedEventType.AODE, AODE},

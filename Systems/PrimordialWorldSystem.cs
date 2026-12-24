@@ -145,7 +145,7 @@ namespace tsorcRevamp.Systems
         // A bonfire is lit when its tile frame sits one 74-pixel animation sheet lower (Tiles/BonfireCheckpoint.cs).
         private const int BonfireLitFrameOffset = 74;
 
-        // Water Fiend Kraken's chamber keeps its water: the fight floods and drains it with water. The same bounds as the
+        // Kraken's chamber keeps its water: the fight floods and drains it with water. The same bounds as the
         // Kraken's own flood check, X in tiles (unchanged by the expansion), Y in legacy tiles mapped at X 1820.
         private const int KrakenChamberLeft = 1560;
         private const int KrakenChamberRight = 2011;
@@ -1490,12 +1490,12 @@ namespace tsorcRevamp.Systems
 
             int drakeType = ModContent.NPCType<HellkiteDrake>();
             int ancientDemonType = ModContent.NPCType<NPCs.Bosses.Demons.AncientDemon>();
-            int centipedeType = ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>();
+            int centipedeType = ModContent.NPCType<NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede>();
             int defiledDemonType = ModContent.NPCType<NPCs.Bosses.Demons.DefiledDemon>();
             int oolacileDemonType = ModContent.NPCType<NPCs.Bosses.Demons.OolacileDemon>();
 
             // Each candidate rolls its own chance in turn; the first that passes is the only pool entry. The demons mark
-            // themselves Wild on spawning; a centipede with no Lich is already an ordinary enemy.
+            // themselves Wild on spawning; a centipede without an owner is already an ordinary enemy.
             if (surface && !NPC.AnyNPCs(drakeType) && Main.rand.NextFloat() < WildDrakeChance)
             {
                 pool[drakeType] = 1f;
@@ -1668,7 +1668,7 @@ namespace tsorcRevamp.Systems
     /// <summary>
     /// Per-NPC Primordial rules: older-boss health (set during SetDefaults/ScaleStats on every machine, so server and
     /// clients agree), Pinwheel's mid-fight life bars, The Machine's arms, the biome checks of vanilla bosses whose biome
-    /// the age removed, and the despawn of a wild Drake or Lich-less Ancient Centipede.
+    /// the age removed, and the despawn of a wild Drake or unbound Ancient Centipede.
     /// </summary>
     public class PrimordialBossNPC : GlobalNPC
     {
@@ -1683,7 +1683,7 @@ namespace tsorcRevamp.Systems
         private const int MachineCoreLife = 35000;
         private const int MachineArmCount = 6;
 
-        // A wild Drake or a Lich-less Ancient Centipede leaves when no living player has been within this range (px) for this long (ticks). Server only.
+        // A wild Drake or a unbound Ancient Centipede leaves when no living player has been within this range (px) for this long (ticks). Server only.
         private const float WildDespawnRange = 3200f;
         private const int WildDespawnTicks = 600;
 
@@ -1907,9 +1907,9 @@ namespace tsorcRevamp.Systems
                 }
             }
 
-            // An Ancient Centipede with no Lich (OwnerIndex -1) is a natural spawn. Its own AI never lets it despawn
+            // An Ancient Centipede without an owner (OwnerIndex -1) is a natural spawn. Its own AI never lets it despawn
             // (CheckActive false, timeLeft refreshed); its bone hurtboxes remove themselves once it is gone.
-            bool freeCentipede = npc.ModNPC is NPCs.Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede centipede && centipede.OwnerIndex < 0;
+            bool freeCentipede = npc.ModNPC is NPCs.Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede centipede && centipede.OwnerIndex < 0;
             bool wildRoamer = PrimordialWorldSystem.IsWildDrake(npc) || freeCentipede;
             if (Main.netMode != NetmodeID.MultiplayerClient && wildRoamer)
             {

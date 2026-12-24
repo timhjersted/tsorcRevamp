@@ -630,13 +630,13 @@ namespace tsorcRevamp.NPCs
         public float ShieldedWalkSpeed = 0f;    // 0 = plant in place (legacy); > 0 = slow shielded advance
         public int ReactiveBlockTimer = 0;      // > 0 = forced guard from a reactive block; ticks down in PostAI
         // Tunable durations (ticks). Defaults: ~2s stagger, then the cooldown OUTLASTS it (6s total from trigger → ~4s
-        // reduced-flinch + no-re-stagger recovery after the stun), ~3s decay grace.
+        // reduced-flinch + no-re-stagger recovery after the stun).
         public const int DefaultStaggerDurationTicks = 120;
         public const int BossStaggerDurationTicks = 180;   // applied to bosses in SetDefaults unless they set their own
         public int StaggerDurationTicks = DefaultStaggerDurationTicks;
         public int PoiseBreakCooldownTicks = 360;
-        public int PoiseRegenDelayTicks = 180;
-        // Ticks for a FULL base bar (PoiseMax) to drain once the grace window ends. Drain per tick = PoiseMax / this.
+        // Ticks for a FULL base bar (PoiseMax) to drain once the grace window ends. Drain per tick = PoiseMax / this,
+        // capped at PoiseMaxFastDrain.
         // Set per enemy through the PoiseProfiles table; high-poise bosses drain much slower (see HighPoise* below).
         public int PoiseDecayTicks = 240;
         // Share of a hit's poise that a linked worm segment (realLife = this head, no poise bar of its own) passes to this
@@ -762,19 +762,22 @@ namespace tsorcRevamp.NPCs
         /// <summary>Central poise tuning table (NPC type → knockback-resist flinch dial + PoiseMax), applied in
         /// SetDefaults. Single source of truth for the rollout — retune here. The Red Knight family configure themselves
         /// in-file; the lore ghosts and anything not listed are left out of the system. See project_poise_stagger_system.</summary>
-        public static readonly Dictionary<int, (float knockBackResist, float poiseMax, int graceTicks, int decayTicks)> PoiseProfiles = new();
+        public static readonly Dictionary<int, (float knockBackResist, float poiseMax, int decayTicks)> PoiseProfiles = new();
         /// <summary>NPC types kept out of the poise system entirely (no bar, no magic-ghost fallback).</summary>
         public static readonly HashSet<int> PoiseExcluded = new();
 
-        // Drain tuning by bar size. A big bar takes dozens of hits, and players have to pause for stamina, so a high-poise
-        // bar that drains on the normal clock never fills. These tiers keep built-up stagger through a stamina break.
-        // Pass graceTicks/decayTicks to Add<T> to tune one enemy on its own.
-        public const float HighPoiseThreshold = 120f;   // PoiseMax at or above this uses the high-poise drain
-        public const int HighPoiseGraceTicks = 300;     // 5s after the last poise hit before the bar starts draining
-        public const int HighPoiseDecayTicks = 900;     // 15s for a full bar to drain after that
-        public const int NormalPoiseGraceTicks = 180;   // 3s
-        public const int NormalPoiseDecayTicks = 240;   // 4s
-        public const float GracePoiseTrickle = 0.1f;    // poise lost per tick DURING the grace window (1 per 10 ticks)
+        // Drain after a hit, for every enemy: 1s with no drain, 4s at the slow rate, then the fast rate. Each hit that builds
+        // stagger restarts it, so built-up stagger survives a slow weapon or a stamina break.
+        public const int PoiseGraceTicks = 300;          // 5s after the last poise hit before the fast drain: hold + slow drain
+        public const int PoiseHoldTicks = 60;            // the first 1s of that window: no drain at all
+        public const float PoiseSlowDrain = 2f / 60f;    // poise per tick for the other 4s (2 per second)
+
+        // The fast drain depends on bar size: ticks for a FULL bar to empty. A big bar takes dozens of hits, so it drains
+        // over a longer time. Pass decayTicks to Add<T> to tune one enemy on its own.
+        public const float HighPoiseThreshold = 120f;    // PoiseMax at or above this uses the high-poise fast drain
+        public const int HighPoiseDecayTicks = 900;      // 15s for a full bar, so bars under 120 drain slower than the cap
+        public const int NormalPoiseDecayTicks = 240;    // 4s for a full bar; bars over 32 hit the cap instead
+        public const float PoiseMaxFastDrain = 8f / 60f; // cap on the fast drain for every enemy (8 per second)
 
         public static void PopulatePoiseProfiles()
         {
@@ -784,18 +787,17 @@ namespace tsorcRevamp.NPCs
             PoiseExcluded.Add(ModContent.NPCType<Bosses.Serris.SerrisX>());
             // Nor its worm form: each hit already takes a 1000-life chunk and triggers an invulnerable speed boost.
             PoiseExcluded.Add(ModContent.NPCType<Bosses.Serris.SerrisHead>());
-            static void Add<T>(float kbResist, float poiseMax, int graceTicks = 0, int decayTicks = 0) where T : ModNPC
+            static void Add<T>(float kbResist, float poiseMax, int decayTicks = 0) where T : ModNPC
             {
-                bool highPoise = poiseMax >= HighPoiseThreshold;
-                if (graceTicks <= 0)
-                {
-                    graceTicks = highPoise ? HighPoiseGraceTicks : NormalPoiseGraceTicks;
-                }
                 if (decayTicks <= 0)
                 {
-                    decayTicks = highPoise ? HighPoiseDecayTicks : NormalPoiseDecayTicks;
+                    decayTicks = NormalPoiseDecayTicks;
+                    if (poiseMax >= HighPoiseThreshold)
+                    {
+                        decayTicks = HighPoiseDecayTicks;
+                    }
                 }
-                PoiseProfiles[ModContent.NPCType<T>()] = (kbResist, poiseMax, graceTicks, decayTicks);
+                PoiseProfiles[ModContent.NPCType<T>()] = (kbResist, poiseMax, decayTicks);
             }
 
             // Bosses
@@ -808,9 +810,9 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.SuperHardMode.Seath.SeathTheScalelessHead>(0.15f, 120f); // head owns the bar; body segments feed it at half (SegmentPoiseShare); staggerable mid-attack except Requiem
             Add<Bosses.GreatSerpent.GreatSerpentHead>(0.15f, 150f); // sturdier than the other bosses -- a lot of boss to stagger
             Add<Bosses.SuperHardMode.HellkiteDrake.HellkiteDrake>(0f, 150f); // OnStagger was already written (lands him / forces Recover) but he had no bar
-            Add<Bosses.JungleWyvern.JungleWyvernHead>(0f, 90f, HighPoiseGraceTicks, HighPoiseDecayTicks); // slow drain: segment hits build it gradually; head owns the bar; segments feed it at half; stagger crashes it to the ground (Seath-style)
+            Add<Bosses.JungleWyvern.JungleWyvernHead>(0f, 90f, HighPoiseDecayTicks); // slow drain: segment hits build it gradually; head owns the bar; segments feed it at half; stagger crashes it to the ground (Seath-style)
             // The Destroyer is vanilla (driven by Bosses.TheDestroyer.TheDestroyer): head owns the bar, hull hits feed it.
-            PoiseProfiles[NPCID.TheDestroyer] = (0f, 150f, HighPoiseGraceTicks, HighPoiseDecayTicks);
+            PoiseProfiles[NPCID.TheDestroyer] = (0f, 150f, HighPoiseDecayTicks);
             Add<Bosses.Slogra>(0.4f, 90f);   // kept at its already-tuned 0.4; stagger cancels a dash/leap windup
             Add<Bosses.Gaibon>(0.9f, 60f);   // flyer: reels and sags; a stagger restarts the current volley's charge
             Add<Bosses.SuperHardMode.Blight>(0f, 150f); // flyer: a stagger drops his current spell; no poise once the Cataclysm starts
@@ -825,7 +827,7 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.Triad.Cataluminance>(0f, 120f); // each eye owns its bar; a stagger winds the current move down. None through transform / final stands
             Add<Bosses.Triad.RetinazerV2>(0f, 120f);
             Add<Bosses.Triad.SpazmatismV2>(0f, 120f);
-            Add<Bosses.SuperHardMode.Fiends.WaterFiendKraken>(0f, 150f); // sinks; breaks a charge and a volley mid-spray
+            Add<Bosses.SuperHardMode.Kraken.Kraken>(0f, 150f); // sinks; breaks a charge and a volley mid-spray
             Add<Bosses.WyvernMage.WyvernMage>(0f, 90f); // the spell fizzles and he blinks away soon after recovering
             Add<Bosses.SuperHardMode.GhostWyvernMage.WyvernMageShadow>(0f, 120f);
             Add<Bosses.Pinwheel.Pinwheel>(0f, 60f); // clones share the type (and the bar); a stagger snuffs the current attack
@@ -851,8 +853,8 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.Gigas.Gigas>(0.15f, 120f); // caster-giant mini-boss: boss-tier poise; its long Wrath of Gold telegraph is the stagger window
             Add<Bosses.Gigas.IceGigas>(0.15f, 120f); // frost terrain-controller mini-boss: boss-tier poise; Absolute Zero's channel is the stagger window
             Add<Bosses.GravelordNito.GravelordNito>(0.15f, 120f); // Skeletron-tier boss: harmless contact body, sword/projectile damage, Death Nova channel is the stagger window
-            Add<Bosses.SuperHardMode.Fiends.EarthFiendLich>(0.15f, 120f); // Native staff caster: poise breaks cancel unreleased rituals.
-            Add<Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede>(0f, 120f); // Large shared skeleton; stagger cancels unreleased attacks. High-poise drain tier.
+            Add<Bosses.SuperHardMode.Nahdir.Nahdir>(0.15f, 120f); // Native staff caster: poise breaks cancel unreleased rituals.
+            Add<Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede>(0f, 120f); // Large shared skeleton; stagger cancels unreleased attacks. High-poise drain tier.
             Add<Bosses.VesselOfSouls.VesselOfSouls>(0.15f, 120f); // EoC-slot flying eye boss: boss-tier poise; its gravity-well channel (phase 2) will be the stagger window
             Add<Enemies.DemonLordApocalypse>(0.15f, 80f);
             // Big bruisers
@@ -862,7 +864,7 @@ namespace tsorcRevamp.NPCs
             Add<Bosses.Ornsmough.Ornstein>(0.15f, 120f); // phase two swaps to (0.08, 180) in BecomeEmpowered
             Add<Bosses.Ornsmough.Smough>(0.05f, 200f);   // phase two swaps to (0.03, 260)
             Add<Enemies.SuperHardMode.RoyalKnight>(0.15f, 120f); // puppet halberd elite: boss-tier poise; tells are the stagger windows, heavies, leaps and dashes are hyper-armored
-            Add<Invaders.Caliche>(0.25f, 80f, HighPoiseGraceTicks, HighPoiseDecayTicks); // Artorias model: flinch only in neutral, full poise on tells, a quarter on swings/rush/breath (NoFlinchDuringAttacks + CommittedPoiseFactor, Caliche.SetDefaults); slow high-poise drain
+            Add<Invaders.Caliche>(0.25f, 80f, HighPoiseDecayTicks); // Artorias model: flinch only in neutral, full poise on tells, a quarter on swings/rush/breath (NoFlinchDuringAttacks + CommittedPoiseFactor, Caliche.SetDefaults); slow high-poise drain
             Add<Enemies.SuperHardMode.CrystalKnight>(0.25f, 45f);
             Add<Invaders.GreatBlackKnight>(0.2f, 80f); // puppet flail mini-boss: the Death Seal channel and the hurl's orbit are the stagger windows
             // Standard fighters
@@ -1030,7 +1032,7 @@ namespace tsorcRevamp.NPCs
             }
 
             Poise += poiseDamage;
-            PoiseRegenDelay = PoiseRegenDelayTicks;
+            PoiseRegenDelay = PoiseGraceTicks;
 
             if (PoiseWillBreakThisHit || Poise >= poiseThreshold)
             {
@@ -1079,7 +1081,7 @@ namespace tsorcRevamp.NPCs
             }
 
             Poise += EffectivePoiseMax * poiseFraction;
-            PoiseRegenDelay = PoiseRegenDelayTicks;
+            PoiseRegenDelay = PoiseGraceTicks;
             if (Poise >= EffectivePoiseMax)
             {
                 TriggerStagger(npc, sourceCenter);
@@ -1173,8 +1175,8 @@ namespace tsorcRevamp.NPCs
         /// runs just before this GlobalNPC hook).</summary>
         private void SubmitHitReport(NPC npc, NPCHitReport report)
         {
-            if (npc.ModNPC is Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipedeHurtbox bone
-                && bone.Owner is Bosses.SuperHardMode.Fiends.AncientCentipede.AncientCentipede centipede)
+            if (npc.ModNPC is Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipedeHurtbox bone
+                && bone.Owner is Bosses.SuperHardMode.Nahdir.AncientCentipede.AncientCentipede centipede)
             {
                 report.NPCIndex = centipede.NPC.whoAmI;
                 report.NPCType = centipede.NPC.type;
@@ -1600,15 +1602,24 @@ namespace tsorcRevamp.NPCs
             if (PoiseRegenDelay > 0)
             {
                 PoiseRegenDelay--;
-                // Even inside the grace window the bar bleeds a sliver (1 poise per 10 ticks), so built stagger never sits frozen.
+                // Hold still for the first second after a hit, then drain slowly until the window ends.
+                int ticksSinceHit = PoiseGraceTicks - PoiseRegenDelay;
+                float graceDrain = PoiseSlowDrain;
+                if (ticksSinceHit <= PoiseHoldTicks)
+                {
+                    graceDrain = 0f;
+                }
                 if (Poise > 0f && StaggerTimer <= 0)
                 {
-                    Poise = Math.Max(0f, Poise - GracePoiseTrickle);
+                    Poise = Math.Max(0f, Poise - graceDrain);
                 }
             }
             else if (Poise > 0f && StaggerTimer <= 0)
             {
-                Poise -= PoiseMax / Math.Max(1, PoiseDecayTicks); // full base bar drains in PoiseDecayTicks after the grace window
+                // Full base bar drains in PoiseDecayTicks after the grace window, but never faster than the cap.
+                float decayDrain = PoiseMax / Math.Max(1, PoiseDecayTicks);
+                decayDrain = Math.Min(decayDrain, PoiseMaxFastDrain);
+                Poise -= decayDrain;
                 if (Poise < 0f)
                 {
                     Poise = 0f;
@@ -3254,10 +3265,6 @@ namespace tsorcRevamp.NPCs
             if (spawnInfo.Player.ZoneSkyHeight && Main.hardMode)
             {
                 pool.Add(NPCID.GoblinSummoner, 0.01f);
-            }
-            if (spawnInfo.Player.ZoneHallow && (spawnInfo.Player.ZoneDirtLayerHeight || spawnInfo.Player.ZoneRockLayerHeight) && Main.hardMode)
-            {
-                pool.Add(NPCID.Gastropod, 0.18f);
             }
             if (spawnInfo.Player.ZoneHallow && (spawnInfo.Player.ZoneDirtLayerHeight || spawnInfo.Player.ZoneRockLayerHeight) && Main.hardMode && !tsorcRevampWorld.SuperHardMode)
             {
@@ -5584,7 +5591,6 @@ namespace tsorcRevamp.NPCs
             {
                 npc.knockBackResist = poiseProfile.knockBackResist;
                 PoiseMax = poiseProfile.poiseMax;
-                PoiseRegenDelayTicks = poiseProfile.graceTicks;
                 PoiseDecayTicks = poiseProfile.decayTicks;
             }
             else if (npc.ModNPC is Invaders.PuppetNPC)
@@ -5626,11 +5632,10 @@ namespace tsorcRevamp.NPCs
                 PoiseBreakCooldownTicks = Math.Max(PoiseBreakCooldownTicks, BossStaggerDurationTicks + 240);
             }
 
-            // Invaders also drain poise at the slow boss rate (5s grace, 15s for a full bar), so stagger built up across a
-            // stamina break isn't lost. An entry already tuned slower keeps its own numbers.
-            if (isInvader && PoiseMax > 0f)
+            // Big bars and invaders use the high-poise fast drain, including those that set their bar in-file. An entry
+            // already tuned slower keeps its own number.
+            if (isInvader || PoiseMax >= HighPoiseThreshold)
             {
-                PoiseRegenDelayTicks = Math.Max(PoiseRegenDelayTicks, HighPoiseGraceTicks);
                 PoiseDecayTicks = Math.Max(PoiseDecayTicks, HighPoiseDecayTicks);
             }
         }

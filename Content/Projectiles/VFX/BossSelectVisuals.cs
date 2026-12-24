@@ -153,7 +153,7 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             {
                 // Blight's own texture is an empty outline, so its dust supplies the visible body.
                 // Locate its actual Tome slot instead of relying on the old hard-coded index, which
-                // placed the effect over Fire/Earth Fiend as the roster changed.
+                // placed the effect over Marilith or Nahdir as the roster changed.
                 int blightIndex = SHMIds?.IndexOf(ModContent.NPCType<Blight>()) ?? -1;
                 if (currentDownedList == SHMDownedBosses && blightIndex >= 0 && SHMDownedBosses[blightIndex].type != NPCID.Bunny)
                 {
@@ -564,7 +564,10 @@ namespace tsorcRevamp.Content.Projectiles.VFX
             if (npcType == NPCID.QueenSlimeBoss) return 1f;
             if (npcType == NPCID.Deerclops) return 0.75f;
             if (primaryNpcType == ModContent.NPCType<NPCs.Bosses.VesselOfSouls.VesselOfSouls>()) return 0.72f;
-            if (primaryNpcType == ModContent.NPCType<NPCs.Bosses.SuperHardMode.Fiends.WaterFiendKraken>()) return 0.65f;
+            if (primaryNpcType == ModContent.NPCType<NPCs.Bosses.SuperHardMode.Kraken.Kraken>())
+            {
+                return 0.65f;
+            }
             if (primaryNpcType == ModContent.NPCType<Chaos>()) return 0.65f;
             if (primaryNpcType == ModContent.NPCType<NPCs.Bosses.Birds.TheRage>()) return 0.7f;
             return 0.9f;

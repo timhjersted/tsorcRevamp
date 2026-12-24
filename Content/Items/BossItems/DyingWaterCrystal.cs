@@ -6,7 +6,7 @@ using tsorcRevamp.Content.Items.Materials;
 using tsorcRevamp.Content.Items.Materials.Souls;
 using tsorcRevamp.Content.Items.Materials.Souls.DarkSoul;
 using tsorcRevamp.Content.Items.Materials.Titanite;
-using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Kraken;
 using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.Content.Items.BossItems
@@ -33,12 +33,12 @@ namespace tsorcRevamp.Content.Items.BossItems
         public override bool? UseItem(Player player)
         {
             UsefulFunctions.BroadcastText(LangUtils.GetTextValue("Items.DyingWaterCrystal.Summon"), Color.DeepSkyBlue);
-            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<WaterFiendKraken>());
+            NPC.SpawnOnPlayer(player.whoAmI, ModContent.NPCType<Kraken>());
             return true;
         }
         public override bool CanUseItem(Player player)
         {
-            return (!NPC.AnyNPCs(ModContent.NPCType<WaterFiendKraken>()));
+            return (!NPC.AnyNPCs(ModContent.NPCType<Kraken>()));
         }
 
         public override void AddRecipes()

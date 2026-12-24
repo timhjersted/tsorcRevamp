@@ -9,7 +9,7 @@ using Terraria.Audio;
 using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
-using tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends;
+using tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir;
 using tsorcRevamp.Utilities;
 using tsorcRevamp.Content.Projectiles.Enemy.Triad;
 using tsorcRevamp.Content.Projectiles.Enemy.Weapons;
@@ -25,10 +25,10 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
         public bool BelongsTo(NPC npc)
         {
-            return (int)Projectile.ai[0] == npc.whoAmI && npc.ModNPC is EarthFiendLich lich && (int)Projectile.ai[1] == lich.EncounterSerial;
+            return (int)Projectile.ai[0] == npc.whoAmI && npc.ModNPC is Nahdir lich && (int)Projectile.ai[1] == lich.EncounterSerial;
         }
 
-        protected EarthFiendLich Owner
+        protected Nahdir Owner
         {
             get
             {
@@ -36,11 +36,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             }
         }
 
-        internal static EarthFiendLich ResolveOwner(int slot, int encounter)
+        internal static Nahdir ResolveOwner(int slot, int encounter)
         {
             if (slot >= 0 && slot < Main.maxNPCs && Main.npc[slot].active
-                && Main.npc[slot].ModNPC is EarthFiendLich lich && lich.EncounterSerial == encounter
-                && !lich.EncounterEnding && lich.Action != EarthFiendLich.Move.Death)
+                && Main.npc[slot].ModNPC is Nahdir lich && lich.EncounterSerial == encounter
+                && !lich.EncounterEnding && lich.Action != Nahdir.Move.Death)
             {
                 return lich;
             }
@@ -254,7 +254,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
         public override void AI()
         {
-            if (Projectile.ai[2] == (float)EarthFiendLich.Move.Rain)
+            if (Projectile.ai[2] == (float)Nahdir.Move.Rain)
             {
                 Projectile.velocity.Y += 0.20f;
             }
@@ -355,13 +355,25 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
     // The legacy gold trail and collision are retained; ownership and delayed split formation are added here.
     internal sealed class LichIchorFragment : IchorFragment
     {
+        // Keep the shot's appearance after Nahdir changes moves. Synced ai[2] is negative for the barrage,
+        // zero for flank volleys and a positive launch delay for comet shards.
+        internal const float HeavensRupture = -1f;
+        private float LaunchDelay => Math.Max(0f, Projectile.ai[2]);
+
         int age;
         bool expired;
-        EarthFiendLich Owner => LichHazard.ResolveOwner((int)Projectile.ai[0], (int)Projectile.ai[1]);
+        Nahdir Owner => LichHazard.ResolveOwner((int)Projectile.ai[0], (int)Projectile.ai[1]);
+
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(LichIchorFragment)) + "_HeavensRupture";
+
+        public override void SetStaticDefaults()
+        {
+            Main.projFrames[Type] = 24;
+        }
 
         public bool BelongsTo(NPC npc)
         {
-            return (int)Projectile.ai[0] == npc.whoAmI && npc.ModNPC is EarthFiendLich lich && (int)Projectile.ai[1] == lich.EncounterSerial;
+            return (int)Projectile.ai[0] == npc.whoAmI && npc.ModNPC is Nahdir lich && (int)Projectile.ai[1] == lich.EncounterSerial;
         }
 
         public override void SetDefaults()
@@ -474,7 +486,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             return true;
         }
 
-        public override bool ShouldUpdatePosition() => age > Projectile.ai[2];
+        public override bool ShouldUpdatePosition() => age > LaunchDelay;
 
         public override void PostDraw(Color lightColor)
         {
@@ -488,11 +500,28 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             {
                 return;
             }
-            float shaft = 0f;
-            if (ShouldUpdatePosition())
+
+            float shaft = MathHelper.Clamp((age - LaunchDelay) / 8f, 0f, 1f);
+            Vector2 position = Projectile.Center - Main.screenPosition;
+            float angle = Projectile.velocity.ToRotation();
+            if (Projectile.ai[2] == HeavensRupture)
             {
-                shaft = MathHelper.Clamp((age - Projectile.ai[2]) / 8f, 0f, 1f);
+                Texture2D texture = TextureAssets.Projectile[Type].Value;
+                int frames = Main.projFrames[Type];
+                int frame = age / 2 % frames;
+                Rectangle source = texture.Frame(1, frames, 0, frame);
+
+                // Reveal the rear 122 px in two-pixel steps. Keep the head 42 px behind the tip
+                // as the shaft grows from 110 to 232 px, already drawn at its final world size.
+                int hiddenColumns = (int)MathF.Round(61f * (1f - shaft));
+                int hiddenPixels = hiddenColumns * 2;
+                source.X += hiddenPixels;
+                source.Width -= hiddenPixels;
+                Vector2 origin = new Vector2(source.Width - 42f, source.Height * 0.5f);
+                Main.EntitySpriteDraw(texture, position, source, Color.White * fade, angle, origin, 1f, SpriteEffects.None, 0f);
+                return;
             }
+
             float seed = (Projectile.identity % 97) * 0.37f;
             if (Projectile.ai[2] >= 16f)
             {
@@ -501,11 +530,11 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                 float flicker = 0.42f + 0.1f * MathF.Sin((age + seed * 20f) * 0.3f);
                 float wake = shaft * MathHelper.Clamp(Projectile.velocity.Length() / 9f, 0.35f, 1f);
                 float size = MathHelper.Lerp(0.34f, 0.42f, shaft);
-                LichIchorVessel.DrawCinderShader(Main.spriteBatch, Projectile.Center - Main.screenPosition, Projectile.velocity.ToRotation(),
-                    size, flicker, fade, wake, seed);
+                LichIchorVessel.DrawCinderShader(Main.spriteBatch, position, angle, size, flicker, fade, wake, seed);
                 return;
             }
-            LichIchorVessel.DrawFireLance(Main.spriteBatch, Projectile.Center - Main.screenPosition, Projectile.velocity.ToRotation(), fade, shaft, seed);
+
+            LichIchorVessel.DrawFireLance(Main.spriteBatch, position, angle, fade, shaft, seed);
         }
         public override void SetEffectParameters(Effect effect)
         {
@@ -563,12 +592,12 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
         public override void AI()
         {
-            EarthFiendLich owner = Owner;
+            Nahdir owner = Owner;
             if (owner != null)
             {
                 Projectile.Center = owner.NPC.Center;
-                if (owner.Action != EarthFiendLich.Move.Reaping && owner.Action != EarthFiendLich.Move.StaffDash
-                    && owner.Action != EarthFiendLich.Move.FireWaveSlam && !owner.IsStaffSweep)
+                if (owner.Action != Nahdir.Move.Reaping && owner.Action != Nahdir.Move.StaffDash
+                    && owner.Action != Nahdir.Move.FireWaveSlam && !owner.IsStaffSweep)
                 {
                     Projectile.Kill();
                 }
@@ -577,7 +606,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
         public override bool? CanDamage()
         {
-            EarthFiendLich owner = Owner;
+            Nahdir owner = Owner;
             return owner != null && owner.StaffDamageActive;
         }
 
@@ -1073,7 +1102,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
         public const int TotalActiveTicks = TelegraphTicks + EruptTicks + VibrateTicks;
 
         protected override int ImpactDust => DustID.Stone;
-        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/StoneSpike01";
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/StoneSpike01";
 
         int Delay => Math.Max(0, (int)Projectile.ai[2]);
         int LocalAge => Age - Delay;
@@ -1278,7 +1307,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                 return false;
             }
 
-            string assetPath = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/StoneSpike0" + (VariantIndex + 1);
+            string assetPath = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/StoneSpike0" + (VariantIndex + 1);
             Texture2D texture = ModContent.Request<Texture2D>(assetPath).Value;
             if (texture.Height < 2)
             {
@@ -1503,7 +1532,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
     public class LichCeilingCrag : LichHazard
     {
-        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/CeilingCrag";
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/CeilingCrag";
         float gravity;
         int hold = -1;
         bool[] hitPlayers;
@@ -1967,7 +1996,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
 
     public class LichRockFragment : LichHazard
     {
-        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/Chunk01";
+        public override string Texture => UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/Chunk01";
 
         public override void SetDefaults()
         {
@@ -2043,7 +2072,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
         public override bool PreDraw(ref Color lightColor)
         {
             int index = Math.Clamp((int)Projectile.ai[2], 0, 7);
-            string path = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig)) + "/Chunk" + (index + 1).ToString("D2");
+            string path = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig)) + "/Chunk" + (index + 1).ToString("D2");
             Texture2D texture = ModContent.Request<Texture2D>(path).Value;
             Main.EntitySpriteDraw(texture, Projectile.Center - Main.screenPosition, null, lightColor * Projectile.Opacity, Projectile.rotation, texture.Size() / 2f, 1f, SpriteEffects.None);
             return false;
@@ -2073,7 +2102,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             {
                 return collision;
             }
-            string root = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig));
+            string root = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig));
             string path = root.Substring(mod.Name.Length + 1) + "/CragCollision.json";
             collision = JsonSerializer.Deserialize<int[][]>(mod.GetFileBytes(path));
             return collision;
@@ -2085,7 +2114,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             {
                 return fragments;
             }
-            string root = UsefulFunctions.RefactorableFilepath(typeof(EarthFiendLichRig));
+            string root = UsefulFunctions.RefactorableFilepath(typeof(NahdirRig));
             string path = root.Substring(mod.Name.Length + 1) + "/Fragments.json";
             Manifest manifest = JsonSerializer.Deserialize<Manifest>(mod.GetFileBytes(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             fragments = manifest.Fragments;
@@ -2153,14 +2182,14 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             travelAngle = reader.ReadSingle();
         }
 
-        EarthFiendLich Owner
+        Nahdir Owner
         {
             get
             {
                 int index = (int)NPC.ai[0];
                 if (index >= 0 && index < Main.maxNPCs && Main.npc[index].active
-                    && Main.npc[index].ModNPC is EarthFiendLich lich && !lich.EncounterEnding
-                    && lich.Action != EarthFiendLich.Move.Death && lich.EncounterSerial == (int)NPC.ai[1])
+                    && Main.npc[index].ModNPC is Nahdir lich && !lich.EncounterEnding
+                    && lich.Action != Nahdir.Move.Death && lich.EncounterSerial == (int)NPC.ai[1])
                 {
                     return lich;
                 }
@@ -2180,7 +2209,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
             NPC.width = 48;
             NPC.height = 48;
             NPC.lifeMax = 140;
-            ExpertDamage.Contact(NPC, EarthFiendLich.DamageCometContact);
+            ExpertDamage.Contact(NPC, Nahdir.DamageCometContact);
             NPC.noGravity = true;
             NPC.noTileCollide = true;
             NPC.knockBackResist = 0f;
@@ -2469,7 +2498,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy.Lich
                         NPC.Center,
                         velocity,
                         ModContent.ProjectileType<LichIchorFragment>(),
-                        ExpertDamage.Projectile(EarthFiendLich.DamageCometShard),
+                        ExpertDamage.Projectile(Nahdir.DamageCometShard),
                         0f,
                         Main.myPlayer,
                         NPC.ai[0],

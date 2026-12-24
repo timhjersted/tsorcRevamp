@@ -242,6 +242,8 @@ namespace tsorcRevamp
 
             On_NPC.UpdateNPC_BuffApplyVFX += On_NPC_UpdateNPC_BuffApplyVFX;
 
+            On_NPC.GetTileCollisionParameters += ShrinkFloaterTerrainBody;
+
             On_Player.ApplyEquipFunctional += On_Player_ApplyEquipFunctional;
 
             On_Player.UpdateEquips += On_Player_UpdateEquips;
@@ -2094,6 +2096,20 @@ namespace tsorcRevamp
         // call (they are restored straight after, so damage-over-time - computed elsewhere - is untouched), then a
         // smaller, sparser flame is spawned here: ~1 tick in 3, scale 1.1-1.6, 1 in 4 a falling ember.
         private const float BurnDustChance = 0.35f;
+
+        // ISmallTerrainBody floaters: tile collision uses the hitbox rounded down to whole tiles less 4px (70px -> 60px),
+        // centred. Vanilla reads this box for walls and slopes only, so combat hitboxes are untouched.
+        private static void ShrinkFloaterTerrainBody(On_NPC.orig_GetTileCollisionParameters orig, NPC self, out Vector2 cPosition, out int cWidth, out int cHeight)
+        {
+            orig(self, out cPosition, out cWidth, out cHeight);
+
+            if (self.ModNPC is ISmallTerrainBody)
+            {
+                cWidth = Math.Max(1, self.width / 16) * 16 - 4;
+                cHeight = Math.Max(1, self.height / 16) * 16 - 4;
+                cPosition = self.Center - new Vector2(cWidth, cHeight) * 0.5f;
+            }
+        }
 
         private static void On_NPC_UpdateNPC_BuffApplyVFX(On_NPC.orig_UpdateNPC_BuffApplyVFX orig, NPC self)
         {

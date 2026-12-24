@@ -583,7 +583,7 @@ Changed:
 重构版地图: 据说它盘踞于西部沙漠上空的巨型熔岩空岛...
 ```
 
-### `Mods.tsorcRevamp.BossChecklist.WaterFiendKrakenDesc`
+### `Mods.tsorcRevamp.BossChecklist.KrakenDesc`
 
 Needs update in: **ru-RU** · English last changed: 2025-10-12, `d0270a130` Ready for 0.16.2
 
@@ -602,7 +602,7 @@ Changed:
 Ищите врата яхщеров в Великой пропасти.
 ```
 
-### `Mods.tsorcRevamp.BossChecklist.EarthFiendLichDesc`
+### `Mods.tsorcRevamp.BossChecklist.NahdirDesc`
 
 Needs update in: **ru-RU** · English last changed: 2025-10-12, `d0270a130` Ready for 0.16.2
 
@@ -7826,7 +7826,7 @@ Changed:
 而钥匙竟与疯狂本源相连：若能摧毁世纪之花，自由之钥自现
 ```
 
-### `Mods.tsorcRevamp.NPCs.MiakodaNPC.RemixEarthFiendLichHint1`
+### `Mods.tsorcRevamp.NPCs.MiakodaNPC.RemixNahdirHint1`
 
 Needs update in: **zh-Hans** · English last changed: 2026-02-01, `3220fbc41` Big commit, added/removed some weapons
 
@@ -7834,7 +7834,7 @@ Needs update in: **zh-Hans** · English last changed: 2026-02-01, `3220fbc41` Bi
 -We must dive into the Great Chasm and find the Lihzahrd Gate that blocks the path to the Gray Catacombs.
 +We must dive into the Great Chasm and find the Lihzahrd Gate that blocks the path to the Catacombs.
  Despite the horror of this place, we have no choice but to venture there and face what is there.
- The Earth Fiend Lich is here, deep in the Catacombs.
+ Nahdir is here, deep in the Catacombs.
 ```
 
 Changed:
@@ -7846,7 +7846,7 @@ Changed:
 ```text
 我们必须潜入大裂谷，找到阻隔灰色陵寝通路的丛林蜥蜴砖大门
 即使此地诡谲可怖，我们亦当深入幽邃，直面蛰伏之物
-大地恶魔巫妖王便栖身于此，盘踞于苍灰陵寝的幽暗深处
+纳迪尔便栖身于此，盘踞于苍灰陵寝的幽暗深处
 ```
 
 ### `Mods.tsorcRevamp.NPCs.MiakodaNPC.RemixChaosHint`

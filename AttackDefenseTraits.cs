@@ -2,10 +2,13 @@ using System;
 
 namespace tsorcRevamp
 {
-    /// <summary>
-    /// Describes which defensive actions an attack can bypass. Shield bypass is live for the Red Knight B3 pilot;
-    /// dodge-roll bypass remains reserved for a later yellow-telegraph system.
-    /// </summary>
+    // Opt in only when the NPC's body is itself the attack. Weapon traits never affect incidental contact.
+    internal interface IContactDefenseTraits
+    {
+        AttackDefenseTraits ContactDefenseTraits { get; }
+    }
+
+    /// <summary>Describes which defensive actions an attack can bypass.</summary>
     [Flags]
     public enum AttackDefenseTraits : ushort
     {

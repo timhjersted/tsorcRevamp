@@ -17,32 +17,26 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
     {
         private const int DrawScale = 2;
         private const int HorizonRow = 346;
-        private const float VerticalParallax = 0.06f;
+        // Horizon height on screen, 0 = top and 1 = bottom. Just above center, so the ground under a standing
+        // player never hides the mountains' feet.
+        private const float HorizonScreenRatio = 0.45f;
+        // Below the close sheet, its plain repeats in 2-row strips, mirrored every PlainRepeatRows so joins have no
+        // seam. The strips dim from full to DeepPlainBrightness over PlainFadeRows. Rows are art pixels (2 on screen).
+        private const int PlainStripHeight = 2;
+        private const int PlainRepeatRows = 84;
+        private const float PlainFadeRows = 110f;
+        private const float DeepPlainBrightness = 0.4f;
         private const float EdgeFadeTiles = 4f;
         private const float VistaLightGain = 2.5f;
 
-        private static readonly Color[] NightSky =
-        {
-            new Color(30, 14, 34),
-            new Color(58, 20, 42),
-            new Color(98, 30, 44),
-            new Color(150, 50, 44),
-            new Color(208, 86, 50),
-            new Color(238, 132, 62)
-        };
-
-        private static readonly Color[] DawnSky =
-        {
-            new Color(60, 48, 92),
-            new Color(122, 70, 104),
-            new Color(196, 100, 92),
-            new Color(240, 150, 92),
-            new Color(255, 198, 120),
-            new Color(255, 232, 176)
-        };
+        // Top-row colors of the two sky sheets, used to fill above them on screens taller than the art.
+        private static readonly Color NightSkyTop = new Color(30, 14, 34);
+        private static readonly Color DawnSkyTop = new Color(60, 48, 92);
 
         private (Asset<Texture2D> Texture, float Parallax)[] layers;
         private Asset<Texture2D> skyVeil;
+        private Asset<Texture2D> nightSky;
+        private Asset<Texture2D> dawnSky;
         private readonly List<Rectangle> openRegions = new List<Rectangle>();
         private float[] vistaLitGrid = Array.Empty<float>();
 
@@ -53,6 +47,8 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
             Asset<Texture2D> middleLayer = ModContent.Request<Texture2D>(assetPath + "_Middle", AssetRequestMode.ImmediateLoad);
             Asset<Texture2D> closeLayer = ModContent.Request<Texture2D>(assetPath + "_Close", AssetRequestMode.ImmediateLoad);
             skyVeil = ModContent.Request<Texture2D>(assetPath + "_SkyVeil", AssetRequestMode.ImmediateLoad);
+            nightSky = ModContent.Request<Texture2D>(assetPath + "_SkyNight", AssetRequestMode.ImmediateLoad);
+            dawnSky = ModContent.Request<Texture2D>(assetPath + "_SkyDawn", AssetRequestMode.ImmediateLoad);
             layers = new[]
             {
                 (farLayer, 0.08f),
@@ -68,6 +64,8 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
             On_OverlayManager.Draw -= DrawBackground;
             layers = null;
             skyVeil = null;
+            nightSky = null;
+            dawnSky = null;
             openRegions.Clear();
             vistaLitGrid = Array.Empty<float>();
         }
@@ -114,12 +112,10 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
             openRegions.Clear();
             FindOpenRegions(new Rectangle(0, 0, viewWidth, visibleBottom), zoomMatrix);
 
-            // The horizon follows vertical travel gently while the sheets retain their native 2x pixels.
-            // High in space the terrain slips below the screen, leaving the primordial sky visible.
-            int cameraHeight = (int)Math.Round((surfaceOffset - Main.screenHeight) * VerticalParallax / DrawScale);
-            int terrainTop = viewHeight - layers[0].Texture.Value.Height + cameraHeight;
-            int skyTop = viewHeight - skyVeil.Value.Height;
-            int veilTop = Math.Min(0, skyTop);
+            // Hold the horizon at eye level whatever the camera's height. The walkable surface varies by about a
+            // thousand tiles across the map, so no single world height could anchor it.
+            // The sky ramp and sun share the terrain's top row, which keeps their glow on the horizon.
+            int terrainTop = (int)(viewHeight * HorizonScreenRatio) - HorizonRow;
             float daylight = 0f;
             if (Main.dayTime)
             {
@@ -132,13 +128,13 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
                 DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.EffectMatrix);
 
-            DrawSky(spriteBatch, viewWidth, visibleBottom, skyTop, daylight, opacity);
+            DrawSky(spriteBatch, viewWidth, visibleBottom, terrainTop, daylight, opacity);
 
             int skyOffset = (int)Math.Floor(Main.screenPosition.X * 0.025f / DrawScale);
             Color veilColor = Color.White * (opacity * MathHelper.Lerp(0.39f, 0.20f, daylight));
             Texture2D veil = skyVeil.Value;
             DrawTiledStrip(spriteBatch, veil, new Rectangle(0, 0, veil.Width, veil.Height),
-                veilTop, skyOffset, viewWidth, veilColor);
+                0, skyOffset, viewWidth, veilColor);
 
             Color layerColor = Color.White * opacity;
             foreach (var (asset, parallax) in layers)
@@ -149,12 +145,28 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
                 DrawTiledStrip(spriteBatch, texture, textureArea, terrainTop, cameraOffset, viewWidth, layerColor);
             }
 
-            // Extend the rock plain when vertical travel lifts the bottom of the sheet above the viewport.
-            int plainBottom = terrainTop + layers[2].Texture.Value.Height;
-            if (plainBottom < visibleBottom)
+            // Extend the rock plain from the close sheet's last row to the bottom of the visible sky area.
+            Texture2D plainTexture = layers[2].Texture.Value;
+            int plainCameraOffset = (int)Math.Floor(Main.screenPosition.X * layers[2].Parallax / DrawScale);
+            int plainBottom = terrainTop + plainTexture.Height;
+            int lastStripRow = plainTexture.Height - PlainStripHeight;
+            for (int stripTop = plainBottom; stripTop < visibleBottom; stripTop += PlainStripHeight)
             {
-                Color deepRock = new Color(27, 23, 35) * opacity;
-                DrawClippedFill(spriteBatch, new Rectangle(0, plainBottom, viewWidth, visibleBottom - plainBottom), deepRock);
+                // Walk the source rows up from the sheet's bottom edge, then back down, and repeat.
+                int depth = stripTop - plainBottom;
+                int cycleRow = depth % (PlainRepeatRows * 2);
+                int rowsAboveEdge = cycleRow;
+                if (cycleRow >= PlainRepeatRows)
+                {
+                    rowsAboveEdge = PlainRepeatRows * 2 - PlainStripHeight - cycleRow;
+                }
+
+                int sourceRow = lastStripRow - rowsAboveEdge;
+                float fade = Math.Min(1f, depth / PlainFadeRows);
+                float brightness = MathHelper.Lerp(1f, DeepPlainBrightness, fade);
+                Color stripColor = new Color(brightness, brightness, brightness) * opacity;
+                Rectangle strip = new Rectangle(0, sourceRow, plainTexture.Width, PlainStripHeight);
+                DrawTiledStrip(spriteBatch, plainTexture, strip, stripTop - sourceRow, plainCameraOffset, viewWidth, stripColor);
             }
 
             spriteBatch.End();
@@ -168,23 +180,20 @@ namespace tsorcRevamp.Backgrounds.PrimordialDawn
         private void DrawSky(SpriteBatch spriteBatch, int viewWidth, int visibleBottom, int skyTop,
             float daylight, float opacity)
         {
-            // Match the approved stepped ramps, covering the vanilla sky on the same 2x pixel grid.
             if (skyTop > 0)
             {
-                Color upperSky = Color.Lerp(NightSky[0], DawnSky[0], daylight) * opacity;
+                Color upperSky = Color.Lerp(NightSkyTop, DawnSkyTop, daylight) * opacity;
                 DrawClippedFill(spriteBatch, new Rectangle(0, 0, viewWidth, Math.Min(skyTop, visibleBottom)), upperSky);
             }
 
-            for (int row = Math.Max(0, skyTop); row < visibleBottom; row++)
+            // Both sheets are 40-step ramps blended by the same 4x4 dither, so fading dawn in over night keeps the
+            // pixel pattern aligned. They end at the horizon row, where the opaque plain takes over.
+            Texture2D nightTexture = nightSky.Value;
+            Rectangle skyArea = new Rectangle(0, 0, nightTexture.Width, nightTexture.Height);
+            DrawTiledStrip(spriteBatch, nightTexture, skyArea, skyTop, 0, viewWidth, Color.White * opacity);
+            if (daylight > 0f)
             {
-                float depth = MathHelper.Clamp((row - skyTop) / (float)HorizonRow, 0f, 1f);
-                float rampPosition = (float)Math.Round(Math.Pow(depth, 1.5f) * 15f) / 3f;
-                int band = Math.Min(4, (int)rampPosition);
-                float fraction = rampPosition - band;
-                Color night = Color.Lerp(NightSky[band], NightSky[band + 1], fraction);
-                Color dawn = Color.Lerp(DawnSky[band], DawnSky[band + 1], fraction);
-                Color skyColor = Color.Lerp(night, dawn, daylight) * opacity;
-                DrawClippedFill(spriteBatch, new Rectangle(0, row, viewWidth, 1), skyColor);
+                DrawTiledStrip(spriteBatch, dawnSky.Value, skyArea, skyTop, 0, viewWidth, Color.White * (opacity * daylight));
             }
 
             if (Main.dayTime && daylight > 0f)

@@ -45,6 +45,24 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         private const float ChargeHeight = 24f;
         private const float WalkSpeed = 2.65f;
         private const float EnragedWalkSpeed = 3.55f;
+        private const float RunSpeed = 5.5f;
+        private const float EnragedRunSpeed = 6.5f;
+        private const float RunStartGap = 560f; // Horizontal px to the target. The lower stop gap keeps the gait from flickering
+        private const float RunStopGap = 320f;
+        private const float RunPoseSpeed = 4f; // Above both walking speeds, below both running speeds
+
+        // The body is 140px wide for hits, but its planted feet span about 80px. Terrain and
+        // navigation use this narrow box, so a flank cannot catch on a ledge and hold it in the air.
+        private const int FootWidth = 56;
+        private const float MaxBodySink = 48f;
+        private const float MaxPitch = 0.5f; // Radians, about 29 degrees
+        private const float ClimbPitch = 0.16f; // The forearms are fully down on the ground from this tilt on
+        private const int FallPoseDelay = 12; // Ticks. A one-tile step takes about 10 to fall
+        private const int RouteTicks = 240; // How long the pathfinder drives after the direct chase gets blocked
+        private const int RouteRadius = 80; // Tiles
+        private const int MaxHopTiles = 9;
+        private const float HoldGap = 64f;
+        private const float BackOffGap = 36f;
         private const int BreathTell = 150;
         private const int BreathDuration = 70;
         private const int RainTell = 120;
@@ -74,6 +92,22 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         private int landing;
         private bool landingPlayed;
         private int airTime;
+        private int fallTicks;
+        private bool running;
+        private int routeTimer;
+        private int stuckTicks;
+        private float stuckCheckX;
+        private float hopSpeed;
+        // Stance on uneven ground, worked out from tiles and the synced pose on every machine.
+        // Legs are ordered far hind, far fore, near hind, near fore, the same as the joint table.
+        private readonly float[] pawFloor = new float[4]; // World Y of the ground under each paw
+        private readonly float[] pawTilt = new float[4];
+        private float stanceBase; // Last tick's sole height
+        private float footSink;
+        private float pitch; // Positive raises the head
+
+        // Going downhill the ground ahead falls out of arm's reach, so plant the fore paws up to 26px further back.
+        private float ForePullBack => Math.Max(0f, -pitch) * 52f;
         private bool corrected;
         private bool landed;
         private int feintPose;
@@ -85,22 +119,38 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         private int chargeTicks;
         private readonly HashSet<int> chargeHits = new HashSet<int>();
 
-        // The idle strip stays available to vanilla. Each additional row has 12 baked poses.
+        // The idle strip stays available to vanilla. The motion sheet has 12 poses per row with the legs left out.
         // Socket columns are forward and vertical offsets from the feet, mouth first, then claw.
+        // Joint rows hold x, y and degrees for the hip, knee and ankle of each leg, from the feet, facing left.
         private const int Columns = 12;
         private const int BreathPose = 14 * Columns;
         private const int RainPose = BreathPose + 3 * Columns;
         private const int CellWidth = 288;
-        private const int CellHeight = 208;
+        private const int CellHeight = 200;
         private static readonly Vector2 FootAnchor = new Vector2(146f, 168f);
+        private static readonly Vector2 PitchPivot = new Vector2(0f, -52f); // Hip height, relative to the feet
+        private static readonly Vector2 HindSole = new Vector2(-14f, 16f); // Middle of the sole, relative to the ankle
+        private static readonly Vector2 ForeSole = new Vector2(-6f, 34f);
+
+        // Each leg piece is pre-rotated every 3 degrees so its pixels stay on the sprite grid.
+        private const int LegColumns = 45;
+        private const int LegCell = 76;
+        private const int LegAngles = 120;
         private static Asset<Texture2D> motion;
+        private static Asset<Texture2D> legPieces;
+        private static int[][] joints;
         private static int[][] sockets;
 
         public string DebugAttackLabel => DebugLabels.Humanize(move.ToString());
         public float DebugLabelRise => 48f;
 
+        // Rising is always a jump. A short fall is only a step down and keeps the walking pose.
+        private bool Airborne => NPC.velocity.Y < -1f || fallTicks > FallPoseDelay;
+
         public override void Load()
         {
+            On_NPC.UpdateCollision += CollideWithFeet;
+
             string path = UsefulFunctions.RefactorableFilepath(typeof(Massacre));
             string relative = path.Substring(Mod.Name.Length + 1);
             sockets = JsonSerializer.Deserialize<int[][]>(Mod.GetFileBytes(relative + "_Sockets.json"));
@@ -108,17 +158,449 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 throw new InvalidDataException("Juggernaut pose and socket counts disagree.");
             }
+            joints = JsonSerializer.Deserialize<int[][]>(Mod.GetFileBytes(relative + "_Joints.json"));
+            if (joints.Length != sockets.Length)
+            {
+                throw new InvalidDataException("Juggernaut pose and joint counts disagree.");
+            }
 
             if (!Main.dedServ)
             {
                 motion = ModContent.Request<Texture2D>(path + "_Motion");
+                legPieces = ModContent.Request<Texture2D>(path + "_Legs");
             }
         }
 
         public override void Unload()
         {
             motion = null;
+            legPieces = null;
             sockets = null;
+            joints = null;
+        }
+
+        // Swap to the foot box for vanilla's whole terrain pass (slopes, tiles, liquids), then restore the hurtbox.
+        private static void CollideWithFeet(On_NPC.orig_UpdateCollision orig, NPC npc)
+        {
+            if (npc.ModNPC is not Massacre)
+            {
+                orig(npc);
+                return;
+            }
+
+            int bodyWidth = npc.width;
+            ResizeAroundCenter(npc, FootWidth);
+            orig(npc);
+            ResizeAroundCenter(npc, bodyWidth);
+        }
+
+        // oldPosition moves too, because melee sweeps read position - oldPosition as real travel.
+        private static void ResizeAroundCenter(NPC npc, int width)
+        {
+            float shift = (npc.width - width) * 0.5f;
+            npc.position.X += shift;
+            npc.oldPosition.X += shift;
+            npc.width = width;
+        }
+
+        // Glide over one-tile bumps and keep the feet on one-tile steps down instead of dropping off each one.
+        private void FollowGround()
+        {
+            if (NPC.noTileCollide || NPC.noGravity || NPC.velocity.Y < 0f)
+            {
+                return;
+            }
+
+            int bodyWidth = NPC.width;
+            ResizeAroundCenter(NPC, FootWidth);
+
+            Vector2 startPosition = NPC.position;
+            float startOffset = NPC.gfxOffY;
+            Collision.StepUp(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+
+            // Vanilla checks only a few rows of headroom. Cancel the step if it buried this tall body's upper part.
+            bool steppedUp = NPC.position.Y < startPosition.Y;
+            if (steppedUp && Collision.SolidCollision(NPC.position, NPC.width, NPC.height - 48))
+            {
+                NPC.position = startPosition;
+                NPC.gfxOffY = startOffset;
+            }
+
+            if (!steppedUp && NPC.velocity.Y == 0f)
+            {
+                Collision.StepDown(ref NPC.position, ref NPC.velocity, NPC.width, NPC.height, ref NPC.stepSpeed, ref NPC.gfxOffY);
+            }
+
+            ResizeAroundCenter(NPC, bodyWidth);
+        }
+
+        // First solid or platform row at or below startRow, or -1 if there is none within depth rows.
+        private static int FindFloor(int column, int startRow, int depth)
+        {
+            for (int row = startRow; row <= startRow + depth; row++)
+            {
+                if (!WorldGen.InWorld(column, row, 5))
+                {
+                    return -1;
+                }
+
+                Tile tile = Main.tile[column, row];
+                if (tile.HasUnactuatedTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                {
+                    return row;
+                }
+            }
+            return -1;
+        }
+
+        // Server only. Charge straight at the target: walk stairs, hop walls, leap gaps and drop off ledges.
+        // Sets routeTimer when the way is blocked, which hands movement to the shared pathfinder for a while.
+        private void PursueOnFoot(Player target, float speed, float acceleration)
+        {
+            float offset = target.Center.X - NPC.Center.X;
+            float gap = Math.Abs(offset);
+            int direction = 1;
+            if (offset < 0f)
+            {
+                direction = -1;
+            }
+            NPC.direction = direction;
+
+            if (NPC.velocity.Y != 0f)
+            {
+                // Vanilla zeroes X against a wall. Reapply it so the hop carries over the top.
+                if (hopSpeed != 0f)
+                {
+                    NPC.velocity.X = hopSpeed;
+                }
+                return;
+            }
+            hopSpeed = 0f;
+
+            // Directly below or above the target there is nothing to chase horizontally.
+            float rise = NPC.Bottom.Y - target.Bottom.Y;
+            if (gap < 96f && Math.Abs(rise) > 80f && target.velocity.Y == 0f)
+            {
+                routeTimer = RouteTicks;
+                return;
+            }
+
+            // 45 ticks without a tile of travel while still out of reach means the chase is blocked.
+            if (Math.Abs(NPC.Center.X - stuckCheckX) > 16f || gap < 160f)
+            {
+                stuckCheckX = NPC.Center.X;
+                stuckTicks = 0;
+            }
+            else
+            {
+                stuckTicks++;
+                if (stuckTicks > 45)
+                {
+                    stuckTicks = 0;
+                    routeTimer = RouteTicks;
+                    return;
+                }
+            }
+
+            // Hold at claw range. Step back when the target is under the body, where no attack can start.
+            int travel = direction;
+            if (gap < BackOffGap)
+            {
+                travel = -direction;
+                speed = WalkSpeed * 0.6f;
+            }
+            else if (gap < HoldGap)
+            {
+                NPC.velocity.X *= 0.8f;
+                return;
+            }
+
+            Vector2 footBox = NPC.Center - new Vector2(FootWidth * 0.5f, NPC.height * 0.5f);
+            float gravity = NPC.gravity;
+            int bodyAboveStep = NPC.height - 18; // One-tile steps are FollowGround's job
+            Vector2 ahead = footBox + new Vector2(travel * 14f, 0f);
+
+            // SolidCollision sees a sloped tile as a full block, so a walkable ramp would look like a wall.
+            // Allow one more tile of rise when the leading foot is on or just before a slope.
+            int leadColumn = (int)((NPC.Center.X + travel * (FootWidth * 0.5f + 13f)) / 16f);
+            int soleRow = (int)((NPC.Bottom.Y - 1f) / 16f);
+            for (int row = soleRow - 1; row <= soleRow; row++)
+            {
+                Tile lead = Main.tile[leadColumn, row];
+                if (lead.HasUnactuatedTile && lead.TopSlope)
+                {
+                    bodyAboveStep = NPC.height - 34;
+                }
+            }
+            if (Collision.SolidCollision(ahead, FootWidth, bodyAboveStep))
+            {
+                if (travel != direction)
+                {
+                    NPC.velocity.X = 0f;
+                    return;
+                }
+
+                // Raise the body a tile at a time. Stop at a low ceiling, or at the first height that clears the wall.
+                for (int tiles = 2; tiles <= MaxHopTiles; tiles++)
+                {
+                    Vector2 raised = new Vector2(0f, -tiles * 16f);
+                    if (Collision.SolidCollision(footBox + raised, FootWidth, bodyAboveStep))
+                    {
+                        break;
+                    }
+                    if (!Collision.SolidCollision(ahead + raised, FootWidth, bodyAboveStep))
+                    {
+                        float hopHeight = tiles * 16f + 14f;
+                        NPC.velocity.Y = -(float)Math.Sqrt(2f * gravity * hopHeight);
+                        hopSpeed = travel * Math.Max(speed, 3.5f);
+                        NPC.velocity.X = hopSpeed;
+                        NPC.netUpdate = true;
+                        return;
+                    }
+                }
+                NPC.velocity.X = 0f;
+                routeTimer = RouteTicks;
+                return;
+            }
+
+            int edgeColumn = (int)((NPC.Center.X + travel * (FootWidth * 0.5f + 8f)) / 16f);
+            int edgeFloor = FindFloor(edgeColumn, soleRow, 40);
+            bool ledge = edgeFloor < 0 || edgeFloor - soleRow > 4;
+            bool deadly = edgeFloor < 0 || Main.tile[edgeColumn, edgeFloor - 1].LiquidAmount > 0;
+            if (ledge && travel != direction)
+            {
+                NPC.velocity.X = 0f;
+                return;
+            }
+            if (ledge && rise > -24f)
+            {
+                // The target is level or higher, so look for a landing within 14 tiles before dropping in.
+                for (int tiles = 2; tiles <= 14; tiles++)
+                {
+                    int column = edgeColumn + travel * tiles;
+                    int landingRow = FindFloor(column, soleRow - 3, 6);
+                    if (landingRow < 0)
+                    {
+                        continue;
+                    }
+
+                    // Land two tiles past the lip so the whole foot box is supported.
+                    Vector2 landing = new Vector2((column + travel * 2) * 16f + 8f, landingRow * 16f);
+                    Vector2 landingBox = landing - new Vector2(FootWidth * 0.5f, NPC.height);
+                    if (Collision.SolidCollision(landingBox, FootWidth, bodyAboveStep))
+                    {
+                        continue;
+                    }
+
+                    float distance = Math.Abs(landing.X - NPC.Center.X);
+                    float flight = MathHelper.Clamp(distance / 7f, 30f, 60f);
+                    NPC.velocity.Y = (landing.Y - NPC.Bottom.Y) / flight - gravity * flight * 0.5f;
+                    hopSpeed = travel * distance / flight;
+                    NPC.velocity.X = hopSpeed;
+                    NPC.netUpdate = true;
+                    return;
+                }
+            }
+            if (ledge && deadly)
+            {
+                NPC.velocity.X = 0f;
+                routeTimer = RouteTicks;
+                return;
+            }
+
+            float wanted = travel * speed;
+            NPC.velocity.X += MathHelper.Clamp(wanted - NPC.velocity.X, -acceleration, acceleration);
+        }
+
+        // Find the ground under each paw, then lean and lower the body so all four legs can reach it.
+        // Paw heights are kept in world space, so a planted paw stays put while the body moves over it.
+        private void UpdateStance()
+        {
+            float soleY = NPC.Bottom.Y + NPC.gfxOffY;
+            bool supported = !Airborne && !NPC.noTileCollide;
+            int[] pose = joints[PoseIndex()];
+            int firstRow = (int)((NPC.Bottom.Y - 1f) / 16f) - 3;
+            Span<float> pawX = stackalloc float[4];
+
+            for (int leg = 0; leg < 4; leg++)
+            {
+                Vector2 sole = HindSole;
+                if (leg % 2 == 1)
+                {
+                    sole = ForeSole;
+                }
+                float ankleAngle = MathHelper.ToRadians(pose[leg * 9 + 8]);
+                pawX[leg] = pose[leg * 9 + 6] + sole.RotatedBy(ankleAngle).X;
+                if (leg % 2 == 1)
+                {
+                    pawX[leg] += ForePullBack;
+                }
+
+                // In the air the legs ease back to their drawn pose, relative to the moving body.
+                float targetFloor = soleY + (pawFloor[leg] - stanceBase) * 0.8f;
+                float targetTilt = 0f;
+                if (supported)
+                {
+                    // Probe 10px either side of the paw. Index 0 is the toe side.
+                    Span<float> surface = stackalloc float[2];
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float probeX = NPC.Center.X - facing * (pawX[leg] - 10f + side * 20f) * NPC.scale;
+                        probeX += NPC.velocity.X; // The body still moves this far before it is drawn
+                        int column = (int)(probeX / 16f);
+                        int row = FindFloor(column, firstRow, 10); // Going down, the fore paws are 5 rows below the box
+
+                        // A wall above knee height or an open drop gives no footing. Keep that side level.
+                        surface[side] = NPC.Bottom.Y;
+                        if (row <= firstRow)
+                        {
+                            continue;
+                        }
+
+                        surface[side] = row * 16f;
+                        Tile tile = Main.tile[column, row];
+                        float across = probeX - column * 16f;
+                        if (tile.IsHalfBlock)
+                        {
+                            surface[side] += 8f;
+                        }
+                        else if (tile.Slope == SlopeType.SlopeDownLeft)
+                        {
+                            surface[side] += across;
+                        }
+                        else if (tile.Slope == SlopeType.SlopeDownRight)
+                        {
+                            surface[side] += 16f - across;
+                        }
+                    }
+
+                    // Favour the higher side, so a paw across a stair edge rests on it instead of sinking in.
+                    float highest = Math.Min(surface[0], surface[1]);
+                    targetFloor = (surface[0] + surface[1] + highest * 2f) * 0.25f;
+                    targetTilt = MathHelper.Clamp((float)Math.Atan2(surface[1] - surface[0], 20f), -0.65f, 0.65f);
+                }
+
+                // Rise faster than it falls, so a stepping paw does not cut through a stair.
+                float follow = 0.35f;
+                if (targetFloor < pawFloor[leg])
+                {
+                    follow = 0.6f;
+                }
+                if (!supported || Math.Abs(targetFloor - pawFloor[leg]) > 72f)
+                {
+                    follow = 1f; // Airborne easing is already in the target. A bigger jump is a spawn or teleport
+                }
+                pawFloor[leg] = MathHelper.Lerp(pawFloor[leg], targetFloor, follow);
+                pawTilt[leg] = MathHelper.Lerp(pawTilt[leg], targetTilt, 0.35f);
+            }
+            stanceBase = soleY;
+
+            float hindFloor = (pawFloor[0] + pawFloor[2]) * 0.5f;
+            float foreFloor = (pawFloor[1] + pawFloor[3]) * 0.5f;
+            float targetPitch = 0f;
+            float targetSink = 0f;
+            if (supported)
+            {
+                float hindX = (pawX[0] + pawX[2]) * 0.5f;
+                float foreX = (pawX[1] + pawX[3]) * 0.5f;
+                float legSpan = Math.Max(40f, hindX - foreX) * NPC.scale;
+                float slope = (float)Math.Atan2(hindFloor - foreFloor, legSpan);
+                targetPitch = MathHelper.Clamp(slope * 0.75f, -MaxPitch, MaxPitch);
+
+                // The hind legs are almost straight in the art. Crouch toward the lower one so it can reach.
+                float lowest = Math.Max(pawFloor[0], pawFloor[2]);
+                targetSink = MathHelper.Lerp(hindFloor, lowest, 0.9f) - soleY;
+                targetSink = MathHelper.Clamp(targetSink, -12f, MaxBodySink);
+            }
+            pitch = MathHelper.Lerp(pitch, targetPitch, 0.15f);
+            footSink = MathHelper.Lerp(footSink, targetSink, 0.2f);
+        }
+
+        // Carry a point of the drawn body through the current lean and crouch. Unscaled, from the feet, facing left.
+        private Vector2 OnBody(Vector2 point)
+        {
+            Vector2 offset = (point - PitchPivot).RotatedBy(pitch);
+            return PitchPivot + offset + new Vector2(0f, footSink / NPC.scale);
+        }
+
+        // Bend one leg to put its paw on the ground found by UpdateStance. Fills hip, knee and ankle points and
+        // the angles of the three pieces. On flat ground this returns the authored pose unchanged.
+        private void PoseLeg(int leg, int pose, Span<Vector2> points, Span<float> angles)
+        {
+            int[] authored = joints[pose];
+            Span<Vector2> drawn = stackalloc Vector2[3];
+            for (int i = 0; i < 3; i++)
+            {
+                int start = leg * 9 + i * 3;
+                drawn[i] = new Vector2(authored[start], authored[start + 1]);
+                angles[i] = MathHelper.ToRadians(authored[start + 2]);
+            }
+
+            bool fore = leg % 2 == 1;
+            Vector2 sole = HindSole;
+            if (fore)
+            {
+                sole = ForeSole;
+            }
+            Vector2 contact = drawn[2] + sole.RotatedBy(angles[2]);
+            float lift = -contact.Y;
+            float groundAngle = angles[2];
+
+            // The forearms hang clear of the ground while standing and walking. On a slope they come down and climb:
+            // each paw pulls back on the ground for half the stride, then arcs forward 14px high.
+            if (fore && pose < 2 * Columns)
+            {
+                float climb = MathHelper.Clamp(Math.Abs(pitch) / ClimbPitch, 0f, 1f);
+                float climbLift = 0f;
+                if (pose >= Columns)
+                {
+                    int pullStart = 1;
+                    if (leg == 3)
+                    {
+                        pullStart = 7;
+                    }
+                    int phase = (pose + Columns - pullStart) % Columns;
+                    if (phase > 6)
+                    {
+                        climbLift = 14f * (float)Math.Sin(MathHelper.Pi * (phase - 6) / 6f);
+                    }
+                }
+                lift = MathHelper.Lerp(lift, climbLift, climb);
+                groundAngle *= 1f - climb;
+            }
+
+            // A paw raised over 44px, such as a cocked claw, moves with the body. Under 16px it follows the ground.
+            float grounded = MathHelper.Clamp((44f - lift) / 28f, 0f, 1f);
+            float floor = (pawFloor[leg] - NPC.Bottom.Y - NPC.gfxOffY) / NPC.scale;
+            groundAngle += pawTilt[leg];
+            Vector2 groundAnkle = new Vector2(contact.X, floor - lift) - sole.RotatedBy(groundAngle);
+            if (fore)
+            {
+                groundAnkle.X += ForePullBack;
+            }
+
+            Vector2 ankle = Vector2.Lerp(OnBody(drawn[2]), groundAnkle, grounded);
+            points[0] = OnBody(drawn[0]);
+            angles[2] = MathHelper.Lerp(angles[2] + pitch, groundAngle, grounded);
+
+            // Two-bone solve with the authored bone lengths. Knees bend forward and elbows bend back.
+            Vector2 drawnUpper = drawn[1] - drawn[0];
+            Vector2 drawnLower = drawn[2] - drawn[1];
+            float upper = drawnUpper.Length();
+            float lower = drawnLower.Length();
+            Vector2 reach = ankle - points[0];
+            float distance = MathHelper.Clamp(reach.Length(), Math.Abs(upper - lower) + 4f, upper + lower);
+            Vector2 toAnkle = reach.SafeNormalize(Vector2.UnitY);
+            float cosine = (upper * upper + distance * distance - lower * lower) / (2f * upper * distance);
+            float bend = (float)Math.Acos(MathHelper.Clamp(cosine, -1f, 1f));
+            if (fore)
+            {
+                bend = -bend;
+            }
+            points[1] = points[0] + toAnkle.RotatedBy(bend) * upper;
+            points[2] = points[0] + toAnkle * distance;
+            angles[0] += (points[1] - points[0]).ToRotation() - drawnUpper.ToRotation();
+            angles[1] += (points[2] - points[1]).ToRotation() - drawnLower.ToRotation();
         }
 
         public override void SetStaticDefaults()
@@ -146,11 +628,14 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             NPC.buffImmune[BuffID.Confused] = true;
 
             var fighter = NPC.GetGlobalNPC<tsorcRevampGlobalNPC>();
-            fighter.NavSearchRadius = 24;
+            fighter.NavSearchRadius = RouteRadius;
             fighter.MaxJumpPower = 10f;
             fighter.MaxJumpBoost = 6f;
-            fighter.KiteRangeMin = 14f;
-            fighter.KiteRangeMax = 32f;
+            // Only used while no route exists. Stay close enough to resume the chase.
+            fighter.KiteRangeMin = 6f;
+            fighter.KiteRangeMax = 14f;
+            fighter.BeastStaleWanderTicks = int.MaxValue; // Never lose interest in a target it can still see
+            fighter.BeastSinkMaxTiles = 0; // UpdateStance replaces the shared sink
             fighter.PatrolMode = PatrolMode.Wander;
             fighter.BeastRetreatSpeedCalm = 2f;
             fighter.BeastRetreatSpeedHit = WalkSpeed;
@@ -224,6 +709,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             var fighter = npc.GetGlobalNPC<tsorcRevampGlobalNPC>();
             fighter.AttackTelegraphing = false;
             fighter.AttackCommitted = false;
+            NPC.noTileCollide = false; // Navigation may have been pushing through a thin wall
             if (Main.netMode != NetmodeID.MultiplayerClient)
             {
                 Begin(Move.Pursuit);
@@ -279,18 +765,61 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 {
                     float speed = WalkSpeed;
                     float acceleration = 1.5f;
-                    if (NPC.life < NPC.lifeMax * 0.2f)
+                    bool enraged = NPC.life < NPC.lifeMax * 0.2f;
+                    if (enraged)
                     {
                         speed = EnragedWalkSpeed;
                         acceleration = 2.1f;
                     }
 
+                    // Break into a run when the target is far away, and settle back to a walk near attack range.
+                    float targetGap = Math.Abs(target.Center.X - NPC.Center.X);
+                    if (targetGap > RunStartGap)
+                    {
+                        running = true;
+                    }
+                    else if (targetGap < RunStopGap)
+                    {
+                        running = false;
+                    }
+                    if (running && move == Move.Pursuit)
+                    {
+                        speed = RunSpeed;
+                        acceleration = 0.35f;
+                        if (enraged)
+                        {
+                            speed = EnragedRunSpeed;
+                        }
+                    }
+
                     int oldFacing = facing;
+                    int bodyWidth = NPC.width;
+                    Vector2 oldVelocity = NPC.velocity;
+                    routeTimer = Math.Max(0, routeTimer - 1);
+
+                    // A zero radius turns the pathfinder off while the direct chase is working.
+                    // FighterAI still owns targeting, give-up, teleports and evasion.
+                    bool onFoot = routeTimer == 0 && !NPC.noTileCollide;
+                    fighter.NavSearchRadius = RouteRadius;
+                    if (onFoot)
+                    {
+                        fighter.NavSearchRadius = 0;
+                    }
+                    ResizeAroundCenter(NPC, FootWidth);
                     tsorcRevampAIs.FighterAI(NPC, topSpeed: speed, acceleration: acceleration, canPounce: false,
                         canDodgeroll: false, canTeleport: true, minSurfaceWidth: 4, canWalkBackwards: true);
+                    ResizeAroundCenter(NPC, bodyWidth);
                     if (!NPC.HasValidTarget)
                     {
                         return;
+                    }
+
+                    if (onFoot && fighter.PursuitState == PursuitState.Pursue && !fighter.Fleeing && !fighter.InEvasion
+                        && fighter.TeleportCountdown == 0 && fighter.TeleportAppearanceTimer == 0)
+                    {
+                        NPC.velocity = oldVelocity;
+                        NPC.noTileCollide = false;
+                        PursueOnFoot(Main.player[NPC.target], speed, acceleration);
                     }
 
                     // Fighter speed includes personality and world scaling. Cap grounded travel
@@ -307,12 +836,15 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                         NPC.netUpdate = true;
                     }
 
-                    if (move == Move.Pursuit && pause == 0 && NPC.velocity.Y == 0f && !fighter.Fleeing
+                    if (move == Move.Pursuit && pause == 0 && NPC.velocity.Y == 0f && !NPC.noTileCollide && !fighter.Fleeing
                         && !fighter.InEvasion && fighter.TeleportCountdown == 0 && fighter.TeleportAppearanceTimer == 0)
                     {
                         SelectMove(target);
                     }
                 }
+
+                // Clients run this too, so stairs do not stop them between position updates.
+                FollowGround();
             }
 
             NPC.spriteDirection = facing;
@@ -376,6 +908,15 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 
             if (NPC.velocity.Y != 0f)
             {
+                fallTicks++;
+            }
+            else
+            {
+                fallTicks = 0;
+            }
+
+            if (Airborne)
+            {
                 landing = 6;
             }
             else if (landing > 0)
@@ -384,12 +925,13 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             }
 
             float strideLength = 96f;
-            if (move == Move.PursuitCharge)
+            if (move == Move.PursuitCharge || Math.Abs(NPC.velocity.X) > RunPoseSpeed)
             {
                 strideLength = 144f;
             }
             stride += Math.Abs(NPC.velocity.X) / (strideLength * NPC.scale);
             stride %= 1f;
+            UpdateStance();
         }
 
         private void SelectMove(Player target)
@@ -415,7 +957,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             }
 
             if (clear && height <= 64f && gap >= 150f && gap <= 410f && leapCooldown == 0 && !NPC.wet
-                && !Collision.SolidCollision(NPC.position - new Vector2(0f, 90f), NPC.width, NPC.height))
+                && !Collision.SolidCollision(NPC.Center - new Vector2(FootWidth * 0.5f, NPC.height * 0.5f + 90f), FootWidth, NPC.height))
             {
                 options[count] = Move.LeapingRake;
                 count++;
@@ -537,9 +1079,11 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             bool stopped = elapsed >= ChargeTell + chargeTicks;
             if (authority && !stopped)
             {
-                Vector2 probe = NPC.Bottom + new Vector2(facing * 54f - 4f, -2f);
-                bool groundAhead = Collision.SolidCollision(probe, 8, 24, true);
-                stopped = NPC.collideX || NPC.velocity.Y != 0f || !groundAhead;
+                // Look just past the leading foot and two tiles down, so steps are fine but a ledge stops the pass.
+                // Under 4px per tick of fall is a step down, not a drop.
+                Vector2 probe = NPC.Bottom + new Vector2(facing * 40f - 4f, -2f);
+                bool groundAhead = Collision.SolidCollision(probe, 8, 36, true);
+                stopped = NPC.collideX || Math.Abs(NPC.velocity.Y) > 4f || !groundAhead;
             }
             if (stopped)
             {
@@ -552,6 +1096,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             }
 
             NPC.velocity.X = facing * ChargeSpeed;
+            FollowGround();
             if (!Main.dedServ)
             {
                 int running = elapsed - ChargeTell;
@@ -685,7 +1230,8 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                     if (NPC.velocity.Y >= 0f && elapsed < LeapTell)
                     {
                         float drop = NPC.velocity.Y * 4f + NPC.gravity * 10f + 1f;
-                        Vector2 floor = Collision.TileCollision(NPC.position, new Vector2(0f, drop), NPC.width, NPC.height);
+                        Vector2 floor = Collision.TileCollision(
+                            NPC.position + new Vector2((NPC.width - FootWidth) * 0.5f, 0f), new Vector2(0f, drop), FootWidth, NPC.height);
                         if (floor.Y < drop || NPC.collideY)
                         {
                             elapsed = LeapTell;
@@ -1146,7 +1692,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 }
                 return 34;
             }
-            if (move == Move.ChargeRecovery && NPC.velocity.Y == 0f)
+            if (move == Move.ChargeRecovery && !Airborne)
             {
                 if (elapsed < 12)
                 {
@@ -1158,7 +1704,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 }
                 return 0;
             }
-            if (NPC.velocity.Y != 0f)
+            if (Airborne)
             {
                 if (NPC.velocity.Y < -5f)
                 {
@@ -1183,6 +1729,10 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 return 35 - (landing - 1) / 2;
             }
             int frame = (int)(stride * Columns);
+            if (Math.Abs(NPC.velocity.X) > RunPoseSpeed)
+            {
+                return 36 + frame;
+            }
             if (Math.Abs(NPC.velocity.X) > 0.1f)
             {
                 return 12 + frame;
@@ -1198,29 +1748,27 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             {
                 index = 0;
             }
-            Vector2 offset = new Vector2(facing * points[index], points[index + 1]);
-            return NPC.Bottom + Vector2.UnitY * NPC.gfxOffY + offset * NPC.scale;
+            Vector2 point = new Vector2(-points[index], points[index + 1]);
+            if (mouth)
+            {
+                point = OnBody(point);
+            }
+            else
+            {
+                // The talons turn with the near fore paw.
+                Span<Vector2> legPoints = stackalloc Vector2[3];
+                Span<float> legAngles = stackalloc float[3];
+                PoseLeg(3, pose, legPoints, legAngles);
+                Vector2 drawnAnkle = new Vector2(joints[pose][33], joints[pose][34]);
+                float turn = legAngles[2] - MathHelper.ToRadians(joints[pose][35]);
+                point = legPoints[2] + (point - drawnAnkle).RotatedBy(turn);
+            }
+            point.X *= -facing;
+            return NPC.Bottom + Vector2.UnitY * NPC.gfxOffY + point * NPC.scale;
         }
 
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
         {
-            int pose = PoseIndex();
-            Texture2D texture = TextureAssets.Npc[Type].Value;
-            Rectangle source = new Rectangle(0, pose * CellHeight, CellWidth, CellHeight);
-            if (pose >= Columns)
-            {
-                texture = motion.Value;
-                source.X = pose % Columns * CellWidth;
-                source.Y = (pose / Columns - 1) * CellHeight;
-            }
-
-            SpriteEffects effects = SpriteEffects.None;
-            Vector2 origin = FootAnchor;
-            if (facing == 1)
-            {
-                effects = SpriteEffects.FlipHorizontally;
-                origin.X = CellWidth - origin.X;
-            }
             Vector2 position = NPC.Bottom - screenPos + Vector2.UnitY * NPC.gfxOffY;
             if (move == Move.RainOfFire)
             {
@@ -1240,12 +1788,60 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 for (int i = 0; i < 6 && intensity > 0f; i++)
                 {
                     Vector2 offset = new Vector2(6f, 0f).RotatedBy(MathHelper.TwoPi * i / 6f);
-                    spriteBatch.Draw(texture, position + offset, source, glow, NPC.rotation, origin, NPC.scale, effects, 0f);
+                    DrawAnimal(spriteBatch, position + offset, glow);
                 }
             }
-            Color color = NPC.GetAlpha(drawColor);
-            spriteBatch.Draw(texture, position, source, color, NPC.rotation, origin, NPC.scale, effects, 0f);
+            DrawAnimal(spriteBatch, position, NPC.GetAlpha(drawColor));
             return false;
+        }
+
+        // Far legs, then the body, then near legs. Leg joints snap to the 2px sprite grid, as the art was authored.
+        private void DrawAnimal(SpriteBatch spriteBatch, Vector2 feet, Color color)
+        {
+            int pose = PoseIndex();
+            Vector2 mirror = new Vector2(-facing, 1f) * NPC.scale;
+            SpriteEffects effects = SpriteEffects.None;
+            Vector2 bodyOrigin = FootAnchor + PitchPivot;
+            if (facing == 1)
+            {
+                effects = SpriteEffects.FlipHorizontally;
+                bodyOrigin.X = CellWidth - bodyOrigin.X;
+            }
+
+            Texture2D legTexture = legPieces.Value;
+            Vector2 legOrigin = new Vector2(LegCell * 0.5f);
+            Span<Vector2> points = stackalloc Vector2[3];
+            Span<float> angles = stackalloc float[3];
+            for (int leg = 0; leg < 4; leg++)
+            {
+                if (leg == 2)
+                {
+                    Rectangle bodySource = new Rectangle(pose % Columns * CellWidth, pose / Columns * CellHeight, CellWidth, CellHeight);
+                    Vector2 bodyPoint = PitchPivot + new Vector2(0f, (float)Math.Floor(footSink / 2f + 0.5f) * 2f / NPC.scale);
+                    spriteBatch.Draw(motion.Value, feet + bodyPoint * mirror, bodySource, color, -facing * pitch,
+                        bodyOrigin, NPC.scale, effects, 0f);
+                }
+
+                PoseLeg(leg, pose, points, angles);
+                for (int layer = 0; layer < 3; layer++)
+                {
+                    // Paw at the back. The hind thigh covers the shin, while the forearm covers the shoulder.
+                    int piece = 2 - layer;
+                    if (leg % 2 == 1 && layer > 0)
+                    {
+                        piece = layer - 1;
+                    }
+
+                    int angleIndex = (int)Math.Floor(MathHelper.ToDegrees(angles[piece]) * LegAngles / 360f + 0.5f);
+                    angleIndex = (angleIndex % LegAngles + LegAngles) % LegAngles;
+                    int cell = (leg * 3 + piece) * LegAngles + angleIndex;
+                    Rectangle source = new Rectangle(cell % LegColumns * LegCell, cell / LegColumns * LegCell, LegCell, LegCell);
+                    Vector2 joint = points[piece];
+                    joint.X = (float)Math.Floor(joint.X / 2f + 0.5f) * 2f;
+                    joint.Y = (float)Math.Floor(joint.Y / 2f + 0.5f) * 2f;
+                    spriteBatch.Draw(legTexture, feet + joint * mirror, source, color, 0f, legOrigin, NPC.scale, effects, 0f);
+                }
+            }
         }
 
         public override void HitEffect(NPC.HitInfo hit)

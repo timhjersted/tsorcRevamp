@@ -3,9 +3,10 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir
 {
-    class LichKingSerpentBody : ModNPC
+    [LegacyName("LichKingSerpentBody")]
+    class NahdirSerpentBody : ModNPC
     {
         public override void SetStaticDefaults()
         {
@@ -42,7 +43,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.behindTiles = true;
             NPC.value = 460;
             bodyTypes = new int[43];
-            int bodyID = ModContent.NPCType<LichKingSerpentBody>();
+            int bodyID = ModContent.NPCType<NahdirSerpentBody>();
             for (int i = 0; i < 43; i++)
             {
                 bodyTypes[i] = bodyID;
@@ -58,7 +59,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
         public override void AI()
         {
 
-            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<LichKingSerpentHead>(), bodyTypes, ModContent.NPCType<LichKingSerpentTail>(), 45, .8f, 22, 0.25f, false, false, false, true, true);
+            tsorcRevampGlobalNPC.AIWorm(NPC, ModContent.NPCType<NahdirSerpentHead>(), bodyTypes, ModContent.NPCType<NahdirSerpentTail>(), 45, .8f, 22, 0.25f, false, false, false, true, true);
         }
         public override bool CheckActive()
         {
@@ -72,8 +73,8 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
                 if (!Main.dedServ)
                 {
                     Vector2 vector8 = new Vector2(NPC.position.X + (NPC.width * 0.5f), NPC.position.Y + (NPC.height / 2));
-                    Gore.NewGore(NPC.GetSource_Death(), vector8, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Lich King Serpent Body Gore").Type, 1f);
-                    Gore.NewGore(NPC.GetSource_Death(), vector8, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Lich King Serpent Body Gore").Type, 1f);
+                    Gore.NewGore(NPC.GetSource_Death(), vector8, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Nahdir Serpent Body Gore").Type, 1f);
+                    Gore.NewGore(NPC.GetSource_Death(), vector8, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Nahdir Serpent Body Gore").Type, 1f);
                 }
             }
         }

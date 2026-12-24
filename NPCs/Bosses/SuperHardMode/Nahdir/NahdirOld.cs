@@ -16,10 +16,11 @@ using tsorcRevamp.Content.Projectiles.Enemy.Triad;
 using tsorcRevamp.Content.Projectiles.VFX;
 using tsorcRevamp.Utilities;
 
-namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
+namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Nahdir
 {
     [AutoloadBossHead]
-    class EarthFiendLichOld : ModNPC
+    [LegacyName("EarthFiendLichOld")]
+    class NahdirOld : ModNPC
     {
         int skullDamage = 50;
         int ichorDamage = 60;
@@ -56,7 +57,7 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
             NPC.boss = true;
             NPC.value = 600000;
             NPC.rarity = 35;
-            despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.EarthFiendLich.DespawnHandler"), Color.DarkGreen, DustID.GreenFairy);
+            despawnHandler = new NPCDespawnHandler(LangUtils.GetTextValue("NPCs.Nahdir.DespawnHandler"), Color.DarkGreen, DustID.GreenFairy);
 
         }
         public float ProjectileTimer
@@ -595,9 +596,9 @@ namespace tsorcRevamp.NPCs.Bosses.SuperHardMode.Fiends
 
             if (!Main.dedServ)
             {
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Earth Fiend Lich Gore 1").Type, 1.2f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Earth Fiend Lich Gore 2").Type, 1.2f);
-                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Earth Fiend Lich Gore 2").Type, 1.2f);
+                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Nahdir Gore 1").Type, 1.2f);
+                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Nahdir Gore 2").Type, 1.2f);
+                Gore.NewGore(NPC.GetSource_Death(), NPC.position, new Vector2((float)Main.rand.Next(-30, 31) * 0.2f, (float)Main.rand.Next(-30, 31) * 0.2f), Mod.Find<ModGore>("Nahdir Gore 2").Type, 1.2f);
             }
 
             if (Main.netMode != NetmodeID.MultiplayerClient)

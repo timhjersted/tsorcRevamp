@@ -6,6 +6,13 @@ using Terraria.ID;
 
 namespace tsorcRevamp
 {
+    ///<summary>Opt-in for floaters that touch terrain with a smaller box than their hitbox, so they snag less: the hitbox
+    ///rounded down to whole tiles, minus 4px of slack, centred. Applied by MethodSwaps to vanilla's tile collision, which
+    ///RunLargeBody also reads, so routes and collision always agree. Hits on and by the NPC still use the full hitbox.</summary>
+    public interface ISmallTerrainBody
+    {
+    }
+
     ///<summary>
     ///Reusable movement AI for HOVERING FLOATERS — demon-eye / hummingbird enemies that drift, can fully
     ///stop and hover, and move in any direction (unlike forward-flyers that must keep momentum, or ground
@@ -30,6 +37,11 @@ namespace tsorcRevamp
             public float Bob;
             public int StuckTimer;
             public Vector2 LastCenter;
+
+            // RunLargeBody only.
+            public Vector2 StandoffDirection; // target -> hover spot it is committed to; Zero = none
+            public int DirectRouteTicks;      // consecutive ticks a straight flight to the hover spot has been open
+            public Point PathGoal;            // target tile the current path was planned for
         }
 
         ///<summary>Steer <paramref name="self"/> toward <paramref name="target"/>, hovering in
@@ -101,14 +113,232 @@ namespace tsorcRevamp
             return los;
         }
 
+        ///<summary>Run for floaters wider than a tile: every route and hover spot is checked against the box the floater really
+        ///collides with, so it never picks a gap it cannot fit through. Walks round to another standoff angle when the straight
+        ///one is walled off. Commits to a hover spot, a route and a switch between them, so it does not jitter at corners.
+        ///The owner must fall through platforms (NPC: CanFallThroughPlatforms => true).
+        ///Returns true with a clear sightline to the target.</summary>
+        public static bool RunLargeBody(Entity self, Entity target, FloaterState state, float topSpeed, float acceleration,
+            float hoverMin, float hoverMax, int navRadius = 40, float bobAmplitude = 10f, float driftAmount = 22f)
+        {
+            Vector2 bodyPosition = self.position;
+            int bodyWidth = self.width;
+            int bodyHeight = self.height;
+            if (self is NPC npc)
+            {
+                npc.GetTileCollisionParameters(out bodyPosition, out bodyWidth, out bodyHeight);
+            }
+
+            Vector2 bodyCenter = bodyPosition + new Vector2(bodyWidth, bodyHeight) * 0.5f;
+            Vector2 toTarget = target.Center - bodyCenter;
+            float distance = toTarget.Length();
+            bool lineOfSight = Collision.CanHitLine(self.Center, 1, 1, target.Center, 1, 1);
+
+            state.Bob += 0.06f;
+            Vector2 drift = new Vector2((float)Math.Cos(state.Bob * 0.7f) * driftAmount, (float)Math.Sin(state.Bob) * bobAmplitude);
+
+            // Hover spot: keep flying to the committed one while it works. Otherwise mid-band on the sightline, then fanned
+            // out 25 degrees at a time to either side, until one has a clear shot and the body can fly straight to it.
+            bool hoverSpotFound = false;
+            Vector2 desired = bodyCenter;
+
+            if (lineOfSight)
+            {
+                Vector2 awayFromTarget = -toTarget.SafeNormalize(Vector2.UnitX);
+                float standoff = (hoverMin + hoverMax) * 0.5f;
+
+                for (int i = -1; i < 11 && !hoverSpotFound; i++)
+                {
+                    Vector2 direction = state.StandoffDirection;
+                    if (i >= 0)
+                    {
+                        float fanDegrees = (i + 1) / 2 * 25f;
+                        if (i % 2 == 0)
+                        {
+                            fanDegrees = -fanDegrees;
+                        }
+
+                        direction = awayFromTarget.RotatedBy(MathHelper.ToRadians(fanDegrees));
+                    }
+                    else if (direction == Vector2.Zero)
+                    {
+                        continue;
+                    }
+
+                    Vector2 spot = target.Center + direction * standoff;
+                    bool clearShot = Collision.CanHitLine(spot, 1, 1, target.Center, 1, 1);
+
+                    if (clearShot && BodyCanFlyStraight(bodyPosition, bodyWidth, bodyHeight, spot))
+                    {
+                        hoverSpotFound = true;
+                        desired = spot + drift;
+
+                        // Only an off-angle spot needs committing to. Once there, the plain sightline spot takes over.
+                        bool offAngle = i != 0;
+                        bool arrived = Vector2.Distance(bodyCenter, spot) < 48f;
+                        state.StandoffDirection = Vector2.Zero;
+                        if (offAngle && !arrived)
+                        {
+                            state.StandoffDirection = direction;
+                        }
+                    }
+                }
+            }
+
+            if (!hoverSpotFound)
+            {
+                state.StandoffDirection = Vector2.Zero;
+            }
+
+            // Leave a route only after 10 straight ticks of open flight. Peeking round a corner opens and shuts it every tick.
+            bool canHover = hoverSpotFound || (lineOfSight && distance <= hoverMax);
+            if (canHover)
+            {
+                state.DirectRouteTicks++;
+            }
+            else
+            {
+                state.DirectRouteTicks = 0;
+            }
+
+            bool onRoute = false;
+            bool liningUp = false;
+
+            if (canHover && (state.Path == null || state.DirectRouteTicks >= 10))
+            {
+                // Settled, or cornered inside the band with nowhere better: desired is then its own centre, so it holds.
+                state.Path = null;
+                state.ReplanTimer = 0;
+            }
+            else
+            {
+                // The footprint is the box rounded up to whole tiles, so any tile spot the A* allows really fits.
+                int footprintWidth = (int)Math.Ceiling(bodyWidth / Tile);
+                int footprintHeight = (int)Math.Ceiling(bodyHeight / Tile);
+                Vector2 footprintCenter = new Vector2(footprintWidth, footprintHeight) * Tile * 0.5f;
+                Point goal = target.position.ToTileCoordinates();
+
+                if (state.ReplanTimer > 0)
+                {
+                    state.ReplanTimer--;
+                }
+
+                bool routeOutdated = state.Path == null;
+                if (state.Path != null)
+                {
+                    int goalShift = Math.Abs(goal.X - state.PathGoal.X) + Math.Abs(goal.Y - state.PathGoal.Y);
+                    Vector2 routeEnd = state.Path[state.Path.Count - 1].ToVector2() * Tile + footprintCenter;
+                    routeOutdated = goalShift >= 4 || Vector2.Distance(bodyCenter, routeEnd) < 24f;
+                }
+
+                // Replan at most twice a second, and only for a reason: swapping between two equally long routes looks like
+                // dithering. A failed search is not retried every tick either, as it can visit 5000 tiles.
+                if (routeOutdated && state.ReplanTimer <= 0)
+                {
+                    Vector2 footprintTopLeft = (bodyCenter - footprintCenter) / Tile;
+                    Point start = new Point((int)Math.Round(footprintTopLeft.X), (int)Math.Round(footprintTopLeft.Y));
+                    start = NearestFit(start, footprintWidth, footprintHeight, 1);
+
+                    state.Path = FindFlyingPath(start, goal, navRadius, footprintWidth, footprintHeight, wholeBodyDiagonals: true);
+                    if (state.Path != null)
+                    {
+                        // Keep the start: when it sits off the tile grid, lining up there first makes the first move clear.
+                        state.Path.Insert(0, start);
+                    }
+
+                    state.PathGoal = goal;
+                    state.PathIndex = 0;
+                    state.ReplanTimer = 30;
+                }
+
+                desired = bodyCenter;
+
+                if (state.Path != null)
+                {
+                    // Cut to the farthest of the next 12 waypoints the body can reach in a straight line, instead of
+                    // creeping tile to tile. None reachable: line up exactly on the current one, which opens the next.
+                    int farthestIndex = Math.Min(state.PathIndex + 12, state.Path.Count - 1);
+                    for (int i = farthestIndex; i > state.PathIndex; i--)
+                    {
+                        Vector2 candidate = state.Path[i].ToVector2() * Tile + footprintCenter;
+                        if (BodyCanFlyStraight(bodyPosition, bodyWidth, bodyHeight, candidate))
+                        {
+                            state.PathIndex = i;
+                            break;
+                        }
+                    }
+
+                    desired = state.Path[state.PathIndex].ToVector2() * Tile + footprintCenter;
+                    onRoute = state.PathIndex < state.Path.Count - 1;
+                    liningUp = onRoute && Vector2.Distance(bodyCenter, desired) < 48f;
+                }
+            }
+
+            // Ease toward the desired point. Mid-route keeps top speed; hovering and the last leg slow down on arrival.
+            // Lining up at a tight corner brakes harder and steers sharper, or momentum would carry it past and back.
+            Vector2 seek = desired - bodyCenter;
+            float seekDistance = seek.Length();
+            float speed = MathHelper.Min(seekDistance * 0.06f, topSpeed);
+            float steering = acceleration;
+            if (liningUp)
+            {
+                speed = MathHelper.Min(seekDistance * 0.12f, topSpeed);
+                steering = MathHelper.Max(acceleration, 0.25f);
+            }
+            else if (onRoute)
+            {
+                speed = topSpeed;
+            }
+
+            Vector2 wantedVelocity = seek.SafeNormalize(Vector2.Zero) * speed;
+            self.velocity = Vector2.Lerp(self.velocity, wantedVelocity, steering);
+
+            // Only count as stuck while it still has somewhere to go, or a calm hover would get shoved around.
+            if (onRoute || seekDistance > 48f)
+            {
+                bool shovedFree = HandleStuck(self, state);
+                if (shovedFree)
+                {
+                    state.Path = null;
+                    state.StandoffDirection = Vector2.Zero;
+                }
+            }
+            else
+            {
+                state.StuckTimer = 0;
+            }
+
+            state.LastCenter = self.Center;
+            return lineOfSight;
+        }
+
+        // Sweeps the terrain box to a destination centre in 12px steps (under one tile, so no wall is skipped).
+        // Platforms do not block, matching the A*.
+        static bool BodyCanFlyStraight(Vector2 bodyPosition, int bodyWidth, int bodyHeight, Vector2 destinationCenter)
+        {
+            Vector2 travel = destinationCenter - bodyPosition - new Vector2(bodyWidth, bodyHeight) * 0.5f;
+            int steps = Math.Max(1, (int)Math.Ceiling(travel.Length() / 12f));
+
+            for (int i = 1; i <= steps; i++)
+            {
+                Vector2 sweptPosition = bodyPosition + travel * (i / (float)steps);
+                if (Collision.SolidCollision(sweptPosition, bodyWidth, bodyHeight))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         // Pressed against terrain (barely moved for a while though it wants to): give a perpendicular nudge
-        // and force a replan so it tries a new route.
-        static void HandleStuck(Entity self, FloaterState s)
+        // and force a replan so it tries a new route. Returns true on the tick it does.
+        static bool HandleStuck(Entity self, FloaterState s)
         {
             if (self.velocity.Length() > 0.6f && Vector2.Distance(self.Center, s.LastCenter) > 1.5f)
             {
                 s.StuckTimer = 0;
-                return;
+                return false;
             }
             s.StuckTimer++;
             if (s.StuckTimer > 40)
@@ -121,7 +351,11 @@ namespace tsorcRevamp
                 {
                     self.velocity += new Vector2(Main.rand.NextFloat(-3f, 3f), Main.rand.NextFloat(-4f, -1f));
                 }
+
+                return true;
             }
+
+            return false;
         }
 
         #region Flying A*
@@ -159,7 +393,7 @@ namespace tsorcRevamp
             new Point(1,1), new Point(1,-1), new Point(-1,1), new Point(-1,-1),
         };
 
-        static List<Point> FindFlyingPath(Point start, Point goal, int radius, int fw, int fh)
+        static List<Point> FindFlyingPath(Point start, Point goal, int radius, int fw, int fh, bool wholeBodyDiagonals = false)
         {
             if (!Fits(goal.X, goal.Y, fw, fh)) goal = NearestFit(goal, fw, fh, 6);
             if (start == goal) return null;
@@ -194,6 +428,13 @@ namespace tsorcRevamp
                     if (!Fits(nb.X, nb.Y, fw, fh)) continue;
                     bool diag = d.X != 0 && d.Y != 0;
                     if (diag && (Solid(cur.X + d.X, cur.Y) || Solid(cur.X, cur.Y + d.Y))) continue; // no corner cutting
+
+                    // The check above only covers the footprint's top-left tile; a big body also needs its other corners clear.
+                    if (diag && wholeBodyDiagonals && (!Fits(nb.X, cur.Y, fw, fh) || !Fits(cur.X, nb.Y, fw, fh)))
+                    {
+                        continue;
+                    }
+
                     float ng = cg + (diag ? 1.414f : 1f);
                     if (!g.TryGetValue(nb, out float old) || ng < old)
                     {

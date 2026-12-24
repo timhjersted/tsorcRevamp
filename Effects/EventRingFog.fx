@@ -8,7 +8,7 @@
 //
 // Uniforms (all pure-uniform maths is done in C#, ps_2_0 has no preshader):
 //   FogColor  = the ring dust's average colour.            GlowColor = FogColor lifted toward white (wisp highlights).
-//   Opacity   = fade in/out, queued pulse.                 PixelGrid = pre-divided 2px block grid.
+//   Opacity   = fade in/out, queued pulse.                 PixelGrid = pre-divided block grid (block size set in C#).
 //   Spin      = xy: cos/sin of the outer layer's angle, zw: cos/sin of the counter-rotating inner layer.
 //               The angles are accumulated in C#, NOT Time * speed inside a tangent slide: a slide by an
 //               ever-growing offset turns ring-space noise into ever-higher-frequency stripes (§51a).
