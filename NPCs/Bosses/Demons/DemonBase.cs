@@ -6314,7 +6314,7 @@ namespace tsorcRevamp.NPCs.Bosses.Demons
             });
         }
 
-        // Breath tell, Massacre's mouth ember in the tier palette: a small steady smoulder for the first 40%, then it swells
+        // Breath tell, FeralBeast's mouth ember in the tier palette: a small steady smoulder for the first 40%, then it swells
         // 0.6x → 1.9x and doubles in density until the breath releases. Accent motes once it swells.
         void EmitMouthEmber(float progress)
         {

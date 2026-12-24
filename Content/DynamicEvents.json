@@ -9327,7 +9327,7 @@
     "ReplacedScriptedEvents": [],
     "Npcs": [
       {
-        "NpcName": "tsorcRevamp/Massacre",
+        "NpcName": "tsorcRevamp/FeralBeast",
         "SpawnX": 904.0,
         "SpawnY": 1850.0,
         "CustomHealth": null,

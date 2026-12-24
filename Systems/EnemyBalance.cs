@@ -548,7 +548,7 @@ namespace tsorcRevamp.Systems
             Enemy("DarkrootSentry", shm: 18000); // strong; authored 5400
             Enemy("Plaguesmith", shm: 50000); // elite; authored 8250
             // Enemy("AncientDemon", shm: 35000); // was an elite; now a boss, see the Super Hardmode boss list above
-            Enemy("Massacre", shm: 90000); // elite; authored 20000
+            Enemy("FeralBeast", shm: 90000); // elite; authored 20000
             Enemy("SerpentOfTheAbyssHead", shm: 50000); // elite; authored 24000
             Enemy("GreatBlackKnight", shm: 80000); // mini-boss; authored 50000; caster, contact damage 0
 

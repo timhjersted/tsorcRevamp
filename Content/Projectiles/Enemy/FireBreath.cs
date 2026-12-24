@@ -45,7 +45,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
         // pass 3000), and the same 8-tick warm-up + 0.25/0.5/0.75/1.0 scale ramp.
         //
         // NOTE: this projectile is SHARED. DefiledDemon, OolacileDemon, AncientDemon,
-        // SoulOfCinder, DemonLordApocalypse, Massacre, TaurusKnight, the GreatSerpent (SerpentAI) and
+        // SoulOfCinder, DemonLordApocalypse, FeralBeast, TaurusKnight, the GreatSerpent (SerpentAI) and
         // the shared fire-teleport burst (tsorcRevampAIs.SpawnFireTeleportBurst) all fire it, so this
         // change is intentionally mod-wide.
         //

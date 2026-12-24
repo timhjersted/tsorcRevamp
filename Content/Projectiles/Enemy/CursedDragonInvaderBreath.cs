@@ -9,7 +9,7 @@ namespace tsorcRevamp.Content.Projectiles.Enemy
     /// <summary>
     /// The Cursed Dragon invader's fire breath.  Uses the same orange/red flame look and flamethrower
     /// AI (aiStyle 23, no AIType override) as <see cref="FireBreath"/> — the projectile the Ancient Demon
-    /// and Omnir's Massacre breathe — but adds the dragon's curse + burn on hit.
+    /// and FeralBeast breathe — but adds the dragon's curse + burn on hit.
     /// </summary>
     public class CursedDragonInvaderBreath : ModProjectile
     {

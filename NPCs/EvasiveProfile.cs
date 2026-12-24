@@ -143,7 +143,7 @@ namespace tsorcRevamp.NPCs
         }
 
         /// <summary>
-        /// The Omnir giant beasts (Massacre / Hydra) are huge, slow, grounded
+        /// The Omnir giant beasts (FeralBeast / Hydra) are huge, slow, grounded
         /// quadrupeds or 2 legged, tall giants (Gigas / Ice Gigas / Demon Lord Apocalypse) — NOT skittish dodgers, so no hop-away / blink / weightless quick-step (those read wrong at this
         /// scale). When struck in neutral they answer with weighty spacing plays: a low <see cref="EvasiveBehavior.RetreatDash"/>
         /// to reset distance (the "lumber backwards when it can't reach you" beat), or a telegraphed hyper-armored

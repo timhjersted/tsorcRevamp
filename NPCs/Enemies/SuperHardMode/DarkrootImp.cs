@@ -16,7 +16,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 {
     // Darkroot Imp — SHM flying curse-caster. Hovers 220-380px from its target (FloaterAI: flying A*, keeps line
     // of sight so shots never spawn in walls) and deals one of four attacks from an AttackBag:
-    //   Cursed Breath  75t mouth ember (Massacre-style smoulder → swell) / 54t breath sweeping 40° across you / 45t recovery
+    //   Cursed Breath  75t mouth ember (FeralBeast-style smoulder → swell) / 54t breath sweeping 40° across you / 45t recovery
     //   Acid Fan       30t charge converging on the orb / 5-shot 40° fan from the orb (empowered: a 2nd fan 45t later) / 45t
     //   Bile Mortar    40t orb swell / 3 lobbed globs 8t apart, solved to land at and past you, each leaves a 3s acid pool
     //                  (empowered: 5 globs) / 50t
@@ -745,7 +745,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
             }
         }
 
-        // Cursed Breath tell, Massacre's mouth ember in curse green: a small steady smoulder for the first 40%, then it
+        // Cursed Breath tell, FeralBeast's mouth ember in curse green: a small steady smoulder for the first 40%, then it
         // swells from 0.6x to 1.9x and doubles in density until the breath releases. Plum accents once it swells.
         void EmitMouthEmber(float progress)
         {

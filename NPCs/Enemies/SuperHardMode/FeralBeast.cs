@@ -21,7 +21,7 @@ using tsorcRevamp.Utilities;
 namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
 {
     // Original Juggernaut and gore by Omnir, from Omnir's Nostalgia Pack.
-    public class Massacre : ModNPC, IStaggerable, IDebugAttackLabel
+    public class FeralBeast : ModNPC, IStaggerable, IDebugAttackLabel
     {
         private const int ContactExpertDamage = 220;
         private const int ClawExpertDamage = 192;
@@ -151,17 +151,17 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         {
             On_NPC.UpdateCollision += CollideWithFeet;
 
-            string path = UsefulFunctions.RefactorableFilepath(typeof(Massacre));
+            string path = UsefulFunctions.RefactorableFilepath(typeof(FeralBeast));
             string relative = path.Substring(Mod.Name.Length + 1);
             sockets = JsonSerializer.Deserialize<int[][]>(Mod.GetFileBytes(relative + "_Sockets.json"));
             if (sockets.Length != RainPose + 3 * Columns)
             {
-                throw new InvalidDataException("Juggernaut pose and socket counts disagree.");
+                throw new InvalidDataException("Feral Beast pose and socket counts disagree.");
             }
             joints = JsonSerializer.Deserialize<int[][]>(Mod.GetFileBytes(relative + "_Joints.json"));
             if (joints.Length != sockets.Length)
             {
-                throw new InvalidDataException("Juggernaut pose and joint counts disagree.");
+                throw new InvalidDataException("Feral Beast pose and joint counts disagree.");
             }
 
             if (!Main.dedServ)
@@ -182,7 +182,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
         // Swap to the foot box for vanilla's whole terrain pass (slopes, tiles, liquids), then restore the hurtbox.
         private static void CollideWithFeet(On_NPC.orig_UpdateCollision orig, NPC npc)
         {
-            if (npc.ModNPC is not Massacre)
+            if (npc.ModNPC is not FeralBeast)
             {
                 orig(npc);
                 return;
@@ -1068,7 +1068,7 @@ namespace tsorcRevamp.NPCs.Enemies.SuperHardMode
                 }
 
                 // Lead a retreating player by up to six tiles. Never shorten the pass for a roll
-                // toward the Juggernaut or let it pivot after crossing a player.
+                // toward the Feral Beast or let it pivot after crossing a player.
                 float lead = MathHelper.Clamp(target.velocity.X * facing * 12f, 0f, 96f);
                 float distance = Math.Min(ahead + lead + ChargeOverrun, 960f);
                 chargeTicks = (int)Math.Ceiling(distance / ChargeSpeed);

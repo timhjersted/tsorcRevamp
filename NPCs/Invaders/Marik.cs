@@ -2379,7 +2379,7 @@ namespace tsorcRevamp.NPCs.Invaders
                 return;
             }
 
-            // This is Massacre's former Juggernaut flame-breath tell, moved from the mouth to
+            // This is FeralBeast's flame-breath tell, moved from the mouth to
             // Soul of Cinder's authored outstretched hand. The first 30 ticks show the pose alone.
             float t = MathHelper.Clamp((elapsed - WeaponReadyLeadTicks) / (float)BreathTellTicks, 0f, 1f);
             float scale = t < 0.4f ? 0.45f : MathHelper.Lerp(0.6f, 1.9f, (t - 0.4f) / 0.6f);

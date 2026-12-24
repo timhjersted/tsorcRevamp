@@ -859,7 +859,7 @@ namespace tsorcRevamp.NPCs
             Add<Enemies.DemonLordApocalypse>(0.15f, 80f);
             // Big bruisers
             Add<Enemies.Hydra>(0.2f, 60f);
-            Add<Enemies.SuperHardMode.Massacre>(0.2f, 60f);
+            Add<Enemies.SuperHardMode.FeralBeast>(0.2f, 60f);
             // Elite / heavy knight
             Add<Bosses.Ornsmough.Ornstein>(0.15f, 120f); // phase two swaps to (0.08, 180) in BecomeEmpowered
             Add<Bosses.Ornsmough.Smough>(0.05f, 200f);   // phase two swaps to (0.03, 260)

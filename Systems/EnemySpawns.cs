@@ -1022,6 +1022,9 @@ namespace tsorcRevamp.Systems
             // fired; they are made live: the post-boss underground (0.09) and the Super Hardmode overworld (0.13) now sit before the
             // line that used to hide them, and the Super Hardmode dungeon (0.17) is that stage's weight on the dungeon line.
             Spawn("FirebombHollow", HollowQuiet & Zone.Graveyard, phm: 0.05f, hm: 0.05f, shm: 0.05f, stop: true);
+            // Super Hardmode only; the gate of one in 45 is folded in.
+            Spawn("FeralBeast", Depth.Underworld | (Depth.Surface & Time.Night), shm: 0.0222f);
+
             Spawn("FirebombHollow", HollowQuiet & GreenDungeonWalls, phm: 0.1f, stop: true);
             Spawn("FirebombHollow", HollowQuiet & EarlyBoss & Zone.Forest & !Region.Ocean & !Evil & Time.Day, phm: 0.01f, hm: 0.01f, shm: 0.01f, stop: true);
             Spawn("FirebombHollow", HollowQuiet & EarlyBoss & Zone.Forest & !Region.Ocean & !Evil & Time.Night, phm: 0.02f, hm: 0.02f, shm: 0.02f, stop: true);
@@ -1228,9 +1231,6 @@ namespace tsorcRevamp.Systems
             Spawn("MarilithSpiritTwin", Depth.Underworld, hm: 0.00014f);
             Spawn("MarilithSpiritTwin", Zone.Beach & Time.BloodMoon, hm: 0.000125f);
             Spawn("MarilithSpiritTwin", Depth.Sky & Time.BloodMoon, hm: 0.000125f);
-
-            // Super Hardmode only; the gate of one in 45 is folded in.
-            Spawn("Massacre", Depth.Underworld | (Depth.Surface & Time.Night), shm: 0.0222f);
 
             Spawn("MinotaurMage", AnyDesert, phm: 0.015f, hm: 0.025f, shm: 0.025f);
 
