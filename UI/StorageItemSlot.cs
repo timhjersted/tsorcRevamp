@@ -77,12 +77,7 @@ namespace tsorcRevamp.UI
                 // can't tell this slot apart from a real one — see tsorcRevampPlayerMain.ShiftClickSlot.
                 if (hasItem && Main.mouseLeft && Main.mouseLeftRelease && ItemSlot.ShiftInUse)
                 {
-                    tsorcRevampPlayer mp = Main.LocalPlayer.GetModPlayer<tsorcRevampPlayer>();
-                    if (mp.WithdrawToInventory(working))
-                    {
-                        ui.WriteBack(source, working);
-                        Terraria.Audio.SoundEngine.PlaySound(SoundID.Grab);
-                    }
+                    ui.QuickMove(index);
                 }
                 else
                 {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
@@ -184,6 +185,14 @@ namespace tsorcRevamp.UI
             panel.Left.Set(clampedLeft, 0f);
             panel.Top.Set(clampedTop, 0f);
             panel.Recalculate();
+        }
+
+        // This menu's buttons for stick navigation, in order. See GamepadMenus.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            buttons.Add(weaponSlot.GetDimensions().ToRectangle());
+            buttons.Add(reinforceButton.GetDimensions().ToRectangle());
+            buttons.Add(closeButton.GetDimensions().ToRectangle());
         }
 
         private void UpdateHeaderDrag()

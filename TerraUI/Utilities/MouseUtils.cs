@@ -31,6 +31,21 @@ namespace TerraUI.Utilities
         /// <returns>whether button was just pressed</returns>
         public static bool JustPressed(MouseButtons mouseButton)
         {
+            // A controller's A and L1 never reach the real mouse state read below. These are vanilla's own click flags,
+            // which are true on the first frame of a press.
+            if (PlayerInput.UsingGamepadUI)
+            {
+                if (mouseButton == MouseButtons.Left)
+                {
+                    return Main.mouseLeft && Main.mouseLeftRelease;
+                }
+                if (mouseButton == MouseButtons.Right)
+                {
+                    return Main.mouseRight && Main.mouseRightRelease;
+                }
+                return false;
+            }
+
             if (GetButtonState(mouseButton, PlayerInput.MouseInfoOld) == ButtonState.Released &&
                GetButtonState(mouseButton, PlayerInput.MouseInfo) == ButtonState.Pressed)
             {

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameContent.UI.Elements;
+using Terraria.GameContent.UI.States;
 using Terraria.GameInput;
 using Terraria.ID;
 using Terraria.Localization;
@@ -185,6 +186,31 @@ namespace tsorcRevamp.UI
                 if (scrollbar != null) scrollbar.ViewPosition = 0;
                 MarkDirty();
             };
+            searchBar.OnLeftClick += (evt, el) =>
+            {
+                if (!PlayerInput.UsingGamepadUI)
+                {
+                    return;
+                }
+
+                // Typing on a controller needs vanilla's on-screen keyboard. It closes the inventory while it is up, and
+                // Storage reopens with the inventory afterwards.
+                const int ReopenInventoryContext = 3;
+                searchBar.Focused = false;
+
+                UIVirtualKeyboard keyboard = new UIVirtualKeyboard(
+                    Language.GetTextValue("Mods.tsorcRevamp.UI.GamepadMenus.SearchStorage"),
+                    searchBar.Text,
+                    text =>
+                    {
+                        searchBar.SetText(text);
+                        IngameFancyUI.Close();
+                    },
+                    IngameFancyUI.Close,
+                    ReopenInventoryContext,
+                    allowEmpty: true);
+                IngameFancyUI.OpenUIState(keyboard);
+            };
             panel.Append(searchBar);
 
             // Always-empty deposit slot on the search row: drag an item onto it to store it without scrolling
@@ -220,15 +246,7 @@ namespace tsorcRevamp.UI
                 tab.Top.Set(ty, 0);
                 tab.OnMouseOver += (evt, el) => { if (tabIndex != ActiveTab) ((UIText)el).TextColor = Color.White; };
                 tab.OnMouseOut += (evt, el) => { RefreshTabVisuals(); };
-                tab.OnLeftClick += (evt, el) =>
-                {
-                    ActiveTab = tabIndex;
-                    ScrollOffset = 0;
-                    if (scrollbar != null) scrollbar.ViewPosition = 0;
-                    MarkDirty();
-                    RefreshTabVisuals();
-                    Terraria.Audio.SoundEngine.PlaySound(SoundID.MenuTick);
-                };
+                tab.OnLeftClick += (evt, el) => SelectTab(tabIndex);
                 tabButtons.Add(tab);
                 panel.Append(tab);
 
@@ -269,6 +287,79 @@ namespace tsorcRevamp.UI
 
             panel.Height.Set(bottom + 24f, 0);
             RefreshTabVisuals();
+        }
+
+        private void SelectTab(int tabIndex)
+        {
+            ActiveTab = tabIndex;
+            ScrollOffset = 0;
+            scrollbar.ViewPosition = 0;
+            MarkDirty();
+            RefreshTabVisuals();
+            Terraria.Audio.SoundEngine.PlaySound(SoundID.MenuTick);
+        }
+
+        // Next (1) or previous (-1) tab, wrapping.
+        internal void StepTab(int direction)
+        {
+            SelectTab((ActiveTab + direction + TabOrder.Length) % TabOrder.Length);
+        }
+
+        // This menu's buttons for stick navigation. The grid comes first, so a button's index is its slot. See GamepadMenus.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            foreach (StorageItemSlot slot in slots)
+            {
+                buttons.Add(slot.GetDimensions().ToRectangle());
+            }
+
+            buttons.Add(depositSlot.GetDimensions().ToRectangle());
+            buttons.Add(searchBar.GetDimensions().ToRectangle());
+            buttons.Add(depositAllButton.GetDimensions().ToRectangle());
+            buttons.Add(closeButton.GetDimensions().ToRectangle());
+
+            foreach (UIText tab in tabButtons)
+            {
+                buttons.Add(tab.GetDimensions().ToRectangle());
+            }
+        }
+
+        // Whether there is anything above (-1) or below (1) the visible rows.
+        internal bool CanScroll(int direction)
+        {
+            if (direction < 0)
+            {
+                return ScrollOffset > 0;
+            }
+
+            int totalRows = (CurrentView.Count + COLUMNS - 1) / COLUMNS;
+            return ScrollOffset < totalRows - ROWS;
+        }
+
+        internal void ScrollRows(int rows)
+        {
+            if (CanScroll(rows))
+            {
+                scrollbar.ViewPosition += rows;
+                Terraria.Audio.SoundEngine.PlaySound(SoundID.MenuTick);
+            }
+        }
+
+        // Takes a grid slot's item straight to the inventory.
+        internal void QuickMove(int slotIndex)
+        {
+            int viewIndex = ScrollOffset * COLUMNS + slotIndex;
+            if (viewIndex >= CurrentView.Count)
+            {
+                return;
+            }
+
+            Item storedItem = CurrentView[viewIndex];
+            if (Main.LocalPlayer.GetModPlayer<tsorcRevampPlayer>().WithdrawToInventory(storedItem))
+            {
+                WriteBack(ViewSource[viewIndex], storedItem);
+                Terraria.Audio.SoundEngine.PlaySound(SoundID.Grab);
+            }
         }
 
         // Apply the per-player saved window position (or the default anchored position if never moved).

@@ -1,5 +1,6 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using System.Collections.Generic;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameInput;
@@ -16,14 +17,17 @@ namespace tsorcRevamp.UI
     // This class represents the UIState for our ExamplePerson Awesomeify chat function. It is similar to the Goblin Tinkerer's Reforge function, except it only gives Awesome and ReallyAwesome prefixes. 
     internal class EmeraldHeraldUI : UIState
     {
+        private const int slotX = 50;
+        private const int slotY = 270;
+
         private VanillaItemSlotWrapper _vanillaItemSlot;
 
         public override void OnInitialize()
         {
             _vanillaItemSlot = new VanillaItemSlotWrapper(ItemSlot.Context.BankItem, 0.85f)
             {
-                Left = { Pixels = 50 },
-                Top = { Pixels = 270 },
+                Left = { Pixels = slotX },
+                Top = { Pixels = slotY },
                 ValidItemFunc = item => item.IsAir || !item.IsAir && item.Prefix(-3)
             };
             // Here we limit the items that can be placed in the slot. We are fine with placing an empty item in or a non-empty item that can be prefixed. Calling Prefix(-3) is the way to know if the item in question can take a prefix or not.
@@ -43,6 +47,18 @@ namespace tsorcRevamp.UI
             }
             // Note that in ExamplePerson we call .SetState(new UI.ExamplePersonUI());, thereby creating a new instance of this UIState each time. 
             // You could go with a different design, keeping around the same UIState instance if you wanted. This would preserve the UIState between opening and closing. Up to you.
+        }
+
+        // This menu's buttons for stick navigation, in order. See GamepadMenus.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            buttons.Add(_vanillaItemSlot.GetDimensions().ToRectangle());
+
+            // The reforge button is drawn by hand below, 15 px each way from its centre, and only with an item in the slot.
+            if (!_vanillaItemSlot.Item.IsAir)
+            {
+                buttons.Add(new Rectangle(slotX + 70 - 15, slotY + 40 - 15, 30, 30));
+            }
         }
 
         // Update is called on a UIState while it is the active state of the UserInterface.
@@ -73,8 +89,6 @@ namespace tsorcRevamp.UI
             // This code could possibly be better as different UIElements that are added and removed, but that's not the main point of this example.
             // If you are making a UI, add UIElements in OnInitialize that act on your ItemSlot or other inputs rather than the non-UIElement approach you see below.
 
-            const int slotX = 50;
-            const int slotY = 270;
             if (!_vanillaItemSlot.Item.IsAir)
             {
                 int Price = Item.buyPrice(0, 1, 0, 0);

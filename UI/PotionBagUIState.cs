@@ -1,5 +1,6 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using System.Collections.Generic;
 using Terraria;
 using Terraria.GameContent.UI.Elements;
 using Terraria.ID;
@@ -65,6 +66,15 @@ namespace tsorcRevamp.UI
             }
 
             Append(PotionBagUI);
+        }
+
+        // This menu's buttons for stick navigation, in order. See GamepadMenus.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            foreach (UIElement slot in PotionBagUI.Children)
+            {
+                buttons.Add(slot.GetDimensions().ToRectangle());
+            }
         }
 
         public override void Update(GameTime gameTime)

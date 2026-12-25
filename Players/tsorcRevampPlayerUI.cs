@@ -1,6 +1,7 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
+using System.Collections.Generic;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameContent.UI.ResourceSets;
@@ -147,6 +148,17 @@ namespace tsorcRevamp
             }
 
             StorageOpenerSlot.Position = new Vector2(slotPosX, storagePosY);
+        }
+
+        // The three slots for stick navigation. The 2nd slot goes last because it is the one that can be hidden.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            buttons.Add(SoulSlot.Rectangle);
+            buttons.Add(StorageOpenerSlot.Rectangle);
+            if (SoulsMode)
+            {
+                buttons.Add(RightClickSlot.Rectangle);
+            }
         }
 
         public void UpdateCustomInventorySlots()

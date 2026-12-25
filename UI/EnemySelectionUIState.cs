@@ -426,6 +426,12 @@ namespace tsorcRevamp.UI
             };
         }
 
+        public void SetText(string newText)
+        {
+            Text = newText;
+            OnTextChanged?.Invoke();
+        }
+
         public override void Draw(SpriteBatch spriteBatch)
         {
             base.Draw(spriteBatch);

@@ -2,9 +2,13 @@
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.GameContent.UI.Elements;
+using Terraria.GameInput;
 using Terraria.ModLoader;
 using Terraria.UI;
+using Terraria.UI.Chat;
+using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.UI
 {
@@ -18,7 +22,7 @@ namespace tsorcRevamp.UI
 
         public static int HoveringOver = -1;
 
-        const int BUTTON_COUNT = 5;
+        public const int BUTTON_COUNT = 5;
         const int BUTTON_SIZE = 32;
         const int OUTER_PAD = 10;
         const int INNER_PAD = 4;
@@ -55,6 +59,22 @@ namespace tsorcRevamp.UI
             }
             Append(MapMarkerUIPanel);
         }
+
+        // Names the two controller buttons that step through the markers, just right of the panel. See GamepadMenus.
+        protected override void DrawSelf(SpriteBatch spriteBatch)
+        {
+            if (!PlayerInput.UsingGamepadUI)
+            {
+                return;
+            }
+
+            string hint = PlayerInput.BuildCommand(LangUtils.GetTextValue("UI.GamepadMenus.PickMarker"), true,
+                PlayerInput.ProfileGamepadUI.KeyStatus["Grapple"], PlayerInput.ProfileGamepadUI.KeyStatus["SmartCursor"]);
+            Rectangle panelArea = MapMarkerUIPanel.GetDimensions().ToRectangle();
+            Vector2 hintPosition = new Vector2(panelArea.Right + 12f, panelArea.Center.Y - 12f);
+            ChatManager.DrawColorCodedStringWithShadow(spriteBatch, FontAssets.MouseText.Value, hint, hintPosition, Color.White, 0f, Vector2.Zero, Vector2.One);
+        }
+
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);

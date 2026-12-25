@@ -1,6 +1,7 @@
 ﻿using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.GameContent.UI.Elements;
+using Terraria.GameInput;
 using Terraria.UI;
 
 namespace tsorcRevamp.UI
@@ -30,12 +31,23 @@ namespace tsorcRevamp.UI
 
         private void DragStart(UIMouseEvent evt)
         {
+            // A controller's cursor chases the selected button, so a panel that followed it would slide away.
+            if (PlayerInput.UsingGamepadUI)
+            {
+                return;
+            }
+
             offset = new Vector2(evt.MousePosition.X - Left.Pixels, evt.MousePosition.Y - Top.Pixels);
             dragging = true;
         }
 
         private void DragEnd(UIMouseEvent evt)
         {
+            if (!dragging)
+            {
+                return;
+            }
+
             Vector2 end = evt.MousePosition;
             dragging = false;
 

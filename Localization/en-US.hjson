@@ -775,8 +775,50 @@ Mods: {
 			SecondSlot: 2nd
 			SecondSlotHover: Press {0} to use items or shields in your 2nd Slot. Rebind in controls.
 			SecondSlotEjected: Your 2nd Slot is Souls Mode only - {0} was returned to you
-			QuickHealHover: "Quick Heal: {0}"
-			QuickManaHover: "Quick Mana: {0}"
+			QuickHealHover: Quick Heal: {0}
+			QuickManaHover: Quick Mana: {0}
+
+			ControllerWheel: {
+				Hint: Pick with the right stick
+				Mount: Mount
+				QuickBuff: Quick Buff
+				Storage: Storage
+				Loadout: Next Loadout
+				SmartCursor: Smart Cursor
+				MapStyle: Minimap Style
+				WolfRing: Wolf Ring
+				DragoonBoots: Dragoon Boots
+				WingsOfSeath: Wings of Seath Speed
+				ReflectionShift: Reflection Shift
+			}
+
+			GamepadMenus: {
+				QuickMove: Quick Move
+				ChangeTab: Change Tab
+				SearchStorage: Search Storage
+				PickMarker: Pick Marker
+			}
+
+			ControllerOffer: {
+				Title: Controller detected
+				Subtitle: Use the Souls-style button layout? Your current buttons are backed up.
+				Use: Use it
+				Keep: Keep mine
+				MainAttack: Main attack
+				SecondAttack: Second attack / interact
+				SecondSlot: Use 2nd Slot
+				Grapple: Grapple
+				SwitchItem: Switch hotbar item
+				Jump: Jump
+				DodgeRoll: Dodge roll
+				QuickItem: Estus / quick item
+				QuickMana: Quick Mana
+				Wheel: Map / hold for action wheel
+				Applied: Souls Controller Layout is on. You can turn it off in the mod's Controls settings.
+				Kept: Kept your buttons. Souls Controller Layout is in the mod's Controls settings if you change your mind.
+				Failed: The layout could not be applied, so your buttons are unchanged. You can try again in the mod's Controls settings.
+			}
+
 			LeftMouseClick: Left mouse click
 			RightMouseClick: Right mouse click
 			MiddleMouseClick: Middle mouse click
@@ -15121,6 +15163,13 @@ Mods: {
 			"Open Storage.DisplayName": Open Storage
 			"2nd Slot.DisplayName": 2nd Slot
 			"Raise Shield.DisplayName": Raise Shield (Active Shields)
+			"Next Hotbar Item.DisplayName": Next Hotbar Item
+			"Previous Hotbar Item.DisplayName": Previous Hotbar Item
+			"Next 2nd Slot Item.DisplayName": Next 2nd Slot Item (Inventory Row 2)
+			"Next Quick Item.DisplayName": Next Quick Item (Inventory Row 3)
+			"Use Quick Item.DisplayName": Use Quick Item
+			"Action Wheel.DisplayName": Map (Tap) / Action Wheel (Hold)
+			"Open Settings.DisplayName": Open Settings (From Inventory)
 		}
 
 		InfoDisplays: {
@@ -15609,6 +15658,29 @@ Mods: {
 						Turn On to map all 4 attacks to left click/hold, with 2 attacks mapped above
 						and 2 attacks below a cursor threshold 3 tiles below your feet.
 						This allows equipping two 4-attack weapons at once. Defaults to Off.
+						'''
+				}
+
+				ControllerLayout: {
+					Label: Souls Controller Layout
+					Tooltip:
+						'''
+						Applies TSORC's Souls-style controller layout. Defaults to Off.
+						Turning it Off again brings back your previous controller buttons.
+						R1 / R2: Main hand left click / right click and interact
+						L1: 2nd Slot
+						L2: Grapple
+						D-pad Left / Right: Previous / next hotbar item
+						D-pad Up: Next inventory row 2 item into the 2nd Slot
+						D-pad Down: Next inventory row 3 item for X. Hold to go back to Estus
+						A: Jump
+						B: Dodge Roll
+						X: Use the picked item, starting with Estus / Quick Heal
+						Y: Quick Mana / Cerulean Tear
+						L3: Weapon and armor abilities
+						R3: Lock on
+						Start: Inventory. Press again for Settings
+						Back: Tap for the map, hold for the action wheel
 						'''
 				}
 

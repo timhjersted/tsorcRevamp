@@ -4361,7 +4361,8 @@ namespace tsorcRevamp
         private static string RecommendedControlsSnapshotPath => Path.Combine(
             Main.SavePath, "ModConfigs", "tsorcRevampData", "recommended-controls-backup-v1.json");
 
-        private static bool CaptureRecommendedControlBindings()
+        // Saves one input mode's bindings, for every profile, so a preset can be undone. Null triggers = all of them.
+        internal static bool CaptureControlBindings(InputMode inputMode, string[] triggers, string snapshotPath)
         {
             if (Main.dedServ || PlayerInput.Profiles == null)
             {
@@ -4373,35 +4374,46 @@ namespace tsorcRevamp
                 RecommendedControlsSnapshot snapshot = new();
                 foreach ((string profileName, PlayerInputProfile profile) in PlayerInput.Profiles)
                 {
-                    if (!profile.InputModes.TryGetValue(InputMode.Keyboard, out KeyConfiguration keyboard))
+                    if (!profile.InputModes.TryGetValue(inputMode, out KeyConfiguration configuration))
                     {
                         continue;
                     }
 
-                    Dictionary<string, List<string>> bindings = new();
-                    foreach (string trigger in RecommendedControlTriggers)
+                    IEnumerable<string> savedTriggers = configuration.KeyStatus.Keys;
+                    if (triggers != null)
                     {
-                        bindings[trigger] = keyboard.KeyStatus.TryGetValue(trigger, out List<string> keys)
-                            ? new List<string>(keys)
-                            : null;
+                        savedTriggers = triggers;
+                    }
+
+                    Dictionary<string, List<string>> bindings = new();
+                    foreach (string trigger in savedTriggers)
+                    {
+                        if (configuration.KeyStatus.TryGetValue(trigger, out List<string> keys))
+                        {
+                            bindings[trigger] = new List<string>(keys);
+                        }
+                        else
+                        {
+                            bindings[trigger] = null;
+                        }
                     }
                     snapshot.Profiles[profileName] = bindings;
                 }
 
-                Directory.CreateDirectory(Path.GetDirectoryName(RecommendedControlsSnapshotPath));
-                File.WriteAllText(RecommendedControlsSnapshotPath, JsonConvert.SerializeObject(snapshot, Formatting.Indented));
+                Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath));
+                File.WriteAllText(snapshotPath, JsonConvert.SerializeObject(snapshot, Formatting.Indented));
                 return true;
             }
             catch (Exception e)
             {
-                ModContent.GetInstance<tsorcRevamp>().Logger.Warn("Could not back up controls before applying the recommended preset: " + e);
+                ModContent.GetInstance<tsorcRevamp>().Logger.Warn("Could not back up controls before applying a preset: " + e);
                 return false;
             }
         }
 
-        private static bool RestoreRecommendedControlBindings()
+        internal static bool RestoreControlBindings(InputMode inputMode, string snapshotPath)
         {
-            if (Main.dedServ || PlayerInput.Profiles == null || !File.Exists(RecommendedControlsSnapshotPath))
+            if (Main.dedServ || PlayerInput.Profiles == null || !File.Exists(snapshotPath))
             {
                 return true;
             }
@@ -4409,7 +4421,7 @@ namespace tsorcRevamp
             try
             {
                 RecommendedControlsSnapshot snapshot = JsonConvert.DeserializeObject<RecommendedControlsSnapshot>(
-                    File.ReadAllText(RecommendedControlsSnapshotPath));
+                    File.ReadAllText(snapshotPath));
                 if (snapshot?.Profiles == null)
                 {
                     return false;
@@ -4418,7 +4430,7 @@ namespace tsorcRevamp
                 foreach ((string profileName, Dictionary<string, List<string>> bindings) in snapshot.Profiles)
                 {
                     if (!PlayerInput.Profiles.TryGetValue(profileName, out PlayerInputProfile profile)
-                        || !profile.InputModes.TryGetValue(InputMode.Keyboard, out KeyConfiguration keyboard))
+                        || !profile.InputModes.TryGetValue(inputMode, out KeyConfiguration configuration))
                     {
                         continue;
                     }
@@ -4427,11 +4439,11 @@ namespace tsorcRevamp
                     {
                         if (keys == null)
                         {
-                            keyboard.KeyStatus.Remove(trigger);
+                            configuration.KeyStatus.Remove(trigger);
                         }
                         else
                         {
-                            keyboard.KeyStatus[trigger] = new List<string>(keys);
+                            configuration.KeyStatus[trigger] = new List<string>(keys);
                         }
                     }
                 }
@@ -4442,12 +4454,12 @@ namespace tsorcRevamp
                     return false;
                 }
 
-                File.Delete(RecommendedControlsSnapshotPath);
+                File.Delete(snapshotPath);
                 return true;
             }
             catch (Exception e)
             {
-                ModContent.GetInstance<tsorcRevamp>().Logger.Warn("Could not restore controls from the recommended preset backup: " + e);
+                ModContent.GetInstance<tsorcRevamp>().Logger.Warn("Could not restore controls from a preset backup: " + e);
                 return false;
             }
         }
@@ -4456,7 +4468,7 @@ namespace tsorcRevamp
         {
             if (enabled)
             {
-                if (!CaptureRecommendedControlBindings())
+                if (!CaptureControlBindings(InputMode.Keyboard, RecommendedControlTriggers, RecommendedControlsSnapshotPath))
                 {
                     return false;
                 }
@@ -4465,7 +4477,7 @@ namespace tsorcRevamp
                 return RecommendedControlBindingsMatch();
             }
 
-            return RestoreRecommendedControlBindings();
+            return RestoreControlBindings(InputMode.Keyboard, RecommendedControlsSnapshotPath);
         }
 
         internal static bool TryToggleRecommendedControlsFromItem(out bool enabled)

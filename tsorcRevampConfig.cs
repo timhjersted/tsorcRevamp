@@ -583,9 +583,13 @@ namespace tsorcRevamp
 
         internal static bool Loaded;
         internal static bool LastRecommendedControls;
+        private static bool lastControllerLayout;
 
         [DefaultValue(false)]
         public bool RecommendedControls { get; set; }
+
+        [DefaultValue(false)]
+        public bool ControllerLayout { get; set; }
 
         [DefaultValue(false)]
         public bool AdvancedFourAttackWeaponControls { get; set; }
@@ -596,6 +600,7 @@ namespace tsorcRevamp
             {
                 Loaded = true;
                 LastRecommendedControls = RecommendedControls;
+                lastControllerLayout = ControllerLayout;
                 return;
             }
 
@@ -607,6 +612,15 @@ namespace tsorcRevamp
             }
 
             LastRecommendedControls = RecommendedControls;
+
+            // Same rule as above: a failed backup or restore keeps the old state.
+            if (ControllerLayout != lastControllerLayout
+                && !Systems.ControllerControls.TrySetLayout(ControllerLayout))
+            {
+                ControllerLayout = lastControllerLayout;
+            }
+
+            lastControllerLayout = ControllerLayout;
         }
     }
 }

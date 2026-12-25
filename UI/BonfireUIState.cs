@@ -1,8 +1,10 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
+using System.Collections.Generic;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.GameInput;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.UI;
@@ -123,6 +125,15 @@ namespace tsorcRevamp.UI
             base.Update(gameTime);
         }
 
+        // This menu's buttons for stick navigation, in order. See GamepadMenus.
+        internal void AddGamepadButtons(List<Rectangle> buttons)
+        {
+            foreach (UIElement button in BonfireUI.Children)
+            {
+                buttons.Add(button.GetDimensions().ToRectangle());
+            }
+        }
+
         private void ButtonReinforceClicked(UIMouseEvent evt, UIElement listeningElement)
         {
             WeaponReinforcementUIState.Toggle();
@@ -168,6 +179,14 @@ namespace tsorcRevamp.UI
         {
             Player player = Main.LocalPlayer;
             //Tile tile = Main.tile
+
+            // A mouse player right-clicks the bank that appears. A controller can't point at it with this menu open.
+            if (PlayerInput.UsingGamepadUI)
+            {
+                BonfireProjectiles.OpenDirectly(ModContent.ProjectileType<PiggyBankProjectile>(), player, new Vector2(player.position.X - 48, player.position.Y));
+                return;
+            }
+
             Terraria.Audio.SoundEngine.PlaySound(SoundID.Item59);
 
             bool anyBanks = false;
@@ -199,6 +218,13 @@ namespace tsorcRevamp.UI
         {
             bool anySafes = false;
             Player player = Main.player[Main.myPlayer];
+
+            if (PlayerInput.UsingGamepadUI)
+            {
+                BonfireProjectiles.OpenDirectly(ModContent.ProjectileType<SafeProjectile>(), player, new Vector2(player.position.X + 64, player.position.Y));
+                return;
+            }
+
             Terraria.Audio.SoundEngine.PlaySound(SoundID.MenuOpen, player.Center);
 
             foreach (Projectile projectile in Main.projectile)

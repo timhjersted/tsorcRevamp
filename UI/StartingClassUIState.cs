@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using System.Collections.Generic;
 using System.Linq;
 using Terraria;
 using Terraria.Audio;
@@ -14,8 +15,30 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.UI
 {
-    class StartingClassUIState : UIState
+    class StartingClassUIState : UIState, IHaveBackButtonCommand
     {
+        // Top to bottom, for stick navigation.
+        private readonly List<UIElement> gamepadButtons = new List<UIElement>();
+
+        // IHaveBackButtonCommand: B on a controller does the same as the Back button.
+        public UIState PreviousUIState { get; set; }
+
+        public void HandleBackButtonUsage()
+        {
+            BackButtonPressed(null, null);
+        }
+
+        public override void OnActivate()
+        {
+            GamepadMenus.SelectFirstMainMenuButton(this);
+        }
+
+        public override void Draw(SpriteBatch spriteBatch)
+        {
+            base.Draw(spriteBatch);
+            GamepadMenus.LinkMainMenuButtons(gamepadButtons);
+        }
+
         public override void OnInitialize()
         {
             ConstructUI();
@@ -24,6 +47,7 @@ namespace tsorcRevamp.UI
         private void ConstructUI()
         {
             RemoveAllChildren();
+            gamepadButtons.Clear();
 
             UIElement selector = new UIElement
             {
@@ -64,6 +88,7 @@ namespace tsorcRevamp.UI
             backButton.OnMouseOut += UnhoverBackButton;
             backButton.OnLeftMouseDown += BackButtonPressed;
             selector.Append(backButton);
+            gamepadButtons.Add(backButton);
 
             Append(selector);
         }
@@ -85,6 +110,7 @@ namespace tsorcRevamp.UI
             button.OnMouseOut += UnhoverButton;
             button.OnLeftMouseDown += (evt, listeningElement) => SelectClass(startingClass);
             parent.Append(button);
+            gamepadButtons.Add(button);
         }
 
         // tsorcUICenteredTextButton's normal hover pattern (Main.hoverItemName) only gets drawn by the in-game

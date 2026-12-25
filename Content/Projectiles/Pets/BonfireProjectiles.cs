@@ -1,6 +1,7 @@
 ﻿using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.GameInput;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -119,18 +120,52 @@ namespace tsorcRevamp.Content.Projectiles.Pets
                 return;
             }
 
-            SetWhoAmI(p.GetModPlayer<tsorcRevampPlayer>(), proj.whoAmI);
+            OpenStorage(p);
+        }
+
+        private void OpenStorage(Player p)
+        {
+            SetWhoAmI(p.GetModPlayer<tsorcRevampPlayer>(), Projectile.whoAmI);
 
             p.chest = ChestType;
-            p.chestX = projTilePosX;
-            p.chestY = projTilePosY;
+            p.chestX = (int)Projectile.Center.X / 16;
+            p.chestY = (int)Projectile.Center.Y / 16;
             p.SetTalkNPC(-1);
             Main.SetNPCShopIndex(0);
             Main.playerInventory = true;
             Terraria.Audio.SoundEngine.PlaySound(UseSound);
             Recipe.FindRecipes();
+        }
 
+        // Opens the player's bank of this type without clicking on it, spawning one if none is out.
+        internal static void OpenDirectly(int projectileType, Player player, Vector2 spawnPosition)
+        {
+            Projectile bank = null;
+            foreach (Projectile projectile in Main.projectile)
+            {
+                if (projectile.active && projectile.type == projectileType && projectile.owner == player.whoAmI)
+                {
+                    bank = projectile;
+                    break;
+                }
+            }
 
+            if (bank == null)
+            {
+                int bankIndex = Projectile.NewProjectile(new EntitySource_Misc("Bonfire"), spawnPosition, Vector2.Zero, projectileType, 0, 0, player.whoAmI);
+                bank = Main.projectile[bankIndex];
+            }
+            else
+            {
+                // One left behind at another bonfire is too far away to stay open.
+                bank.position = spawnPosition;
+                bank.netUpdate = true;
+            }
+
+            if (bank.ModProjectile is BonfireProjectiles bonfireBank)
+            {
+                bonfireBank.OpenStorage(player);
+            }
         }
     }
     public class SafeProjectile : BonfireProjectiles

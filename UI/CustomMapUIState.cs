@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
 using Terraria;
@@ -15,8 +16,29 @@ using tsorcRevamp.Utilities;
 
 namespace tsorcRevamp.UI
 {
-    class CustomMapUIState : UIState
+    class CustomMapUIState : UIState, IHaveBackButtonCommand
     {
+        // Top to bottom, for stick navigation.
+        private readonly List<UIElement> gamepadButtons = new List<UIElement>();
+
+        // IHaveBackButtonCommand: B on a controller does the same as the Back button.
+        public UIState PreviousUIState { get; set; }
+
+        public void HandleBackButtonUsage()
+        {
+            BackButtonPressed(null, null);
+        }
+
+        public override void OnActivate()
+        {
+            GamepadMenus.SelectFirstMainMenuButton(this);
+        }
+
+        public override void Draw(SpriteBatch spriteBatch)
+        {
+            base.Draw(spriteBatch);
+            GamepadMenus.LinkMainMenuButtons(gamepadButtons);
+        }
 
         public static bool Visible = false;
 
@@ -33,6 +55,7 @@ namespace tsorcRevamp.UI
         public void ConstructUI()
         {
             RemoveAllChildren();
+            gamepadButtons.Clear();
             UIElement mapSelector = new UIElement
             {
                 Width = StyleDimension.FromPixels(400f),
@@ -114,6 +137,11 @@ namespace tsorcRevamp.UI
             backButton.OnLeftMouseDown += BackButtonPressed;
 
             mapSelector.Append(backButton);
+
+            gamepadButtons.Add(newCustomMap);
+            gamepadButtons.Add(newRemixMap);
+            gamepadButtons.Add(newVanillaMap);
+            gamepadButtons.Add(backButton);
             Append(mapSelector);
         }
 
